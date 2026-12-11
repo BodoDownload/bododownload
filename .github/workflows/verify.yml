@@ -18,21 +18,23 @@ concurrency:
 env:
   CARGO_PROFILE_TEST_DEBUG: '0'
 
+# montana's runners (BodoVPN/ci): the Mac mini itself, its ARM64 Linux VM, and a throwaway ARM64
+# Windows VM. Each job brings its own Rust into RUNNER_TEMP and deletes its build when done.
 jobs:
   verify:
     name: Verify (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: Linux
-            runner: ubuntu-24.04
+            runner: montana-linux
           - platform: macOS
-            runner: macos-15
+            runner: montana-mac
           - platform: Windows
-            runner: windows-2025
+            runner: montana-windows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,3 +57,8 @@ jobs:
 
       - name: Test native Rust workspace
         run: cargo test --workspace --locked
+
+      - name: Delete this job's toolchain and build
+        if: always() && runner.os != 'Windows'
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" dist

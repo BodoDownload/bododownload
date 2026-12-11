@@ -1,0 +1,455 @@
+{
+  "default": {
+    "light": "lime",
+    "dark": "lime-night"
+  },
+  "themes": [
+    {
+      "id": "lime",
+      "name": "Lime",
+      "mode": "light",
+      "bg": "#f3f1ea",
+      "surf": "#ffffff",
+      "ink": "#111110",
+      "mute": "#6b685f",
+      "line": "#e3e0d6",
+      "acc": "#c6f36d",
+      "onacc": "#111110",
+      "danger": "#c4321f",
+      "hues": [
+        "#ffb48a",
+        "#c6f36d",
+        "#9fd6ff",
+        "#d4b8ff"
+      ],
+      "note": "Cream paper, ink type, lime for “arrived”. The house look.",
+      "group": "color"
+    },
+    {
+      "id": "lime-night",
+      "name": "Lime Night",
+      "mode": "dark",
+      "bg": "#111110",
+      "surf": "#1c1b19",
+      "ink": "#f3f1ea",
+      "mute": "#a29e93",
+      "line": "#2c2b28",
+      "acc": "#c6f36d",
+      "onacc": "#111110",
+      "danger": "#ff8a7a",
+      "hues": [
+        "#7a4a33",
+        "#4f6a24",
+        "#2f5670",
+        "#5a4682"
+      ],
+      "note": "The same house in the dark. Lime glows instead of fills.",
+      "group": "color"
+    },
+    {
+      "id": "paper",
+      "name": "Paper",
+      "mode": "light",
+      "bg": "#fafaf8",
+      "surf": "#ffffff",
+      "ink": "#17181a",
+      "mute": "#646872",
+      "line": "#e6e7ea",
+      "acc": "#2a5ff0",
+      "onacc": "#ffffff",
+      "danger": "#c4321f",
+      "hues": [
+        "#ffd2bd",
+        "#cfe0ff",
+        "#c9f0dc",
+        "#e6d9ff"
+      ],
+      "note": "Quiet and neutral, one blue accent. For people who want it to disappear.",
+      "group": "color"
+    },
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "mode": "dark",
+      "bg": "#0a0e0b",
+      "surf": "#101712",
+      "ink": "#d6f5d1",
+      "mute": "#7fa287",
+      "line": "#1d2a21",
+      "acc": "#3dff8b",
+      "onacc": "#06210f",
+      "danger": "#ff6b5b",
+      "hues": [
+        "#173d26",
+        "#1c4a2d",
+        "#123329",
+        "#21412b"
+      ],
+      "note": "Phosphor green on black, monospaced numbers. Downloads as a log.",
+      "group": "color"
+    },
+    {
+      "id": "ember",
+      "name": "Ember",
+      "mode": "dark",
+      "bg": "#17110e",
+      "surf": "#221915",
+      "ink": "#f7ebe3",
+      "mute": "#b39d90",
+      "line": "#33261f",
+      "acc": "#ff7a3d",
+      "onacc": "#1c0d05",
+      "danger": "#ff6b6b",
+      "hues": [
+        "#5a2c17",
+        "#4a3a1a",
+        "#3c2a2a",
+        "#4b2a38"
+      ],
+      "note": "Warm dark, orange accent. Easy on the eyes at night.",
+      "group": "color"
+    },
+    {
+      "id": "ocean",
+      "name": "Ocean",
+      "mode": "dark",
+      "bg": "#0c1524",
+      "surf": "#132036",
+      "ink": "#e6f1ff",
+      "mute": "#93a7c4",
+      "line": "#1f2f49",
+      "acc": "#5ad1ff",
+      "onacc": "#04202d",
+      "danger": "#ff7b8a",
+      "hues": [
+        "#1e3a5c",
+        "#16465a",
+        "#24395f",
+        "#33305e"
+      ],
+      "note": "Deep blue with a cyan accent. Calm, cool, techy.",
+      "group": "color"
+    },
+    {
+      "id": "grape",
+      "name": "Grape",
+      "mode": "light",
+      "bg": "#f5f1ff",
+      "surf": "#ffffff",
+      "ink": "#1d1530",
+      "mute": "#685f80",
+      "line": "#e7e0f7",
+      "acc": "#7c4dff",
+      "onacc": "#ffffff",
+      "danger": "#c4321f",
+      "hues": [
+        "#ffd6c4",
+        "#e3d6ff",
+        "#cde7ff",
+        "#f4d2ec"
+      ],
+      "note": "Soft lavender with a violet accent. Playful but tidy.",
+      "group": "color"
+    },
+    {
+      "id": "sakura",
+      "name": "Sakura",
+      "mode": "light",
+      "bg": "#fff5f6",
+      "surf": "#ffffff",
+      "ink": "#2a1418",
+      "mute": "#7c5a61",
+      "line": "#f6e1e5",
+      "acc": "#ff5c8a",
+      "onacc": "#2a0a12",
+      "danger": "#b3261e",
+      "hues": [
+        "#ffd9c9",
+        "#ffd3e0",
+        "#d8ecff",
+        "#e9dcff"
+      ],
+      "note": "Pink and warm white. The friendliest one.",
+      "group": "color"
+    },
+    {
+      "id": "contrast",
+      "name": "High contrast",
+      "mode": "dark",
+      "bg": "#000000",
+      "surf": "#0d0d0d",
+      "ink": "#ffffff",
+      "mute": "#c8c8c8",
+      "line": "#3a3a3a",
+      "acc": "#ffe600",
+      "onacc": "#000000",
+      "danger": "#ff6b6b",
+      "hues": [
+        "#3d2a00",
+        "#3a3a00",
+        "#00304a",
+        "#2e0d4a"
+      ],
+      "note": "Black, white and yellow. For accessibility and bright rooms.",
+      "group": "color"
+    },
+    {
+      "id": "aurora",
+      "name": "Aurora",
+      "mode": "dark",
+      "group": "grad",
+      "bg": "#10303a",
+      "surf": "rgba(255,255,255,.08)",
+      "ink": "#effffa",
+      "mute": "#b2d4cd",
+      "line": "rgba(255,255,255,.12)",
+      "acc": "#6dffc1",
+      "onacc": "#062018",
+      "danger": "#ff9b8f",
+      "hues": [
+        "rgba(109,255,193,.22)",
+        "rgba(126,180,255,.30)",
+        "rgba(196,140,255,.30)",
+        "rgba(255,170,120,.30)"
+      ],
+      "glass": true,
+      "stops": [
+        "#0b2b2a",
+        "#123d4a",
+        "#2a1f4d"
+      ],
+      "note": "Northern lights: teal fading into violet, frosted panels on top."
+    },
+    {
+      "id": "nebula",
+      "name": "Nebula",
+      "mode": "dark",
+      "group": "grad",
+      "bg": "#2c0e3f",
+      "surf": "rgba(255,255,255,.08)",
+      "ink": "#fff0fe",
+      "mute": "#e1bfe6",
+      "line": "rgba(255,255,255,.12)",
+      "acc": "#ff79d1",
+      "onacc": "#2a0420",
+      "danger": "#ffb0a8",
+      "hues": [
+        "rgba(255,121,209,.32)",
+        "rgba(140,160,255,.32)",
+        "rgba(255,190,120,.30)",
+        "rgba(180,120,255,.32)"
+      ],
+      "glass": true,
+      "stops": [
+        "#1a0b2e",
+        "#3b0f4f",
+        "#5a1446"
+      ],
+      "note": "Deep space purple to magenta. Loud, late-night, fun."
+    },
+    {
+      "id": "deepsea",
+      "name": "Deep Sea",
+      "mode": "dark",
+      "group": "grad",
+      "bg": "#062a35",
+      "surf": "rgba(255,255,255,.07)",
+      "ink": "#e8fcff",
+      "mute": "#a6d0d7",
+      "line": "rgba(255,255,255,.12)",
+      "acc": "#3ee6d4",
+      "onacc": "#032421",
+      "danger": "#ffc2c2",
+      "hues": [
+        "rgba(62,230,212,.22)",
+        "rgba(90,170,255,.28)",
+        "rgba(160,255,200,.18)",
+        "rgba(255,200,120,.28)"
+      ],
+      "glass": true,
+      "stops": [
+        "#051a2b",
+        "#06343f",
+        "#0a4a4a"
+      ],
+      "note": "Navy sinking into teal. Quiet and cool."
+    },
+    {
+      "id": "sorbet",
+      "name": "Sorbet",
+      "mode": "light",
+      "group": "grad",
+      "bg": "#ffd0d6",
+      "surf": "rgba(255,255,255,.72)",
+      "ink": "#2a1420",
+      "mute": "#5f3a4b",
+      "line": "rgba(42,20,32,.10)",
+      "acc": "#ff4f8b",
+      "onacc": "#2a0414",
+      "danger": "#a8231b",
+      "hues": [
+        "rgba(255,140,90,.38)",
+        "rgba(255,79,139,.30)",
+        "rgba(150,120,255,.32)",
+        "rgba(80,190,255,.32)"
+      ],
+      "glass": true,
+      "stops": [
+        "#ffd9c7",
+        "#ffc2d6",
+        "#e9d2ff"
+      ],
+      "note": "Peach, pink and lilac, like a scoop of sorbet."
+    },
+    {
+      "id": "citrus",
+      "name": "Citrus",
+      "mode": "light",
+      "group": "grad",
+      "bg": "#f0ffb8",
+      "surf": "rgba(255,255,255,.70)",
+      "ink": "#1c2108",
+      "mute": "#4d5527",
+      "line": "rgba(28,33,8,.10)",
+      "acc": "#ff8a00",
+      "onacc": "#1c0d00",
+      "danger": "#a8231b",
+      "hues": [
+        "rgba(255,138,0,.34)",
+        "rgba(140,200,0,.40)",
+        "rgba(0,170,200,.28)",
+        "rgba(255,90,120,.28)"
+      ],
+      "glass": true,
+      "stops": [
+        "#f7ffd1",
+        "#e6ff9e",
+        "#ffe7a3"
+      ],
+      "note": "Lime and lemon. The brand colour turned up to a whole background."
+    },
+    {
+      "id": "dune",
+      "name": "Dune",
+      "mode": "light",
+      "group": "grad",
+      "bg": "#efd2b3",
+      "surf": "rgba(255,255,255,.62)",
+      "ink": "#2b1a10",
+      "mute": "#5c3f2e",
+      "line": "rgba(43,26,16,.12)",
+      "acc": "#b8471f",
+      "onacc": "#ffffff",
+      "danger": "#8f1d16",
+      "hues": [
+        "rgba(184,71,31,.30)",
+        "rgba(220,160,60,.36)",
+        "rgba(90,140,170,.30)",
+        "rgba(150,90,140,.28)"
+      ],
+      "glass": true,
+      "stops": [
+        "#f6e7d2",
+        "#efcfae",
+        "#e2a98a"
+      ],
+      "note": "Sand to terracotta. Warm, earthy, calm."
+    },
+    {
+      "id": "mono",
+      "name": "Mono",
+      "mode": "light",
+      "group": "mono",
+      "bg": "#ffffff",
+      "surf": "#f5f5f5",
+      "ink": "#000000",
+      "mute": "#595959",
+      "line": "#e2e2e2",
+      "acc": "#000000",
+      "onacc": "#ffffff",
+      "danger": "#000000",
+      "hues": [
+        "#d6d6d6",
+        "#c4c4c4",
+        "#e4e4e4",
+        "#cdcdcd"
+      ],
+      "stops": [
+        "#ffffff"
+      ],
+      "note": "Black and white, nothing else. Errors are bold, not red."
+    },
+    {
+      "id": "monodark",
+      "name": "Mono Dark",
+      "mode": "dark",
+      "group": "mono",
+      "bg": "#000000",
+      "surf": "#0f0f0f",
+      "ink": "#ffffff",
+      "mute": "#a6a6a6",
+      "line": "#262626",
+      "acc": "#ffffff",
+      "onacc": "#000000",
+      "danger": "#ffffff",
+      "hues": [
+        "#333333",
+        "#3d3d3d",
+        "#2a2a2a",
+        "#383838"
+      ],
+      "stops": [
+        "#000000"
+      ],
+      "note": "Pure black for OLED screens. White does all the work."
+    },
+    {
+      "id": "graphite",
+      "name": "Graphite",
+      "mode": "dark",
+      "group": "mono",
+      "bg": "#2b2b2b",
+      "surf": "#353535",
+      "ink": "#f2f2f2",
+      "mute": "#b5b5b5",
+      "line": "#444444",
+      "acc": "#dcdcdc",
+      "onacc": "#111111",
+      "danger": "#ffffff",
+      "hues": [
+        "#505050",
+        "#5c5c5c",
+        "#474747",
+        "#555555"
+      ],
+      "stops": [
+        "#2b2b2b"
+      ],
+      "note": "Soft greys instead of pure black. Easy for long sessions."
+    },
+    {
+      "id": "eink",
+      "name": "E-ink",
+      "mode": "light",
+      "group": "mono",
+      "bg": "#e9e7e1",
+      "surf": "#f4f2ec",
+      "ink": "#161616",
+      "mute": "#4a4a4a",
+      "line": "#cfccc3",
+      "acc": "#161616",
+      "onacc": "#f4f2ec",
+      "danger": "#161616",
+      "hues": [
+        "repeating-linear-gradient(135deg,rgba(22,22,22,.22) 0 2px,transparent 2px 7px)",
+        "repeating-linear-gradient(90deg,rgba(22,22,22,.22) 0 2px,transparent 2px 6px)",
+        "radial-gradient(rgba(22,22,22,.3) 1px,transparent 1.5px) 0 0/6px 6px",
+        "repeating-linear-gradient(0deg,rgba(22,22,22,.22) 0 2px,transparent 2px 6px)"
+      ],
+      "stops": [
+        "#e9e7e1"
+      ],
+      "note": "Like a Kindle: paper grey and ink. Files are told apart by hatching, not colour."
+    }
+  ]
+}

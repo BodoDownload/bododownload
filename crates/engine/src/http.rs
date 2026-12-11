@@ -1,6 +1,8 @@
+mod filename;
+
 use crate::model::{Record, Validator};
-use crate::store::{stage_path, sync_directory};
-use crate::{Control, Engine, Error, Result, Segment};
+use crate::store::{stage_path, sync_directory_async};
+use crate::{Control, Engine, Error, LinkProbe, Result, Segment};
 use bytes::Bytes;
 use reqwest::header::{
     ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, RANGE, RETRY_AFTER,
@@ -12,8 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tokio::fs::{File, OpenOptions};
-use tokio::io::AsyncSeekExt;
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, BufReader};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
@@ -23,10 +24,12 @@ const WRITE_BATCH_SLICES: usize = 32;
 const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(4);
 const MAX_CHECKPOINT_DELAY: Duration = Duration::from_secs(16);
 const RETRIES: u32 = 3;
+/// Bytes compared at each end of a saved range when a fresh link names the same entity.
+const REPLACEMENT_SAMPLE: u64 = 64 * 1024;
 
 struct Limited {
     response: Response,
-    _permits: (OwnedSemaphorePermit, OwnedSemaphorePermit),
+    permits: crate::Permits,
     _active: Option<ActiveStream>,
 }
 
@@ -66,7 +69,31 @@ struct ContentRange {
 pub(crate) async fn probe_size(engine: &Engine, url: &Url) -> Result<Option<u64>> {
     let stop = CancellationToken::new();
     let limited = get(engine, url, Some("bytes=0-0".into()), None, None, &stop).await?;
-    let response = &limited.response;
+    probe_total_bytes(&limited.response)
+}
+
+pub(crate) async fn probe_link(engine: &Engine, url: &Url) -> Result<LinkProbe> {
+    let stop = CancellationToken::new();
+    let mut limited = get(engine, url, Some("bytes=0-0".into()), None, None, &stop).await?;
+    let response = &mut limited.response;
+    let total_bytes = probe_total_bytes(response)?;
+    let resumable = response.status() == StatusCode::PARTIAL_CONTENT
+        && total_bytes.is_some()
+        && strong_etag(response).is_some();
+    if resumable {
+        verify_probe_byte(response, &stop).await?;
+    }
+    let mut final_url = response.url().clone();
+    final_url.set_fragment(None);
+    Ok(LinkProbe {
+        file_name: filename::suggest(response.headers(), &final_url),
+        total_bytes,
+        resumable,
+        final_url: final_url.into(),
+    })
+}
+
+fn probe_total_bytes(response: &Response) -> Result<Option<u64>> {
     match response.status() {
         StatusCode::OK => {
             check_encoding(response)?;
@@ -103,28 +130,200 @@ pub(crate) async fn probe_size(engine: &Engine, url: &Url) -> Result<Option<u64>
     }
 }
 
+pub(crate) async fn verify_replacement(
+    engine: &Engine,
+    url: &Url,
+    previous: &Record,
+    stop: &CancellationToken,
+) -> Result<Validator> {
+    let original = previous
+        .validator
+        .as_ref()
+        .ok_or(Error::NoResumableProgress)?;
+    let required = durable_stage_size(previous, original.length)?;
+    let path = stage_path(previous);
+    if inspect_stage(&path).await?.is_none() {
+        return Err(Error::InvalidStage);
+    }
+    let stage = stage_options()
+        .read(true)
+        .open(path)
+        .await
+        .map_err(stage_read_error)?;
+    let metadata = stage.metadata().await?;
+    validate_stage_file(&metadata)?;
+    if !(required..=original.length).contains(&metadata.len()) {
+        return Err(Error::InvalidStage);
+    }
+
+    let Probe::Ranges(candidate) =
+        tokio::time::timeout(Duration::from_secs(10), probe(engine, url, stop, true))
+            .await
+            .map_err(|_| Error::Timeout)?
+            .map_err(replacement_error)?
+    else {
+        return Err(Error::ReplacementMismatch);
+    };
+    if &candidate == original {
+        return Ok(candidate);
+    }
+    if candidate.resource == original.resource || candidate.length != original.length {
+        return Err(Error::ReplacementMismatch);
+    }
+
+    // Strong validators are scoped to a resource URL. Compare the durable bytes
+    // directly when the fresh link resolves to a different resource.
+    let final_url = Url::parse(&candidate.resource).map_err(|_| Error::InvalidUrl)?;
+    let mut stage = BufReader::with_capacity(WRITE_BATCH_BYTES, stage);
+    let mut buffer = vec![0; WRITE_BATCH_BYTES];
+    // A renewed signature (same site and path, only the query changed) with the same strong
+    // entity tag and length is the same file, the trust a plain resume gives an equal validator.
+    // Both ends of every saved range are then enough. Any other new address compares it all.
+    let same_entity = candidate.etag == original.etag
+        && Url::parse(&original.resource)
+            .is_ok_and(|url| url.origin() == final_url.origin() && url.path() == final_url.path());
+    let mut checks = Vec::new();
+    for segment in previous.download.segments.iter().filter(|s| s.written > 0) {
+        let end = segment.start + segment.written;
+        if same_entity && segment.written > 2 * REPLACEMENT_SAMPLE {
+            checks.push((segment.start, segment.start + REPLACEMENT_SAMPLE));
+            checks.push((end - REPLACEMENT_SAMPLE, end));
+        } else {
+            checks.push((segment.start, end));
+        }
+    }
+    for (start, end) in checks {
+        stage.seek(io::SeekFrom::Start(start)).await?;
+        let mut response = get_range(engine, &final_url, &candidate, start, end, None, stop)
+            .await
+            .map_err(replacement_error)?;
+        let mut remaining = end - start;
+        while let Some(chunk) = read_chunk(&mut response.response, stop).await? {
+            remaining = remaining
+                .checked_sub(chunk.len() as u64)
+                .ok_or(Error::ReplacementMismatch)?;
+            engine
+                .wait_for_transfer_budget(chunk.len() as u64, stop)
+                .await?;
+            for bytes in chunk.chunks(buffer.len()) {
+                let saved = &mut buffer[..bytes.len()];
+                tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => return Err(Error::Stopped),
+                    result = stage.read_exact(saved) => result.map_err(stage_read_error)?,
+                };
+                if saved != bytes {
+                    return Err(Error::ReplacementMismatch);
+                }
+            }
+        }
+        if remaining != 0 {
+            return Err(Error::IncompleteBody);
+        }
+    }
+    Ok(candidate)
+}
+
+fn durable_stage_size(record: &Record, length: u64) -> Result<u64> {
+    let mut previous_end = 0;
+    let mut required = 0;
+    let mut written = 0;
+    for segment in &record.download.segments {
+        if segment.start != previous_end
+            || segment.start >= segment.end
+            || segment.end > length
+            || segment.written > segment.end - segment.start
+        {
+            return Err(Error::InvalidStage);
+        }
+        previous_end = segment.end;
+        if segment.written > 0 {
+            written += segment.written;
+            required = segment.start + segment.written;
+        }
+    }
+    if previous_end != length || written != record.download.bytes_written {
+        return Err(Error::InvalidStage);
+    }
+    if written == 0 {
+        return Err(Error::NoResumableProgress);
+    }
+    Ok(required)
+}
+
+pub(crate) fn has_reusable_stage(record: &Record) -> bool {
+    let Some(validator) = &record.validator else {
+        return false;
+    };
+    let Ok(required) = durable_stage_size(record, validator.length) else {
+        return false;
+    };
+    std::fs::symlink_metadata(stage_path(record)).is_ok_and(|metadata| {
+        validate_stage_file(&metadata).is_ok()
+            && (required..=validator.length).contains(&metadata.len())
+    })
+}
+
+fn stage_read_error(error: io::Error) -> Error {
+    match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::UnexpectedEof => Error::InvalidStage,
+        _ => error.into(),
+    }
+}
+
+fn replacement_error(error: Error) -> Error {
+    match error {
+        Error::InvalidRange | Error::RangeIgnored | Error::UnsupportedEncoding => {
+            Error::ReplacementMismatch
+        }
+        _ => error,
+    }
+}
+
 pub(crate) async fn run(engine: &Engine, previous: &Record, control: &Control) -> Result<()> {
     let url = Url::parse(&previous.download.url).map_err(|_| Error::InvalidUrl)?;
-    let probe = probe(engine, &url, &control.stop).await?;
+    let probe = probe(engine, &url, &control.stop, previous.preserve_on_resume)
+        .await
+        .map_err(|error| {
+            if previous.preserve_on_resume {
+                replacement_error(error)
+            } else {
+                error
+            }
+        })?;
     let stage = stage_path(previous);
     let id = &previous.download.id;
     let validator = match probe {
         Probe::Ranges(validator) => validator,
+        Probe::Sequential(_) if previous.preserve_on_resume => {
+            return Err(Error::ReplacementMismatch);
+        }
         Probe::Sequential(response) => {
             return transfer_sequential(engine, id, &url, &stage, Some(*response), control).await;
         }
     };
     let old_stage = inspect_stage(&stage).await?;
-    let required = previous
-        .download
-        .segments
-        .iter()
-        .filter(|segment| segment.written > 0)
-        .map(|segment| segment.start + segment.written)
-        .max()
-        .unwrap_or(0);
-    let preserve = previous.validator.as_ref() == Some(&validator)
-        && old_stage.is_some_and(|size| size >= required);
+    let preserve = if previous.preserve_on_resume {
+        if previous.validator.as_ref() != Some(&validator) {
+            return Err(Error::ReplacementMismatch);
+        }
+        let required = durable_stage_size(previous, validator.length)?;
+        if !old_stage.is_some_and(|size| (required..=validator.length).contains(&size)) {
+            return Err(Error::InvalidStage);
+        }
+        true
+    } else {
+        let required = previous
+            .download
+            .segments
+            .iter()
+            .filter(|segment| segment.written > 0)
+            .map(|segment| segment.start + segment.written)
+            .max()
+            .unwrap_or(0);
+        previous.validator.as_ref() == Some(&validator)
+            && old_stage.is_some_and(|size| size >= required)
+    };
     let record = engine.prepare_transfer(
         id,
         control,
@@ -134,7 +333,7 @@ pub(crate) async fn run(engine: &Engine, previous: &Record, control: &Control) -
     )?;
 
     // Set the persisted generation before creating or truncating its staging file.
-    let file = open_stage(&stage, old_stage.is_some(), !preserve).await?;
+    let file = open_stage(&stage, old_stage.is_some(), !preserve, &control.stop).await?;
     // The coverage journal, rather than the staging file's size, tracks completed ranges.
     if record.remote.is_none() && file.metadata().await?.len() != validator.length {
         file.set_len(validator.length).await?;
@@ -150,6 +349,9 @@ pub(crate) async fn run(engine: &Engine, previous: &Record, control: &Control) -
     )
     .await;
     drop(checkpoint_file);
+    if previous.preserve_on_resume {
+        return result.map_err(replacement_error);
+    }
     if matches!(result, Err(Error::RangeIgnored)) {
         // Every range writer has settled. Request a fresh body and reset the stage before writing it.
         return transfer_sequential(engine, id, &url, &stage, None, control).await;
@@ -177,7 +379,7 @@ async fn transfer_sequential(
             let stage_exists = inspect_stage(stage).await?.is_some();
             // A full-body retry has no validated offsets. Record fresh progress before replacing it.
             let record = engine.prepare_transfer(id, control, None, length, false)?;
-            let file = open_stage(stage, stage_exists, true).await?;
+            let file = open_stage(stage, stage_exists, true, &control.stop).await?;
             let _active = ActiveStream::new(engine, id);
             let file = Arc::new(file.into_std().await);
             let segment = (!record.download.segments.is_empty()).then_some(0);
@@ -192,6 +394,7 @@ async fn transfer_sequential(
                     &file,
                     record.download.total_bytes,
                     &control.stop,
+                    None,
                 )
                 .await?;
             on_disk(move || Ok(file.sync_all()?)).await
@@ -216,17 +419,64 @@ async fn inspect_stage(path: &Path) -> Result<Option<u64>> {
     }
 }
 
-async fn open_stage(path: &Path, exists: bool, truncate: bool) -> Result<File> {
+async fn open_stage(
+    path: &Path,
+    exists: bool,
+    truncate: bool,
+    stop: &CancellationToken,
+) -> Result<File> {
+    // Opening can block for as long as the OS shows a folder-access prompt (macOS asks before
+    // the first write to Downloads). Pause and delete must still work while it waits.
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => Err(Error::Stopped),
+        file = open_stage_now(path, exists, truncate) => file,
+    }
+}
+
+async fn open_stage_now(path: &Path, exists: bool, truncate: bool) -> Result<File> {
+    let file = stage_options()
+        .write(true)
+        .create_new(!exists)
+        .open(path)
+        .await
+        .map_err(folder_error)?;
+    validate_stage_file(&file.metadata().await?)?;
+    if truncate {
+        file.set_len(0).await?;
+    }
+    if !exists {
+        let directory = path
+            .parent()
+            .expect("staging file has a parent")
+            .to_path_buf();
+        sync_directory_async(directory)
+            .await
+            .map_err(folder_error)?;
+    }
+    Ok(file)
+}
+
+fn folder_error(error: std::io::Error) -> Error {
+    match error.kind() {
+        std::io::ErrorKind::PermissionDenied => Error::FolderAccess,
+        _ => error.into(),
+    }
+}
+
+fn stage_options() -> OpenOptions {
+    #[allow(unused_mut)]
     let mut options = OpenOptions::new();
-    options.write(true).create_new(!exists);
     #[cfg(unix)]
     {
         options
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let file = options.open(path).await?;
-    let metadata = file.metadata().await?;
+    options
+}
+
+fn validate_stage_file(metadata: &std::fs::Metadata) -> Result<()> {
     if !metadata.is_file() {
         return Err(Error::InvalidStage);
     }
@@ -237,19 +487,18 @@ async fn open_stage(path: &Path, exists: bool, truncate: bool) -> Result<File> {
             return Err(Error::InvalidStage);
         }
     }
-    if truncate {
-        file.set_len(0).await?;
-    }
-    if !exists {
-        sync_directory(path.parent().expect("staging file has a parent"))?;
-    }
-    Ok(file)
+    Ok(())
 }
 
-async fn probe(engine: &Engine, url: &Url, stop: &CancellationToken) -> Result<Probe> {
+async fn probe(
+    engine: &Engine,
+    url: &Url,
+    stop: &CancellationToken,
+    require_ranges: bool,
+) -> Result<Probe> {
     let mut attempt = 0;
     loop {
-        match probe_once(engine, url, stop).await {
+        match probe_once(engine, url, stop, require_ranges).await {
             Err(error) if attempt < RETRIES && retryable(&error) => {
                 wait_to_retry(attempt, &error, stop).await?;
                 attempt += 1;
@@ -259,9 +508,17 @@ async fn probe(engine: &Engine, url: &Url, stop: &CancellationToken) -> Result<P
     }
 }
 
-async fn probe_once(engine: &Engine, url: &Url, stop: &CancellationToken) -> Result<Probe> {
+async fn probe_once(
+    engine: &Engine,
+    url: &Url,
+    stop: &CancellationToken,
+    require_ranges: bool,
+) -> Result<Probe> {
     let mut response = get(engine, url, Some("bytes=0-0".into()), None, None, stop).await?;
     match response.response.status() {
+        StatusCode::OK | StatusCode::RANGE_NOT_SATISFIABLE if require_ranges => {
+            Err(Error::ReplacementMismatch)
+        }
         StatusCode::OK => {
             check_encoding(&response.response)?;
             Ok(Probe::Sequential(Box::new(response)))
@@ -273,21 +530,15 @@ async fn probe_once(engine: &Engine, url: &Url, stop: &CancellationToken) -> Res
                 return Err(Error::InvalidRange);
             }
             if let Some(etag) = strong_etag(&response.response) {
-                let mut received = 0;
-                while let Some(chunk) = read_chunk(&mut response.response, stop).await? {
-                    received += chunk.len();
-                    if received > 1 {
-                        return Err(Error::InvalidRange);
-                    }
-                }
-                if received != 1 {
-                    return Err(Error::IncompleteBody);
-                }
+                verify_probe_byte(&mut response.response, stop).await?;
                 return Ok(Probe::Ranges(Validator {
                     resource: response.response.url().to_string(),
                     etag,
                     length: range.total,
                 }));
+            }
+            if require_ranges {
+                return Err(Error::ReplacementMismatch);
             }
             drop(response);
             get_sequential(engine, url, stop)
@@ -329,7 +580,7 @@ async fn get(
     id: Option<&str>,
     stop: &CancellationToken,
 ) -> Result<Limited> {
-    let permits = engine.stream_permits(url, stop).await?;
+    let permits = engine.stream_permits(url, id, stop).await?;
     let active = id.map(|id| ActiveStream::new(engine, id));
     let mut request = engine
         .inner
@@ -349,7 +600,7 @@ async fn get(
     };
     Ok(Limited {
         response,
-        _permits: permits,
+        permits,
         _active: active,
     })
 }
@@ -364,10 +615,10 @@ async fn transfer_ranges(
 ) -> Result<()> {
     let resumed_tail = if record.requested_connections > 1
         && record.download.bytes_written > 0
-        && engine.has_large_tail(&record.download.id)?
+        && engine.can_redistribute_tails(&record.download.id, false)?
     {
         // These offsets are already durable, so the old range need not start a writer.
-        Some(engine.redistribute_tail(&record.download.id, stop)?)
+        Some(engine.redistribute_tails(&record.download.id, stop)?)
     } else {
         None
     };
@@ -385,7 +636,7 @@ async fn transfer_ranges(
     settle_wave(engine, &record.download.id, checkpoint_file, &first).await?;
     if first? {
         // Every old writer has settled. Split only the suffix beyond its durable prefix.
-        let updated = engine.redistribute_tail(&record.download.id, stop)?;
+        let updated = engine.redistribute_tails(&record.download.id, stop)?;
         let last = transfer_wave(
             engine,
             &updated,
@@ -481,7 +732,7 @@ async fn transfer_wave(
         let id = record.download.id.clone();
         let reserve = record.remote.as_ref().map(|remote| remote.reserve_bytes);
         workers.spawn(async move {
-            let file = open_stage(&stage, true, false).await?;
+            let file = open_stage(&stage, true, false, &stop).await?;
             let guard = reserve.map(|reserve| (stage.as_path(), reserve));
             let mut progress = Progress::new(&engine, &id, Some(index), segment.written, guard);
             let result = transfer_range(
@@ -495,24 +746,30 @@ async fn transfer_wave(
             .await;
             if matches!(result, Err(Error::Stopped)) && !stop.is_cancelled() {
                 // The first response is gone. Continue on a fresh request from the last acknowledged write.
-                let file = open_stage(&stage, true, false).await?;
+                let file = open_stage(&stage, true, false, &stop).await?;
                 return transfer_range(&engine, &validator, &segment, &stop, file, &mut progress)
                     .await;
             }
             result
         });
     }
-    let mut check_tail = allow_redistribution && workers.len() > 1;
+    let mut tail_check_workers = if allow_redistribution {
+        workers.len() / 2
+    } else {
+        0
+    };
     let mut redistribute = false;
     let mut failure = None;
     while !workers.is_empty() {
-        let only_tail = check_tail && workers.len() == 1 && failure.is_none();
+        let idle_workers =
+            workers.len() <= tail_check_workers && failure.is_none() && !wave_stop.is_cancelled();
         let result = tokio::select! {
             biased;
             result = workers.join_next() => result,
-            _ = tokio::time::sleep_until(tail_check), if only_tail => {
-                check_tail = false;
-                if !stop.is_cancelled() && engine.has_large_tail(&record.download.id)? {
+            _ = tokio::time::sleep_until(tail_check), if idle_workers => {
+                // Test again only when another worker finishes.
+                tail_check_workers = workers.len() - 1;
+                if !stop.is_cancelled() && engine.can_redistribute_tails(&record.download.id, true)? {
                     redistribute = true;
                     wave_stop.cancel();
                 }
@@ -580,6 +837,8 @@ async fn transfer_range(
     loop {
         let result = receive_range(engine, &url, validator, segment, stop, &file, progress).await;
         match result {
+            // Another download got this connection; queue again from the last written byte.
+            Err(Error::Yielded) => {}
             Err(error) if retryable(&error) && attempt < RETRIES => {
                 wait_to_retry(attempt, &error, stop).await?;
                 attempt += 1;
@@ -600,16 +859,30 @@ async fn receive_range(
 ) -> Result<()> {
     let start = segment.start + progress.written;
     let end = segment.end;
+    let mut response =
+        get_range(engine, url, validator, start, end, Some(progress.id), stop).await?;
+    progress
+        .copy(
+            &mut response.response,
+            file,
+            Some(end - start),
+            stop,
+            Some(&response.permits),
+        )
+        .await
+}
+
+async fn get_range(
+    engine: &Engine,
+    url: &Url,
+    validator: &Validator,
+    start: u64,
+    end: u64,
+    id: Option<&str>,
+    stop: &CancellationToken,
+) -> Result<Limited> {
     let header = format!("bytes={start}-{}", end - 1);
-    let mut response = get(
-        engine,
-        url,
-        Some(header),
-        Some(&validator.etag),
-        Some(progress.id),
-        stop,
-    )
-    .await?;
+    let response = get(engine, url, Some(header), Some(&validator.etag), id, stop).await?;
     match response.response.status() {
         StatusCode::PARTIAL_CONTENT => {}
         StatusCode::OK => {
@@ -644,9 +917,7 @@ async fn receive_range(
     {
         return Err(Error::InvalidRange);
     }
-    progress
-        .copy(&mut response.response, file, Some(end - start), stop)
-        .await
+    Ok(response)
 }
 
 struct Progress<'a> {
@@ -680,6 +951,7 @@ impl<'a> Progress<'a> {
         file: &Arc<StdFile>,
         expected: Option<u64>,
         stop: &CancellationToken,
+        permits: Option<&crate::Permits>,
     ) -> Result<()> {
         let mut received = 0_u64;
         let mut batch = WriteBatch::new();
@@ -690,12 +962,21 @@ impl<'a> Progress<'a> {
             if expected.is_some_and(|expected| received > expected) {
                 return Err(Error::InvalidRange);
             }
+            self.engine
+                .wait_for_transfer_budget(chunk.len() as u64, stop)
+                .await?;
             while !chunk.is_empty() {
                 batch.push_from(&mut chunk);
                 // Keep the last bounded batch until clean EOF validates message framing.
                 if batch.is_full() && (!chunk.is_empty() || expected != Some(received)) {
                     batch = self.write(file, batch).await?;
                 }
+            }
+            if expected != Some(received) && permits.is_some_and(crate::Permits::should_yield) {
+                if batch.len > 0 {
+                    self.write(file, batch).await?;
+                }
+                return Err(Error::Yielded);
             }
         }
         if expected.is_some_and(|expected| received != expected) {
@@ -820,6 +1101,20 @@ async fn read_chunk(
         _ = stop.cancelled() => Err(Error::Stopped),
         result = response.chunk() => result.map_err(network_error),
     }
+}
+
+async fn verify_probe_byte(response: &mut Response, stop: &CancellationToken) -> Result<()> {
+    let mut received = 0;
+    while let Some(chunk) = read_chunk(response, stop).await? {
+        received += chunk.len();
+        if received > 1 {
+            return Err(Error::InvalidRange);
+        }
+    }
+    if received != 1 {
+        return Err(Error::IncompleteBody);
+    }
+    Ok(())
 }
 
 fn parse_content_range(response: &Response) -> Option<ContentRange> {

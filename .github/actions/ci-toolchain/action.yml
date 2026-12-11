@@ -1,9 +1,15 @@
 name: Set up BodoDownload toolchains
-description: Install the Node and Rust versions used by CI and restore locked frontend dependencies.
+description: >-
+  Node, pnpm and Rust for a job on montana's runners (BodoVPN/ci: montana-mac, montana-linux,
+  montana-windows). Rust goes into the job's RUNNER_TEMP and is deleted with it: montana keeps no
+  toolchain copies between jobs, and its 8 Gbps line fetches one in seconds.
 inputs:
   linux-desktop:
     description: Install the native Linux dependencies for Tauri desktop builds.
     default: 'false'
+  targets:
+    description: Extra Rust targets, space separated.
+    default: ''
 runs:
   using: composite
   steps:
@@ -11,26 +17,65 @@ runs:
       if: runner.os == 'Linux' && inputs.linux-desktop == 'true'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install --yes --no-install-recommends \
-          libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
-          libayatana-appindicator3-dev librsvg2-dev patchelf
+        packages=(libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential pkg-config file)
+        if dpkg -s "${packages[@]}" >/dev/null 2>&1; then
+          echo 'Linux desktop packages already present.'
+        else
+          # Every montana-linux slot shares client-linux's apt: take turns, and wait out other repos' runs.
+          apt() {
+            local i
+            for i in $(seq 1 60); do
+              sudo flock -w 1200 /var/lock/ci-apt.lock env DEBIAN_FRONTEND=noninteractive \
+                apt-get -o DPkg::Lock::Timeout=600 "$@" && return 0
+              echo "apt-get $1 failed (attempt $i); retrying in 10s"
+              sleep 10
+            done
+            return 1
+          }
+          apt update -q
+          apt install -y -q --no-install-recommends "${packages[@]}"
+        fi
 
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '26.12.1'
         package-manager-cache: false
 
+    # Into the job's own RUNNER_TEMP: montana's slots share a HOME, and two jobs installing pnpm
+    # into ~/setup-pnpm at once break each other.
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        dest: ${{ runner.temp }}/setup-pnpm
 
     - name: Install locked frontend dependencies
       shell: bash
       run: pnpm install --frozen-lockfile
 
-    - name: Install Rust
+    - name: Install Rust into this job
       shell: bash
       env:
         TOOLCHAIN: '1.100.1'
+        TARGETS: ${{ inputs.targets }}
       run: |
-        rustup toolchain install "$TOOLCHAIN" --profile minimal
-        echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+        set -euo pipefail
+        tmp="$RUNNER_TEMP"
+        [ "$RUNNER_OS" = Windows ] && tmp="$(cygpath -u "$RUNNER_TEMP")"
+        export RUSTUP_HOME="$tmp/rust/rustup" CARGO_HOME="$tmp/rust/cargo"
+        if [ "$RUNNER_OS" = Windows ]; then
+          arch=$([ "$RUNNER_ARCH" = ARM64 ] && echo aarch64 || echo x86_64)
+          curl -fsSL --retry 3 -o "$tmp/rustup-init.exe" "https://static.rust-lang.org/rustup/dist/$arch-pc-windows-msvc/rustup-init.exe"
+          "$tmp/rustup-init.exe" -y --no-modify-path --profile minimal --default-toolchain "$TOOLCHAIN"
+        else
+          curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "$TOOLCHAIN"
+        fi
+        if [ -n "$TARGETS" ]; then "$CARGO_HOME/bin/rustup" target add $TARGETS; fi
+        native() { if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+        {
+          echo "RUSTUP_HOME=$(native "$RUSTUP_HOME")"
+          echo "CARGO_HOME=$(native "$CARGO_HOME")"
+          echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN"
+          echo "CARGO_TARGET_DIR=$(native "$tmp/target")"
+          echo "CARGO_INCREMENTAL=0"
+        } >> "$GITHUB_ENV"
+        echo "$(native "$CARGO_HOME/bin")" >> "$GITHUB_PATH"
+        "$CARGO_HOME/bin/rustc" -vV | sed -n '1p;/^host/p'

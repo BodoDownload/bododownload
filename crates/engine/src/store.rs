@@ -1,9 +1,13 @@
-use crate::{model::Record, DownloadState, Error, Result};
+use crate::{
+    model::PublicationIdentity, model::Record, valid_file_name, DownloadState, Error, Result,
+    Settings,
+};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use uuid::Uuid;
 
 const QUEUE_VERSION: u32 = 1;
 
@@ -58,6 +62,19 @@ impl Store {
             Err(error) => return Err(error.into()),
         };
         let mut changed = false;
+        downloads.retain_mut(|record| {
+            if !record.removal_pending {
+                return true;
+            }
+            changed = true;
+            record.removal_pending = false;
+            // A crash after Trash can leave the intent in the journal. We can finish
+            // removing the row once the original directory is available and the file is gone.
+            !trash_path(record).is_ok_and(|path| {
+                fs::symlink_metadata(path)
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            })
+        });
         for record in &mut downloads {
             let download = &mut record.download;
             download.speed_bps = 0;
@@ -65,19 +82,54 @@ impl Store {
 
             if download.state == DownloadState::Finalizing && stage_is_published(record) {
                 sync_directory(Path::new(&record.download.directory))?;
-                record.download.state = DownloadState::Completed;
-                record.download.error = None;
+                record.download.mark_completed();
                 changed = true;
             } else if matches!(
                 record.download.state,
-                DownloadState::Queued
-                    | DownloadState::Preparing
+                DownloadState::Preparing
                     | DownloadState::Downloading
                     | DownloadState::Pausing
                     | DownloadState::Finalizing
-            ) {
+            ) || (record.download.state == DownloadState::Queued
+                && record.queue_order.is_none())
+            {
                 record.download.state = DownloadState::Paused;
+                record.queue_order = None;
+                record.download.error_code = None;
                 changed = true;
+            } else if record.download.error_code.is_some()
+                && (record.download.state != DownloadState::Failed
+                    || !record.can_replace_source()
+                    || !crate::http::has_reusable_stage(record))
+            {
+                record.download.error_code = None;
+                changed = true;
+            }
+        }
+        // Downloads that quitting paused continue first, in list order, ahead of those waiting.
+        let mut resumed = Vec::new();
+        for (index, record) in downloads.iter_mut().enumerate() {
+            if !record.resume_on_open {
+                continue;
+            }
+            record.resume_on_open = false;
+            changed = true;
+            if record.download.state == DownloadState::Paused
+                && record.download.error_code.is_none()
+            {
+                record.download.state = DownloadState::Queued;
+                resumed.push(index);
+            }
+        }
+        if !resumed.is_empty() {
+            let mut waiting: Vec<usize> = (0..downloads.len())
+                .filter(|&index| {
+                    downloads[index].queue_order.is_some() && !resumed.contains(&index)
+                })
+                .collect();
+            waiting.sort_by_key(|&index| (downloads[index].queue_order, index));
+            for (order, index) in resumed.into_iter().chain(waiting).enumerate() {
+                downloads[index].queue_order = Some(order);
             }
         }
         if changed {
@@ -87,7 +139,7 @@ impl Store {
             if record.download.state == DownloadState::Completed && stage_is_published(record) {
                 let _ = fs::remove_file(stage_path(record));
             }
-            if record.download.state == DownloadState::Canceled {
+            if record.download.state == DownloadState::Canceled || record.has_dead_stage() {
                 let _ = remove_stage(record);
             }
         }
@@ -95,22 +147,54 @@ impl Store {
     }
 
     pub(crate) fn save(&self, downloads: &[Record]) -> Result<()> {
+        self.save_json(
+            "queue.json",
+            &QueueRef {
+                version: QUEUE_VERSION,
+                downloads,
+            },
+        )
+    }
+
+    pub(crate) fn load_settings(&self) -> Result<Settings> {
+        match File::open(self.directory.join("settings.json")) {
+            Ok(file) => serde_json::from_reader::<_, Settings>(BufReader::new(file))?.validate(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn save_settings(&self, settings: Settings) -> Result<()> {
+        self.save_json("settings.json", &settings)
+    }
+
+    fn save_json(&self, name: &str, value: &impl Serialize) -> Result<()> {
         let mut staging = tempfile::NamedTempFile::new_in(&self.directory)?;
         {
             let mut writer = BufWriter::with_capacity(64 * 1024, staging.as_file_mut());
-            serde_json::to_writer(
-                &mut writer,
-                &QueueRef {
-                    version: QUEUE_VERSION,
-                    downloads,
-                },
-            )?;
+            serde_json::to_writer(&mut writer, value)?;
             writer.flush()?;
         }
         staging.as_file().sync_all()?;
-        staging
-            .persist(self.directory.join("queue.json"))
-            .map_err(|error| error.error)?;
+        let target = self.directory.join(name);
+        let mut attempt = 0;
+        loop {
+            match staging.persist(&target) {
+                Ok(_) => break,
+                // Windows refuses to replace a file that another process (antivirus, backup,
+                // a search indexer) holds open for a moment. Losing that race must not fail a download.
+                Err(error)
+                    if cfg!(windows)
+                        && error.error.kind() == std::io::ErrorKind::PermissionDenied
+                        && attempt < 40 =>
+                {
+                    staging = error.file;
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(error) => return Err(error.error.into()),
+            }
+        }
         sync_directory(&self.directory)?;
         Ok(())
     }
@@ -124,16 +208,36 @@ pub(crate) fn final_path(record: &Record) -> PathBuf {
     Path::new(&record.download.directory).join(&record.download.file_name)
 }
 
+pub(crate) fn trash_path(record: &Record) -> Result<PathBuf> {
+    let directory = Path::new(&record.download.directory);
+    if !directory.is_absolute() || directory.canonicalize()? != directory {
+        return Err(Error::UnverifiedTrashFile);
+    }
+    if record.download.state == DownloadState::Completed {
+        if !valid_file_name(&record.download.file_name) {
+            return Err(Error::UnverifiedTrashFile);
+        }
+        Ok(final_path(record))
+    } else {
+        if !Uuid::parse_str(&record.download.id)
+            .is_ok_and(|id| id.to_string() == record.download.id)
+        {
+            return Err(Error::UnverifiedTrashFile);
+        }
+        Ok(stage_path(record))
+    }
+}
+
 pub(crate) fn stage_is_published(record: &Record) -> bool {
     let stage = stage_path(record);
     let final_file = final_path(record);
-    #[cfg(any(target_os = "android", all(test, unix)))]
     if record.ready_to_publish
         && fs::symlink_metadata(&stage)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
         && record.publication_identity.is_some_and(|expected| {
             expected.length == record.download.bytes_written
-                && read_publication_identity(&final_file).is_ok_and(|actual| actual == expected)
+                && read_publication_identity(&final_file)
+                    .is_ok_and(|actual| expected.matches(actual))
         })
     {
         return true;
@@ -144,18 +248,75 @@ pub(crate) fn stage_is_published(record: &Record) -> bool {
         && same_file::is_same_file(stage, final_file).unwrap_or(false)
 }
 
-#[cfg(any(target_os = "android", all(test, unix)))]
-pub(crate) fn read_publication_identity(path: &Path) -> Result<crate::model::PublicationIdentity> {
+#[cfg(unix)]
+pub(crate) fn read_publication_identity(path: &Path) -> Result<PublicationIdentity> {
     use std::os::unix::fs::MetadataExt;
+    use std::time::UNIX_EPOCH;
 
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.file_type().is_file() {
         return Err(Error::InvalidStage);
     }
-    Ok(crate::model::PublicationIdentity {
+    Ok(PublicationIdentity {
         device: metadata.dev(),
         inode: metadata.ino(),
         length: metadata.len(),
+        created: metadata
+            .created()
+            .ok()
+            .and_then(|created| created.duration_since(UNIX_EPOCH).ok())
+            .and_then(|duration| u64::try_from(duration.as_nanos()).ok()),
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn read_publication_identity(path: &Path) -> Result<PublicationIdentity> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileAttributeTagInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    };
+
+    let file = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // The File keeps the handle alive and the structure is writable until the call returns.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+        return Err(Error::InvalidStage);
+    }
+    if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        const NAME_SURROGATE: u32 = 1 << 29;
+        let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
+        // Use the same non-following handle to distinguish links from tagged regular files.
+        let read_tag = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileAttributeTagInfo,
+                std::ptr::from_mut(&mut tag).cast(),
+                std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+            )
+        };
+        if read_tag == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if tag.ReparseTag & NAME_SURROGATE != 0 {
+            return Err(Error::InvalidStage);
+        }
+    }
+    Ok(PublicationIdentity {
+        device: info.dwVolumeSerialNumber.into(),
+        inode: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+        length: (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow),
+        created: Some(
+            (u64::from(info.ftCreationTime.dwHighDateTime) << 32)
+                | u64::from(info.ftCreationTime.dwLowDateTime),
+        ),
     })
 }
 
@@ -196,14 +357,24 @@ pub(crate) fn remove_stage(record: &Record) -> Result<()> {
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn sync_directory(directory: &Path) -> std::io::Result<()> {
     File::open(directory)?.sync_all()
 }
 
-#[cfg(not(unix))]
+// macOS: fsync on a folder does not reach the disk (only F_FULLFSYNC on files does), and opening
+// Downloads to read it waits on a folder-access prompt even after files there were written.
+#[cfg(not(all(unix, not(target_os = "macos"))))]
 pub(crate) fn sync_directory(_directory: &Path) -> std::io::Result<()> {
     Ok(())
+}
+
+/// [`sync_directory`] on a blocking thread. Opening a folder can wait on an OS folder-access
+/// prompt (macOS asks before an app reads Downloads), and that must not hold an async worker.
+pub(crate) async fn sync_directory_async(directory: PathBuf) -> std::io::Result<()> {
+    tokio::task::spawn_blocking(move || sync_directory(&directory))
+        .await
+        .unwrap_or_else(|error| Err(std::io::Error::other(error)))
 }
 
 #[cfg(all(test, unix))]
@@ -224,14 +395,21 @@ mod tests {
                 speed_bps: 0,
                 connections: 0,
                 error: None,
+                error_code: None,
+                added_at_ms: None,
+                completed_at_ms: None,
                 segments: Vec::new(),
             },
+            queue_order: None,
             requested_connections: 1,
             expected_length: None,
             remote: None,
             validator: None,
+            preserve_on_resume: false,
             ready_to_publish: true,
             publication_identity: None,
+            removal_pending: false,
+            resume_on_open: false,
         };
         fs::write(stage_path(&record), b"alpha").unwrap();
         record.publication_identity =
@@ -251,6 +429,8 @@ mod tests {
 
         let (_, records) = Store::open(queue.path().to_owned()).unwrap();
         assert_eq!(records[0].download.state, DownloadState::Completed);
+        assert!(records[0].download.added_at_ms.is_none());
+        assert!(records[0].download.completed_at_ms.is_some());
         assert_eq!(fs::read(final_path(&records[0])).unwrap(), b"alpha");
     }
 
@@ -267,6 +447,7 @@ mod tests {
 
         let (_, records) = Store::open(queue.path().to_owned()).unwrap();
         assert_eq!(records[0].download.state, DownloadState::Paused);
+        assert!(records[0].download.completed_at_ms.is_none());
         assert_eq!(fs::read(final_path(&records[0])).unwrap(), b"other");
     }
 

@@ -18,9 +18,11 @@ import (
 )
 
 type profile struct {
-	Size     int64   `json:"size"`
-	Rate     float64 `json:"rate"`
-	SlowRate float64 `json:"slow_rate"`
+	Size        int64   `json:"size"`
+	Rate        float64 `json:"rate"`
+	SlowRate    float64 `json:"slow_rate"`
+	LateRanges  int     `json:"late_ranges"`
+	LateAfterMS int64   `json:"late_after_ms"`
 }
 
 type marker struct {
@@ -122,17 +124,26 @@ type trial struct {
 	slowConnection string
 }
 
-func (t *trial) begin(span request, peer string) (request, float64) {
+func (t *trial) begin(span request, peer string) (request, float64, float64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	rate := t.config.Rate
+	var lateRate float64
 	if span.Range && t.config.SlowRate > 0 {
-		if t.slowConnection == "" {
-			t.slowConnection = peer
+		if t.config.LateRanges > 0 {
+			if t.counts.Ranges < t.config.LateRanges {
+				lateRate = t.config.SlowRate
+			}
+		} else {
+			if t.slowConnection == "" {
+				t.slowConnection = peer
+			}
+			if t.slowConnection == peer {
+				rate = t.config.SlowRate
+			}
 		}
-		if t.slowConnection == peer {
-			span.Slowed = true
-			rate = t.config.SlowRate
+		span.Slowed = rate < t.config.Rate || lateRate > 0
+		if span.Slowed {
 			t.counts.Slowed++
 		}
 	}
@@ -152,7 +163,7 @@ func (t *trial) begin(span request, peer string) (request, float64) {
 	} else {
 		t.counts.Full++
 	}
-	return span, rate
+	return span, rate, lateRate
 }
 
 func (t *trial) finish(span request, count int64) {
@@ -209,7 +220,7 @@ func parseRange(header string, size int64) (request, error) {
 	return request{Start: start, End: min(end, size-1) + 1, Range: true}, nil
 }
 
-func paceCopy(response http.ResponseWriter, source io.Reader, req *http.Request, length int64, rate float64) int64 {
+func paceCopy(response http.ResponseWriter, source io.Reader, req *http.Request, length int64, rate, lateRate float64, lateAfter time.Duration) int64 {
 	if rate == 0 {
 		count, _ := io.CopyN(response, source, length)
 		return count
@@ -223,7 +234,11 @@ func paceCopy(response http.ResponseWriter, source io.Reader, req *http.Request,
 		if count == 0 {
 			return sent
 		}
-		due := started.Add(time.Duration(float64(sent+int64(count)) / rate * float64(time.Second)))
+		deliveredAt := float64(sent+int64(count)) / rate
+		if lateRate > 0 && deliveredAt > lateAfter.Seconds() {
+			deliveredAt = lateAfter.Seconds() + (deliveredAt-lateAfter.Seconds())*rate/lateRate
+		}
+		due := started.Add(time.Duration(deliveredAt * float64(time.Second)))
 		if delay := time.Until(due); delay > 0 {
 			timer := time.NewTimer(delay)
 			select {
@@ -288,13 +303,13 @@ func sendFile(path string, memory *memoryFixture, t *trial, response http.Respon
 		source = file
 	}
 	probe := span.Range && span.Start == 0 && length == 1
-	var rate float64
+	var rate, lateRate float64
 	if probe {
 		t.mu.Lock()
 		t.counts.Probes++
 		t.mu.Unlock()
 	} else {
-		span, rate = t.begin(span, req.RemoteAddr)
+		span, rate, lateRate = t.begin(span, req.RemoteAddr)
 	}
 	response.Header().Set("Content-Length", strconv.FormatInt(length, 10))
 	if span.Range {
@@ -307,7 +322,8 @@ func sendFile(path string, memory *memoryFixture, t *trial, response http.Respon
 		// ResponseWriter.ReadFrom from substituting its smaller buffer.
 		count, _ = io.CopyBuffer(struct{ io.Writer }{response}, source, make([]byte, 256*1024))
 	} else {
-		count = paceCopy(response, source, req, length, rate)
+		lateAfter := time.Duration(t.config.LateAfterMS) * time.Millisecond
+		count = paceCopy(response, source, req, length, rate, lateRate, lateAfter)
 	}
 	if !probe {
 		// Flush buffered response bytes before marking the last network write.
@@ -344,6 +360,10 @@ func main() {
 		body := http.MaxBytesReader(response, req.Body, 1024)
 		if err := json.NewDecoder(body).Decode(&p); err != nil || p.Size <= 0 || p.Size > info.Size() || p.Rate < 0 || p.SlowRate < 0 {
 			http.Error(response, "invalid trial profile", http.StatusBadRequest)
+			return
+		}
+		if p.LateRanges < 0 || p.LateAfterMS < 0 || (p.LateRanges > 0 && (p.LateAfterMS == 0 || p.SlowRate <= 0 || p.SlowRate >= p.Rate)) {
+			http.Error(response, "invalid delayed slowdown", http.StatusBadRequest)
 			return
 		}
 		if _, exists := trials.LoadOrStore(req.PathValue("id"), &trial{config: p}); exists {

@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android-pairing",
+  "description": "Scan a pairing code shown by BodoDownload on a computer.",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "android"
+  ],
+  "permissions": [
+    "barcode-scanner:default"
+  ]
+}

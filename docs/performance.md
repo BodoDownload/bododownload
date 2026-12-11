@@ -149,3 +149,21 @@ Three trials per build on the dense, paced HTTP/1.1 fixture measured the downloa
 | 256 MiB with one connection at 3 MiB/s and the others at 24 MiB/s | 1.582 s | 1.586 s | 1.622 s |
 
 On a public HTTPS route from montana to `dl.google.com`, both clients fetched the same 68,196,737-byte archive with eight requested connections. Four paired trials alternated the order. BodoDownload's median was 1.023 s with a range of 0.549–1.116 s. Mister Download Manager's median was 1.254 s with a range of 0.917–1.507 s. Each archive matched the publisher's SHA-256 and was removed. These timings characterize that public route and file. The 20.125 GiB test used a controlled local origin. [Go release checksums](https://go.dev/dl/#go1.27.3)
+
+## Reassigning idle streams to unfinished ranges
+
+On montana, two release builds downloaded the same 256 MiB fixture over HTTP/1.1 loopback with eight requested streams. Each build ran four times in alternating order. The healthy profile capped each stream at 24 MiB/s. In the second profile, the first two ranges fell to 2.5 MiB/s after 500 ms. Replacement requests used the regular rate. The baseline was commit `9d75e0e`.
+
+| Fixture | Baseline median | Redistributing idle streams | Baseline range | New range |
+| --- | ---: | ---: | ---: | ---: |
+| All streams healthy | 1.428 s | 1.450 s | 1.418–1.458 s | 1.429–1.549 s |
+| Two streams slowed after 500 ms | 8.555 s | 1.659 s | 8.552–8.561 s | 1.649–1.672 s |
+
+Each run observed eight peak active data streams and produced the expected SHA-256. The runner deleted each output immediately after verification. The improvement covers sustained slow ranges that replacement requests can serve faster.
+
+```sh
+python3 scripts/bench-compare.py \
+  --bodo target/release/examples/transfer_probe \
+  --baseline /path/to/prior/transfer_probe \
+  --profile capped --profile late-pair --streams 8 --runs 4 --slow-rate-mib 2.5
+```

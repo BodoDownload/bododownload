@@ -1,24 +1,33 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Dialog } from 'bits-ui';
-  import { ArrowLeft, FolderOpen, X } from '@lucide/svelte';
+  import { IconBack as ArrowLeft, IconFolder as FolderOpen, IconClose as X, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from './icons';
+  import { lanError, probeOnDevice, sendToDevice, type Device, type Sent } from './lan';
+  import KindTile from './KindTile.svelte';
   import {
-    acceptBrowserDownload, addDownload, chooseDirectory, defaultDirectory, suggestedName,
-    type AddRequest, type Download, type IncomingDownload, type RuntimePlatform,
+    acceptBrowserDownload, addDownload, chooseDirectory, defaultDirectory, probeLink, suggestedName, units,
+    type AddRequest, type LinkProbe, type Download, type IncomingDownload, type RuntimePlatform,
   } from './downloads';
-  import { connectionChoices, readError } from './transfer-ui';
+  import { readError } from './transfer-ui';
 
-  let { open = $bindable(), platform, mobile, defaultConnections, incoming, onAdded, onBrowserFallback }: {
+  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], onSent, onAdded, onBrowserFallback }: {
     open: boolean;
     platform: RuntimePlatform | undefined;
     mobile: boolean;
     defaultConnections: number;
+    prefill?: string;
     incoming: IncomingDownload | undefined;
+    devices?: Device[];
+    onSent?: (item: Sent) => void;
     onAdded: (item: Download) => void;
     onBrowserFallback: () => void;
   } = $props();
 
   let address = $state('');
+  /** '' = this device; otherwise a paired device that downloads the file itself. */
+  let target = $state('');
+  let requestId = crypto.randomUUID();
+  let targetDevice = $derived(devices.find(device => device.id === target));
   let name = $state('');
   let directory = $state('');
   let connections = $state(1);
@@ -30,18 +39,45 @@
   let pasting = $state(false);
   let pasteMessage = $state('');
   let pasteAttempt = 0;
-  let namePlaceholder = $derived(suggestedName(address) ?? 'Use the name from the URL');
+  let probe = $state.raw<{ url: string; result?: LinkProbe; error?: string; remote?: boolean }>();
+  /** The link check runs where the download will: here, or on the chosen device. */
+  let probeKey = $derived(target + ' ' + address.trim());
+  let namePlaceholder = $derived((probe?.url === probeKey ? probe.result?.fileName : undefined)
+    ?? suggestedName(address) ?? 'Use the name from the URL');
+
+  // Check the link while it is being entered: name, size and whether a pause can resume.
+  $effect(() => {
+    const value = address.trim();
+    const key = probeKey;
+    const device = targetDevice;
+    if (!open || incoming?.offerId || !downloadAddress(value)) { untrack(() => { probe = undefined; }); return; }
+    if (untrack(() => probe?.url) === key) return;
+    untrack(() => { probe = { url: key, remote: Boolean(device) }; });
+    const timer = setTimeout(async () => {
+      try {
+        const result: LinkProbe = device
+          ? { fileName: name.trim() || suggestedName(value) || 'download', totalBytes: await probeOnDevice(device.id, value), resumable: true, finalUrl: value }
+          : await probeLink(value);
+        if (probe?.url === key) probe = { url: key, result, remote: Boolean(device) };
+      } catch (error) {
+        if (probe?.url === key) probe = { url: key, error: device ? lanError(error).message : readError(error), remote: Boolean(device) };
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  });
   let addressInput: HTMLInputElement;
   let opener: HTMLElement | undefined;
 
   $effect(() => {
     if (!open) return;
     untrack(() => {
-      address = incoming?.url ?? '';
+      address = incoming?.url ?? prefill;
       name = incoming?.fileName ?? '';
       formError = '';
       invalidUrl = false;
       connections = defaultConnections;
+      target = '';
+      requestId = crypto.randomUUID();
       resetPaste();
     });
   });
@@ -173,6 +209,11 @@
       return;
     }
 
+    if (targetDevice) {
+      await sendTo(targetDevice, remote);
+      return;
+    }
+
     if (!directory.trim()) {
       formError = 'Choose a destination folder.';
       return;
@@ -196,6 +237,30 @@
       adding = false;
     }
   }
+
+  async function sendTo(device: Device, remote: URL) {
+    adding = true;
+    try {
+      const size = await probeOnDevice(device.id, remote.href);
+      if (!size) {
+        formError = `This site doesn’t say how big the file is, so ${device.deviceName} can’t check it has room. Download it here instead.`;
+        return;
+      }
+      const fileName = name.trim() || undefined;
+      const started = await sendToDevice(device.id, { requestId, url: remote.href, fileName, sizeBytes: size });
+      open = false;
+      onSent?.({ deviceId: device.id, deviceName: device.deviceName, requestId, downloadId: started.id, fileName: started.fileName, last: started });
+    } catch (error) {
+      const failure = lanError(error);
+      formError = failure.code === 'insufficient_space' && failure.availableBytes !== undefined && failure.requiredBytes !== undefined
+        ? `${device.deviceName} has ${units(failure.availableBytes)} free; this file needs ${units(failure.requiredBytes)}.`
+        : failure.code === 'unauthorized' ? `${device.deviceName} no longer accepts this device. Remove it in Settings and add it again.`
+        : failure.code === 'unavailable' ? `Can’t reach ${device.deviceName}. Is it on the same Wi-Fi with BodoDownload open?`
+        : failure.message;
+    } finally {
+      adding = false;
+    }
+  }
 </script>
 
 <Dialog.Root bind:open>
@@ -209,13 +274,13 @@
       <form onsubmit={submit} novalidate>
         {#if mobile}
           <div class="phone-page-head">
-            <Dialog.Close type="button" class="phone-icon-button" disabled={adding || choosingFolder} aria-label="Back"><ArrowLeft size={24} aria-hidden="true" /></Dialog.Close>
+            <Dialog.Close type="button" class="ib soft big" disabled={adding || choosingFolder} aria-label="Back"><ArrowLeft size={22} /></Dialog.Close>
             <Dialog.Title>New download</Dialog.Title>
           </div>
         {:else}
           <div class="dialog-head">
             <Dialog.Title>New download</Dialog.Title>
-            <Dialog.Close type="button" class="btn icon-only" disabled={adding || choosingFolder} aria-label="Close"><X size={17} aria-hidden="true" /></Dialog.Close>
+            <Dialog.Close type="button" class="ib soft" disabled={adding || choosingFolder} aria-label="Close"><X size={18} /></Dialog.Close>
           </div>
         {/if}
         <div class="form-fields">
@@ -229,16 +294,56 @@
                   placeholder="https://example.com/file.zip" aria-invalid={invalidUrl || undefined}
                   aria-describedby={invalidUrl ? 'add-error' : pasteMessage ? 'paste-feedback' : undefined}>
                 {#if !incoming?.offerId}
-                  <button class="btn paste-link" type="button" disabled={pasting || adding || choosingFolder} onclick={pasteLink}>
-                    Paste link
+                  <button class="ib soft big paste-link" type="button" aria-label="Paste link" data-tip="Paste link" disabled={pasting || adding || choosingFolder} onclick={pasteLink}>
+                    <IconClipboard size={20} />
                   </button>
                 {/if}
               </div>
               <small class="paste-feedback" id="paste-feedback" role="status">{pasteMessage}</small>
+              {#if probe && !pasteMessage}
+                <div class="probe" role="status" aria-live="polite">
+                  {#if probe.result}
+                    <KindTile fileName={probe.result.fileName} size={18} />
+                    <span class="probe-main">
+                      <b title={probe.result.fileName}>{probe.result.fileName}</b>
+                      <small>
+                        {probe.result.totalBytes ? units(probe.result.totalBytes) : 'Size unknown'}
+                        {#if probe.remote}<span>Checked by {targetDevice?.deviceName}</span>
+                        {:else if probe.result.resumable}<span class="ok"><IconResume size={14} /> Can resume</span>
+                        {:else}<span class="warn"><IconNoResume size={14} /> Restarts if paused</span>{/if}
+                      </small>
+                    </span>
+                  {:else if probe.error}
+                    <span class="probe-main"><small class="warn">{probe.error}</small></span>
+                  {:else}
+                    <span class="tile shim" style="width: 36px; height: 36px"></span>
+                    <span class="probe-main"><span class="shim" style="height: 12px; width: 55%"></span><small>Checking link…</small></span>
+                  {/if}
+                </div>
+              {/if}
             </div>
           </div>
 
-          {#if platform === 'android'}
+          {#if devices.length && !incoming?.offerId}
+            <div class="field">
+              <span id="download-on">Download on</span>
+              <div class="seg on-device" role="radiogroup" aria-labelledby="download-on">
+                <button type="button" role="radio" aria-checked={target === ''} onclick={() => (target = '')}>
+                  {#if platform === 'android'}<IconPhone size={17} />{:else}<IconDesktop size={17} />{/if}<span>This {platform === 'android' ? 'phone' : 'computer'}</span>
+                </button>
+                {#each devices as device (device.id)}
+                  <button type="button" role="radio" aria-checked={target === device.id} title={device.deviceName} onclick={() => (target = device.id)}>
+                    <IconLaptop size={17} /><span>{device.deviceName}</span>
+                  </button>
+                {/each}
+              </div>
+              {#if targetDevice}<small>{targetDevice.deviceName} downloads it into its own folder. You can follow it here.</small>{/if}
+            </div>
+          {/if}
+
+          {#if targetDevice}
+            <!-- The receiving device picks the folder. -->
+          {:else if platform === 'android'}
             <div class="field">
               <span>Destination</span>
               <p class="storage-target">BodoDownload storage</p>
@@ -251,19 +356,20 @@
                 <input id="destination" type="text" bind:value={directory} required autocomplete="off" spellcheck="false"
                   autocapitalize="none" enterkeyhint="done" placeholder="Download folder">
                 {#if platform === 'desktop'}
-                  <button class="btn" type="button" disabled={choosingFolder || adding} onclick={browse}><FolderOpen size={15} aria-hidden="true" /> Browse</button>
+                  <button class="btn" type="button" disabled={choosingFolder || adding} onclick={browse}><FolderOpen size={16} /> Browse</button>
                 {/if}
               </div>
             </div>
           {/if}
 
           <details class="advanced">
-            <summary>Download options</summary>
+            <summary><IconChevron size={16} />Download options</summary>
             <label class="field"><span>File name <small>(optional)</small></span>
               <input type="text" bind:value={name} maxlength="180" placeholder={namePlaceholder} autocomplete="off" enterkeyhint="done">
             </label>
-            <label class="field">Maximum connections
-              <select bind:value={connections}>{#each connectionChoices as choice}<option value={choice}>{choice}</option>{/each}</select>
+            <label class="field">Connections
+              <input type="number" inputmode="numeric" min="1" max="16" bind:value={connections}
+                onblur={() => { connections = Math.min(16, Math.max(1, Math.round(Number(connections) || defaultConnections))); }}>
               <small>The server or file may support fewer connections.</small>
             </label>
           </details>
@@ -276,7 +382,7 @@
           {#if !mobile}<Dialog.Close type="button" class="btn" disabled={adding || choosingFolder}>
             {incoming?.offerId ? 'Keep in Chrome' : 'Cancel'}
           </Dialog.Close>{/if}
-          <button class="btn primary" type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? 'Adding…' : 'Start download'}</button>
+          <button class="btn primary" type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? (targetDevice ? 'Sending…' : 'Adding…') : targetDevice ? `Download on ${targetDevice.deviceName}` : 'Start download'}</button>
         </div>
       </form>
     </Dialog.Content>
@@ -292,12 +398,11 @@
 
   .link-controls input { flex: 1 1 10rem; }
 
-  .paste-link {
-    flex: none;
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
+  .paste-link { flex: none; align-self: center; }
+
+  .on-device { flex-wrap: wrap; }
+  .on-device button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
+  .on-device button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .paste-feedback:not(:empty) {
     display: block;

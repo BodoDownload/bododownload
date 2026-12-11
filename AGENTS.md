@@ -1,0 +1,16 @@
+# BodoDownload
+
+BodoDownload is ByBodo's download manager. Keep the visible workflow short: add a URL, see it in the queue, pause or resume it, and reveal the completed file. Use `pnpm` for frontend dependencies and commands.
+
+## Where to work
+
+- `crates/engine` owns HTTP, transfer scheduling, destination files, local checkpoints, and the download lifecycle. Keep it usable without Tauri.
+- `src-tauri` owns the native window, folder display, and narrow command layer. Work in identifiers and metadata across that layer.
+- `src` owns the Svelte interface. Reuse shared controls, tokens, and state labels. The browser preview uses sample data, and the desktop App invokes Rust.
+- `docs/` describes the desktop and mobile contracts, target architecture, and interface. Check the alpha status before relying on a roadmap capability.
+
+## Verify
+
+Run `cargo test -p bododownload-engine`, `pnpm check`, and `pnpm build`. Exercise the normal native entry point when changing IPC, paths, or lifecycle. Use deterministic local HTTP fixtures for transfer correctness. Name the OS, filesystem, and fixture when recording a result. Compare timings and memory under the same profile.
+
+Keep the persisted state and transfer details consistent across platforms. Put the necessary OS differences at the file picker, notification, and background-transfer boundaries.

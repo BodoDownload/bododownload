@@ -1,0 +1,193 @@
+export const ENABLED_KEY = 'defaultForPublicDownloads';
+const HOLD_KEY = 'heldChromeDownload';
+const HOLD_ALARM = 'restoreChromeDownload';
+const HOST = 'com.bybodo.bododownload';
+const PROBE_TIMEOUT = 3_000;
+const HOLD_TIMEOUT = 90_000;
+const terminalStatuses = new Set(['accepted', 'declined', 'unavailable']);
+const utf8 = new TextEncoder();
+
+function publicLink(value) {
+  if (typeof value !== 'string' || utf8.encode(value).length > 16 * 1024 || /\p{Cc}/u.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function eligible(item, paused) {
+  return item?.state === 'in_progress' && item.paused === paused && item.danger === 'safe'
+    && !item.incognito && !item.byExtensionId && !item.error
+    && publicLink(item.url) && (!item.finalUrl || publicLink(item.finalUrl));
+}
+
+function offerFor(item) {
+  const offer = { action: 'offer', url: item.url };
+  const fileName = item.filename?.split(/[\\/]/).at(-1);
+  if (fileName && utf8.encode(fileName).length <= 220
+    && !/[. ]$|\p{Cc}|[<>:"|?*\u202a-\u202e\u2066-\u2069]/u.test(fileName)
+    && !/^\.bododownload-|\.crdownload$/i.test(fileName)
+    && !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])\s*(?:\.|$)/i.test(fileName)) {
+    offer.fileName = fileName;
+  }
+  if (Number.isSafeInteger(item.totalBytes) && item.totalBytes > 0) offer.totalBytes = item.totalBytes;
+  return offer;
+}
+
+function requestNative(chrome, message, timeout, signal) {
+  return new Promise(resolve => {
+    if (signal?.aborted) {
+      resolve('unavailable');
+      return;
+    }
+    let port;
+    let done = false;
+    const timer = setTimeout(() => finish('unavailable'), timeout);
+
+    function finish(status) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      try { port?.disconnect(); } catch { /* Chrome may have already disconnected the port. */ }
+      resolve(status);
+    }
+
+    function abort() {
+      finish('unavailable');
+    }
+
+    try {
+      port = chrome.runtime.connectNative(HOST);
+      port.onDisconnect.addListener(() => {
+        // Read Chrome's asynchronous native-messaging error in its event scope.
+        void chrome.runtime.lastError;
+        finish('unavailable');
+      });
+      port.onMessage.addListener(reply => {
+        const status = reply?.status;
+        const valid = message.action === 'probe' ? status === 'ready' : terminalStatuses.has(status);
+        finish(valid ? status : 'unavailable');
+      });
+      signal?.addEventListener('abort', abort, { once: true });
+      port.postMessage(message);
+    } catch {
+      finish('unavailable');
+    }
+  });
+}
+
+export async function probeHost(chrome, signal) {
+  return (await requestNative(chrome, { action: 'probe' }, PROBE_TIMEOUT, signal)) === 'ready';
+}
+
+export function registerHandoff(chrome) {
+  let active;
+  let recovery;
+
+  async function currentItem(hold) {
+    const [current] = await chrome.downloads.search({ id: hold.id });
+    return current?.startTime === hold.startTime ? current : undefined;
+  }
+
+  async function clearHold() {
+    await chrome.storage.local.remove(HOLD_KEY);
+    await chrome.alarms.clear(HOLD_ALARM);
+  }
+
+  async function restoreHold(hold, relinquished = false) {
+    const current = relinquished ? undefined : await currentItem(hold);
+    if (current?.state === 'in_progress' && current.paused && current.canResume) {
+      await chrome.downloads.resume(hold.id);
+    }
+    await clearHold();
+  }
+
+  function recover() {
+    if (!recovery) {
+      recovery = (async () => {
+        const stored = await chrome.storage.local.get(HOLD_KEY);
+        if (stored[HOLD_KEY]) await restoreHold(stored[HOLD_KEY]);
+      })().catch(async () => {
+        // Keep the marker if Chrome couldn't release the item. Retry on a future alarm or startup.
+        await chrome.alarms.create(HOLD_ALARM, { delayInMinutes: 0.5 }).catch(() => {});
+      }).finally(() => { recovery = undefined; });
+    }
+    return recovery;
+  }
+
+  async function handOff(run) {
+    const { hold, controller } = run;
+    const { signal } = controller;
+    const settings = await chrome.storage.local.get([ENABLED_KEY, HOLD_KEY]);
+    if (settings[ENABLED_KEY] !== true || settings[HOLD_KEY] || !(await probeHost(chrome, signal))) return;
+    if (signal.aborted || !eligible(await currentItem(hold), false)) return;
+
+    await chrome.alarms.create(HOLD_ALARM, { when: Date.now() + HOLD_TIMEOUT });
+    // Keep only Chrome's identifier and creation time so even a browser restart can release a stale pause.
+    await chrome.storage.local.set({ [HOLD_KEY]: hold });
+    let ownsPause = false;
+    let accepted = false;
+    try {
+      if (signal.aborted || !eligible(await currentItem(hold), false)) return;
+      await chrome.downloads.pause(hold.id);
+      ownsPause = true;
+      const paused = await currentItem(hold);
+      if (signal.aborted || !eligible(paused, true) || !paused.canResume) return;
+
+      const reply = await requestNative(chrome, offerFor(paused), HOLD_TIMEOUT, signal);
+      if (reply !== 'accepted' || signal.aborted) return;
+      const current = await currentItem(hold);
+      if (signal.aborted || !eligible(current, true) || !current.canResume) return;
+      await chrome.downloads.cancel(hold.id);
+      accepted = true;
+    } finally {
+      if (ownsPause && !accepted) {
+        try {
+          await restoreHold(hold, run.relinquished);
+        } catch {
+          await chrome.alarms.create(HOLD_ALARM, { delayInMinutes: 0.5 }).catch(() => {});
+        }
+      } else {
+        await clearHold();
+      }
+    }
+  }
+
+  chrome.downloads.onCreated.addListener(item => {
+    if (active || !item.startTime || !eligible(item, false)) return;
+    const run = {
+      hold: { id: item.id, startTime: item.startTime },
+      controller: new AbortController(),
+      relinquished: false,
+    };
+    active = run;
+    void (async () => {
+      await recovery;
+      await handOff(run);
+    })().catch(() => {}).finally(() => { active = undefined; });
+  });
+
+  chrome.downloads.onChanged.addListener(change => {
+    if (change.id !== active?.hold.id) return;
+    if (change.paused?.current === false) active.relinquished = true;
+    if (active.relinquished || change.error?.current || (change.state && change.state.current !== 'in_progress')
+      || (change.danger && change.danger.current !== 'safe')) active.controller.abort();
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes[ENABLED_KEY] && changes[ENABLED_KEY].newValue !== true) {
+      active?.controller.abort();
+    }
+  });
+
+  chrome.alarms.onAlarm.addListener(alarm => {
+    if (alarm.name !== HOLD_ALARM) return;
+    if (active) active.controller.abort();
+    else void recover();
+  });
+
+  void recover();
+}

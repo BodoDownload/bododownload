@@ -1,0 +1,32 @@
+[package]
+name = "bododownload"
+version = "0.1.0"
+description = "Cross-platform download manager with a Rust transfer engine"
+edition = "2021"
+publish = false
+
+[lib]
+name = "bododownload_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+bododownload-engine = { path = "../crates/engine" }
+bododownload-lan = { path = "../crates/lan", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["sync", "time"] }
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+bododownload-lan = { path = "../crates/lan", default-features = false, features = ["host"] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+url = "2"
+
+[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+libc = "0.2"
+

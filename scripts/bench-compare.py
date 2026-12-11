@@ -6,11 +6,12 @@ official Mister Download Manager CLI for a direct same-machine comparison.
 Both programs atomically publish OUTPUT_DIR/payload.bin.
 Each trial records the last HTTP write and publication, verifies SHA-256,
 and deletes the download. The large profile uses a shared sparse fixture.
-The first data range's HTTP connection is slowed in the slow-range profile.
+The slow-range profile throttles the first data connection. The late-pair
+profile starts two ranges at full speed before throttling them.
 """
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import math
@@ -42,9 +43,14 @@ class Profile:
     size: int
     rate: float = 0
     slow_rate: float = 0
+    late_ranges: int = 0
+    late_after_ms: int = 0
 
     def registration(self):
-        return {"size": self.size, "rate": self.rate, "slow_rate": self.slow_rate}
+        return {
+            "size": self.size, "rate": self.rate, "slow_rate": self.slow_rate,
+            "late_ranges": self.late_ranges, "late_after_ms": self.late_after_ms,
+        }
 
 
 @dataclass(frozen=True)
@@ -512,14 +518,14 @@ def parse_args():
     parser.add_argument("--mdm-cli", help="official Mister Download Manager CLI executable")
     parser.add_argument("--baseline", help="optional prior BodoDownload transfer probe")
     parser.add_argument("--profile", action="append", choices=[
-        "uncapped512", "uncapped1024", "capped", "slow-range", "broadband", "large",
+        "uncapped512", "uncapped1024", "capped", "slow-range", "late-pair", "broadband", "large",
     ])
     parser.add_argument("--runs", type=int, default=3, help="repetitions of each adapter per profile")
     parser.add_argument("--streams", type=int, default=4, help="requested transfer streams per adapter")
     parser.add_argument("--timeout", type=int, default=120, help="seconds given to each adapter for completion")
     parser.add_argument("--size-mib", type=int, help="override profile size for a short local smoke test")
     parser.add_argument("--rate-mib", type=float, default=24, help="per-connection MiB/s in the paced profiles")
-    parser.add_argument("--slow-rate-mib", type=float, default=3, help="first data range connection MiB/s in slow-range")
+    parser.add_argument("--slow-rate-mib", type=float, default=3, help="throttled range MiB/s in slow-range and late-pair")
     parser.add_argument("--broadband-rate-mib", type=float, default=96, help="per-connection MiB/s in broadband")
     parser.add_argument("--temp-parent", type=Path, help="place temporary fixture and outputs on this filesystem")
     parser.add_argument("--cooldown", type=float, default=0, help="seconds to wait before each trial")
@@ -555,6 +561,7 @@ def parse_args():
         "uncapped1024": Profile("uncapped1024", 1024 * MIB),
         "capped": Profile("capped", 256 * MIB, pacing),
         "slow-range": Profile("slow-range", 256 * MIB, pacing, args.slow_rate_mib * MIB),
+        "late-pair": Profile("late-pair", 256 * MIB, pacing, args.slow_rate_mib * MIB, late_ranges=2, late_after_ms=500),
         "broadband": Profile("broadband", GIB, args.broadband_rate_mib * MIB),
         "large": Profile("large", 20 * GIB + 128 * MIB),
     }
@@ -564,9 +571,11 @@ def parse_args():
     args.sparse = "large" in picks
     if args.memory_source and not args.sparse:
         parser.error("--memory-source needs the sparse large profile")
+    if "late-pair" in picks and args.streams < 4:
+        parser.error("the late-pair profile needs at least four streams")
     args.profiles = [modes[pick] for pick in picks]
     if args.size_mib is not None:
-        args.profiles = [Profile(p.name, args.size_mib * MIB, p.rate, p.slow_rate) for p in args.profiles]
+        args.profiles = [replace(p, size=args.size_mib * MIB) for p in args.profiles]
     large_output = any(plan.size >= 20 * GIB for plan in args.profiles)
     args.min_free = max(32 * GIB if large_output else 0, int((args.min_free_gib or 0) * GIB))
     return args
@@ -581,7 +590,11 @@ def main():
     )
     for plan in args.profiles:
         pace = f"{plan.rate / MIB:g} MiB/s per connection" if plan.rate else "uncapped"
-        slow = f", first data range connection at {plan.slow_rate / MIB:g} MiB/s" if plan.slow_rate else ""
+        slow = ""
+        if plan.late_ranges:
+            slow = f", first {plan.late_ranges} ranges at {plan.slow_rate / MIB:g} MiB/s after {plan.late_after_ms} ms"
+        elif plan.slow_rate:
+            slow = f", first data range connection at {plan.slow_rate / MIB:g} MiB/s"
         print(f"  {plan.name}: {plan.size / MIB:g} MiB, {pace}{slow}", flush=True)
     if args.disk_device:
         disk_counters(args.disk_device)

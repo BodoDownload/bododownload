@@ -1,23 +1,9 @@
-name: Package smoke
+name: Package
 
 on:
   pull_request:
-    paths:
-      - '.github/workflows/package.yml'
-      - '.github/actions/ci-toolchain/**'
-      - '.cargo/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**/Cargo.toml'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'vite.config.ts'
-      - 'src-tauri/Cargo.toml'
-      - 'src-tauri/build.rs'
-      - 'src-tauri/tauri*.conf.json'
-      - 'src-tauri/icons/**'
-      - 'src-tauri/gen/android/**'
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -27,30 +13,37 @@ concurrency:
   group: package-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Test installers for every pull request, built on montana's runners (BodoVPN/ci). Each job brings
+# its own Rust into RUNNER_TEMP and deletes its build when done; the packages stay two days as
+# workflow artifacts.
 jobs:
   desktop:
     name: Package ${{ matrix.package }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
           - package: macOS Apple Silicon DMG
-            runner: macos-15
+            runner: montana-mac
             target: aarch64-apple-darwin
             bundle: dmg
             extension: dmg
+            artifact: bododownload-macos-arm64
+          # The ARM64 Windows VM builds the x64 installer with Visual Studio's x64 compilers.
           - package: Windows x64 NSIS
-            runner: windows-2025
+            runner: montana-windows
             target: x86_64-pc-windows-msvc
             bundle: nsis
             extension: exe
-          - package: Linux x64 DEB
-            runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
+            artifact: bododownload-windows-x64
+          - package: Linux ARM64 DEB
+            runner: montana-linux
+            target: aarch64-unknown-linux-gnu
             bundle: deb
             extension: deb
+            artifact: bododownload-linux-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +51,7 @@ jobs:
       - uses: ./.github/actions/ci-toolchain
         with:
           linux-desktop: ${{ matrix.bundle == 'deb' }}
+          targets: ${{ matrix.target }}
       - name: Build and verify the package
         shell: bash
         env:
@@ -65,61 +59,167 @@ jobs:
           BUNDLE: ${{ matrix.bundle }}
           EXTENSION: ${{ matrix.extension }}
         run: |
-          rustup target add "$RUST_TARGET"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" && "$RUNNER_OS" != "macOS" ]]; then
+            export CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+            printf 'Using Cargo opt-level 1 for pull request packages.\n'
+          fi
           pnpm exec tauri build --ci --no-sign --target "$RUST_TARGET" --bundles "$BUNDLE" -- --locked
+          target_dir="$CARGO_TARGET_DIR"
+          [[ "$RUNNER_OS" == "Windows" ]] && target_dir="$(cygpath -u "$target_dir")"
           shopt -s nullglob
-          packages=("target/$RUST_TARGET/release/bundle/$BUNDLE/"*."$EXTENSION")
+          packages=("$target_dir/$RUST_TARGET/release/bundle/$BUNDLE/"*."$EXTENSION")
           if (( ${#packages[@]} == 0 )); then
             echo "::error::Tauri did not produce the $BUNDLE package."
             exit 1
           fi
+          mkdir -p "$RUNNER_TEMP/package"
           for package in "${packages[@]}"; do
-            if [[ ! -f "$package" || ! -s "$package" ]]; then
-              echo "::error::Tauri produced an empty or invalid package at $package."
+            if [[ ! -s "$package" ]]; then
+              echo "::error::Tauri produced an empty package at $package."
               exit 1
             fi
             printf 'Built %s (%s bytes)\n' "$package" "$(wc -c < "$package")"
+            cp "$package" "$RUNNER_TEMP/package/"
           done
           git diff --exit-code -- Cargo.lock pnpm-lock.yaml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/package/*
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+      - name: Delete this job's toolchain and build
+        if: always() && runner.os != 'Windows'
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" "$RUNNER_TEMP/package" dist
 
   android:
-    name: Package Android ARM64 debug APK
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    name: Package and launch Android ARM64
+    runs-on: montana-mac
+    timeout-minutes: 60
     env:
       ANDROID_NDK_VERSION: '28.2.13676358'
       ANDROID_BUILD_TOOLS: '36.0.0'
+      ANDROID_PLATFORM: android-36
+      EMULATOR_IMAGE: system-images;android-35;google_apis;arm64-v8a
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      APK: src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-toolchain
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools platforms;android-36 build-tools;${{ env.ANDROID_BUILD_TOOLS }} ndk;${{ env.ANDROID_NDK_VERSION }}
-          log-accepted-android-sdk-licenses: 'false'
-      - name: Set the Android NDK and Rust target
+          targets: aarch64-linux-android
+      # The Mac mini's JDK and Android SDK (JAVA_HOME and ANDROID_HOME, from the runner's .env).
+      - name: Use the Mac mini's Java and Android SDK
         shell: bash
         run: |
+          [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "::error::JAVA_HOME (${JAVA_HOME:-unset}) holds no JDK on this runner"; exit 1; }
+          [ -d "${ANDROID_HOME:-}" ] || { echo "::error::ANDROID_HOME (${ANDROID_HOME:-unset}) is not an Android SDK on this runner"; exit 1; }
           ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
-          test -f "$ndk/source.properties"
-          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          rustup target add aarch64-linux-android
+          [ -f "$ndk/source.properties" ] || { echo "::error::$ndk is missing: sdkmanager --install \"ndk;$ANDROID_NDK_VERSION\""; exit 1; }
+          [ -f "$ANDROID_HOME/platforms/$ANDROID_PLATFORM/android.jar" ] || { echo "::error::$ANDROID_PLATFORM is missing from $ANDROID_HOME"; exit 1; }
+          [ -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" ] || { echo "::error::build-tools $ANDROID_BUILD_TOOLS is missing from $ANDROID_HOME"; exit 1; }
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          { echo "NDK_HOME=$ndk"; echo "ANDROID_NDK_HOME=$ndk"; } >> "$GITHUB_ENV"
       - name: Build and verify the debug APK
         shell: bash
         run: |
           pnpm exec tauri android build --ci --debug --target aarch64 --apk -- --locked
-          apk=src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-          if [[ ! -f "$apk" || ! -s "$apk" ]]; then
-            echo "::error::Tauri did not produce the Android debug APK at $apk."
-            exit 1
-          fi
-          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify "$apk"
-          unzip -l "$apk" lib/arm64-v8a/libbododownload_lib.so
-          printf 'Built %s (%s bytes)\n' "$apk" "$(wc -c < "$apk")"
+          [[ -s "$APK" ]] || { echo "::error::Tauri did not produce the Android debug APK at $APK."; exit 1; }
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify "$APK"
+          unzip -l "$APK" lib/arm64-v8a/libbododownload_lib.so
+          mkdir -p "$RUNNER_TEMP/package"
+          cp "$APK" "$RUNNER_TEMP/package/bododownload-android-arm64-debug.apk"
+          printf 'Built %s (%s bytes)\n' "$APK" "$(wc -c < "$APK")"
           git diff --exit-code -- Cargo.lock pnpm-lock.yaml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bododownload-android-arm64
+          path: ${{ runner.temp }}/package/*
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+      # An ARM64 emulator of this job's own: its SDK, AVD, adb server and console port live in
+      # RUNNER_TEMP and the slot's number, so the Mac's other slots never share one.
+      - name: Boot an Android 15 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          n="${RUNNER_NAME##*-}"; [[ "$n" =~ ^[0-9]+$ ]] || n=0
+          port=$(( 5554 + 2 * (n % 60) ))
+          sdk="$RUNNER_TEMP/emulator-sdk"
+          mkdir -p "$sdk" "$RUNNER_TEMP/avd" "$RUNNER_TEMP/android-user"
+          cp -R "$ANDROID_HOME/licenses" "$sdk/"
+          ln -s "$ANDROID_HOME/platform-tools" "$sdk/platform-tools"
+          ln -s "$ANDROID_HOME/platforms" "$sdk/platforms"
+          sdkmanager --sdk_root="$sdk" --install emulator "$EMULATOR_IMAGE" > "$RUNNER_TEMP/sdkmanager.log" ||
+            { tail -40 "$RUNNER_TEMP/sdkmanager.log"; exit 1; }
+          export ANDROID_SDK_ROOT="$sdk" ANDROID_HOME="$sdk" ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user" ANDROID_ADB_SERVER_PORT=$(( 15000 + n ))
+          # montana's adb hangs opening the phones on its USB ports: this job's adb server sees only
+          # its emulator, and starts before it so the emulator registers on boot.
+          export ADB_USB=0 ADB_MDNS=0 ADB_LOCAL_TRANSPORT_MAX_PORT=$(( port + 1 ))
+          adb_() { perl -e 'alarm shift; exec @ARGV' "$1" adb "${@:2}"; }
+          adb_ 20 start-server
+          avd="$ANDROID_AVD_HOME/smoke.avd"
+          mkdir -p "$avd"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/smoke.ini"
+          cat > "$avd/config.ini" <<CONFIG
+          image.sysdir.1=system-images/android-35/google_apis/arm64-v8a/
+          abi.type=arm64-v8a
+          hw.cpu.arch=arm64
+          hw.cpu.ncore=4
+          hw.ramSize=3072
+          disk.dataPartition.size=6G
+          tag.id=google_apis
+          hw.lcd.width=1080
+          hw.lcd.height=2400
+          hw.lcd.density=420
+          hw.keyboard=yes
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          CONFIG
+          sed -i '' 's/^ *//' "$avd/config.ini"
+          nohup "$sdk/emulator/emulator" -avd smoke -port "$port" -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -netdelay none -netspeed full \
+            > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/emulator.pid"
+          serial="emulator-$port"
+          {
+            echo "ANDROID_SERIAL=$serial"
+            echo "ANDROID_ADB_SERVER_PORT=$ANDROID_ADB_SERVER_PORT"
+            echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"
+            echo "ADB_USB=0"
+            echo "ADB_MDNS=0"
+            echo "ADB_LOCAL_TRANSPORT_MAX_PORT=$ADB_LOCAL_TRANSPORT_MAX_PORT"
+          } >> "$GITHUB_ENV"
+          for (( i = 0; i < 180; i++ )); do
+            kill -0 "$(cat "$RUNNER_TEMP/emulator.pid")" 2>/dev/null || { tail -60 "$RUNNER_TEMP/emulator.log"; echo "::error::The emulator exited."; exit 1; }
+            booted="$(adb_ 10 -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            [[ "$booted" == 1 ]] && { echo "Booted $serial in $(( i * 2 ))s."; exit 0; }
+            sleep 2
+          done
+          tail -60 "$RUNNER_TEMP/emulator.log"
+          echo "::error::The emulator did not finish booting in 6 minutes."
+          exit 1
+      - name: Install and launch BodoDownload
+        shell: bash
+        run: bash scripts/smoke-android-launch.sh "$RUNNER_TEMP/package/bododownload-android-arm64-debug.apk"
+      - name: Stop the emulator and delete this job's toolchain and build
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/emulator.pid" ]]; then
+            perl -e 'alarm 10; exec @ARGV' adb -s "${ANDROID_SERIAL:-none}" emu kill 2>/dev/null || true
+            sleep 3
+            kill -9 "$(cat "$RUNNER_TEMP/emulator.pid")" 2>/dev/null || true
+          fi
+          # No adb server of this job may outlive it: the slot's own cleanup does not know them.
+          if [[ -n "${ANDROID_ADB_SERVER_PORT:-}" ]]; then
+            pkill -9 -u "$(id -un)" -f "adb -L tcp:$ANDROID_ADB_SERVER_PORT " || true
+          fi
+          rm -rf "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" "$RUNNER_TEMP/package" "$RUNNER_TEMP/emulator-sdk" \
+            "$RUNNER_TEMP/avd" "$RUNNER_TEMP/android-user" src-tauri/gen/android/app/build src-tauri/gen/android/build dist

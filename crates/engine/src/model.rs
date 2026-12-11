@@ -1,4 +1,9 @@
 use serde::{Deserialize, Serialize};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const MIN_RANGE_BYTES: u64 = 4 * 1024 * 1024;
+const MIN_TAIL_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_STORED_SEGMENTS: usize = 64;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -7,6 +12,15 @@ pub struct AddRequest {
     pub directory: String,
     pub file_name: Option<String>,
     pub connections: Option<usize>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkProbe {
+    pub file_name: String,
+    pub total_bytes: Option<u64>,
+    pub resumable: bool,
+    pub final_url: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +44,12 @@ pub struct Segment {
     pub written: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadErrorCode {
+    LinkRefreshRequired,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Download {
@@ -43,7 +63,31 @@ pub struct Download {
     pub speed_bps: u64,
     pub connections: usize,
     pub error: Option<String>,
+    #[serde(default)]
+    pub error_code: Option<DownloadErrorCode>,
+    #[serde(default)]
+    pub added_at_ms: Option<u64>,
+    #[serde(default)]
+    pub completed_at_ms: Option<u64>,
     pub segments: Vec<Segment>,
+}
+
+impl Download {
+    pub(crate) fn mark_completed(&mut self) {
+        self.state = DownloadState::Completed;
+        self.completed_at_ms = now_ms();
+        self.error = None;
+        self.error_code = None;
+    }
+}
+
+pub(crate) fn now_ms() -> Option<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_millis()
+        .try_into()
+        .ok()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,15 +100,46 @@ pub(crate) struct Validator {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Record {
     pub(crate) download: Download,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) queue_order: Option<usize>,
     pub(crate) requested_connections: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) expected_length: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) remote: Option<RemoteAdmission>,
     pub(crate) validator: Option<Validator>,
+    #[serde(default)]
+    pub(crate) preserve_on_resume: bool,
     pub(crate) ready_to_publish: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) publication_identity: Option<PublicationIdentity>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) removal_pending: bool,
+    /// Set when quitting the app paused a running download, so the next launch continues it
+    /// ahead of the downloads that were only waiting. A user pause clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) resume_on_open: bool,
+}
+
+impl Record {
+    pub(crate) fn can_replace_source(&self) -> bool {
+        self.remote.is_none()
+            && !self.ready_to_publish
+            && self.validator.is_some()
+            && self.download.bytes_written > 0
+    }
+
+    /// A stopped download without a strong validator starts again from zero, so its partial
+    /// file only takes space. A fully received one waiting to publish keeps its file.
+    pub(crate) fn has_dead_stage(&self) -> bool {
+        self.validator.is_none()
+            && !self.ready_to_publish
+            && !self.removal_pending
+            && matches!(
+                self.download.state,
+                crate::DownloadState::Paused | crate::DownloadState::Failed
+            )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,15 +155,28 @@ pub(crate) struct PublicationIdentity {
     pub(crate) device: u64,
     pub(crate) inode: u64,
     pub(crate) length: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) created: Option<u64>,
+}
+
+impl PublicationIdentity {
+    pub(crate) fn matches(self, file: Self) -> bool {
+        self.device == file.device
+            && self.inode == file.inode
+            && self.length == file.length
+            && self
+                .created
+                .is_none_or(|created| file.created == Some(created))
+    }
 }
 
 pub(crate) fn segments_for(length: u64, requested: usize) -> Vec<Segment> {
-    const MIN_RANGE: u64 = 4 * 1024 * 1024;
-
     if length == 0 {
         return Vec::new();
     }
-    let count = requested.min(length.div_ceil(MIN_RANGE) as usize).max(1) as u64;
+    let count = (requested as u64)
+        .min(length.div_ceil(MIN_RANGE_BYTES))
+        .max(1);
     let base = length / count;
     let extra = length % count;
     let mut start = 0;
@@ -105,4 +193,93 @@ pub(crate) fn segments_for(length: u64, requested: usize) -> Vec<Segment> {
             segment
         })
         .collect()
+}
+
+pub(crate) fn tail_split_counts(segments: &[Segment], written: &[u64], limit: usize) -> Vec<usize> {
+    let remaining: Vec<_> = segments
+        .iter()
+        .zip(written)
+        .map(|(segment, bytes)| (segment.end - segment.start).saturating_sub(*bytes))
+        .collect();
+    let mut parts: Vec<_> = remaining
+        .iter()
+        .map(|bytes| usize::from(*bytes > 0))
+        .collect();
+    let unfinished = parts.iter().sum::<usize>();
+    if segments.len().saturating_add(limit) > MAX_STORED_SEGMENTS || unfinished >= limit {
+        return parts;
+    }
+
+    // Several live tails warrant a new wave only when at least one has most of its range left.
+    let divisor = if unfinished > 1 { 2 } else { 4 };
+    for _ in unfinished..limit {
+        let largest = (0..remaining.len())
+            .filter(|&index| {
+                let size = segments[index].end - segments[index].start;
+                remaining[index] >= MIN_TAIL_BYTES.max(size.div_ceil(divisor))
+                    && (parts[index] as u64) < remaining[index].div_ceil(MIN_RANGE_BYTES)
+            })
+            .max_by_key(|&index| remaining[index].div_ceil(parts[index] as u64));
+        let Some(index) = largest else { break };
+        parts[index] += 1;
+    }
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIB: u64 = 1024 * 1024;
+
+    #[test]
+    fn legacy_completed_download_has_no_fabricated_dates() {
+        let download: Download = serde_json::from_value(serde_json::json!({
+            "id": "legacy",
+            "url": "https://example.com/legacy.bin",
+            "fileName": "legacy.bin",
+            "directory": "downloads",
+            "state": "completed",
+            "bytesWritten": 100,
+            "totalBytes": 100,
+            "speedBps": 0,
+            "connections": 0,
+            "error": null,
+            "segments": []
+        }))
+        .unwrap();
+        let serialized = serde_json::to_value(download).unwrap();
+        assert_eq!(serialized.get("addedAtMs"), Some(&serde_json::Value::Null));
+        assert_eq!(
+            serialized.get("completedAtMs"),
+            Some(&serde_json::Value::Null)
+        );
+        assert_eq!(serialized.get("errorCode"), Some(&serde_json::Value::Null));
+    }
+
+    #[test]
+    fn tail_split_uses_idle_slots_to_divide_two_large_ranges() {
+        let segments = segments_for(64 * MIB, 4);
+        let written = [4 * MIB, 0, 16 * MIB, 16 * MIB];
+        assert_eq!(tail_split_counts(&segments, &written, 4), [2, 2, 0, 0]);
+    }
+
+    #[test]
+    fn tail_split_keeps_short_ranges_on_one_stream() {
+        let segments = segments_for(64 * MIB, 4);
+        let written = [0, 10 * MIB, 16 * MIB, 16 * MIB];
+        assert_eq!(tail_split_counts(&segments, &written, 4), [3, 1, 0, 0]);
+        let written = [10 * MIB, 10 * MIB, 16 * MIB, 16 * MIB];
+        assert_eq!(tail_split_counts(&segments, &written, 4), [1, 1, 0, 0]);
+    }
+
+    #[test]
+    fn tail_split_respects_the_persisted_segment_budget() {
+        let mut written = [8 * MIB; MAX_STORED_SEGMENTS];
+        written[0] = 0;
+        let segments = segments_for(8 * MIB * MAX_STORED_SEGMENTS as u64, MAX_STORED_SEGMENTS);
+        let mut expected = [0; MAX_STORED_SEGMENTS];
+        expected[0] = 1;
+        assert_eq!(tail_split_counts(&segments, &written, 8), expected);
+    }
 }

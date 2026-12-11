@@ -1,11 +1,17 @@
 package com.bybodo.bododownload
 
+import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.BadParcelableException
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.net.URI
 import java.net.URISyntaxException
@@ -14,6 +20,22 @@ import java.util.concurrent.atomic.AtomicReference
 class MainActivity : TauriActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         if (savedInstanceState == null) receiveSharedLink(intent)
+        // At the main screen Back leaves BodoDownload the way Home does. Finishing the
+        // activity would end the app and stop every download. Tauri's back handler runs first
+        // while the app has a layer to close, but only in the first activity: after a swipe
+        // from Recents the app reopens in a new one, so ask the page to close its top layer.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val webView = findWebView(window.decorView)
+                if (webView == null) {
+                    moveTaskToBack(true)
+                    return
+                }
+                webView.evaluateJavascript("Boolean(window.bodoBack && window.bodoBack())") {
+                    if (it != "true") moveTaskToBack(true)
+                }
+            }
+        })
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
@@ -30,6 +52,20 @@ class MainActivity : TauriActivity() {
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(content)
+        current = this
+        systemBars?.let { applySystemBars(this, it) }
+    }
+
+    private fun findWebView(view: View): WebView? {
+        if (view is WebView) return view
+        if (view !is ViewGroup) return null
+        for (index in 0 until view.childCount) findWebView(view.getChildAt(index))?.let { return it }
+        return null
+    }
+
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -51,7 +87,7 @@ class MainActivity : TauriActivity() {
         } ?: return
         if (text.length > MAX_SHARED_TEXT_LENGTH) return
 
-        val candidate = sharedUrl.findAll(text).singleOrNull()?.value ?: return
+        val candidate = sharedUrl.findAll(text).singleOrNull()?.groupValues?.get(1) ?: return
         val uri = try {
             URI(candidate)
         } catch (_: URISyntaxException) {
@@ -63,9 +99,27 @@ class MainActivity : TauriActivity() {
         pendingSharedLink.set(candidate.substringBefore('#'))
     }
 
+    class SystemBars(val color: Int, val dark: Boolean)
+
     companion object {
+        // The activity on screen, and the theme's bar colours, so a reopened window gets them too.
+        @Volatile internal var current: MainActivity? = null
+        @Volatile internal var systemBars: SystemBars? = null
+
+        internal fun applySystemBars(activity: Activity, bars: SystemBars) {
+            val window = activity.window
+            window.decorView.setBackgroundColor(bars.color)
+            // Android lays a translucent scrim over the 3-button bar; the theme already contrasts.
+            if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+            activity.findViewById<View>(android.R.id.content)?.setBackgroundColor(bars.color)
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !bars.dark
+                isAppearanceLightNavigationBars = !bars.dark
+            }
+        }
+
         private const val MAX_SHARED_TEXT_LENGTH = 32 * 1024
-        private val sharedUrl = Regex("""(?U)(?<!\S)https?://\S+""", RegexOption.IGNORE_CASE)
+        private val sharedUrl = Regex("""(?:^|\s)(https?://\S+)""", RegexOption.IGNORE_CASE)
         private val pendingSharedLink = AtomicReference<String?>()
 
         internal fun takeSharedLink(): String? = pendingSharedLink.getAndSet(null)

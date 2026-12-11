@@ -17,7 +17,18 @@ export type Download = {
   speedBps: number;
   connections: number;
   error: string | null;
+  /** Set by the engine when the server refused the saved link and a fresh one can resume it. */
+  errorCode?: 'link_refresh_required' | null;
+  addedAtMs?: number | null;
+  completedAtMs?: number | null;
   segments: Segment[];
+};
+
+export type LinkProbe = {
+  fileName: string;
+  totalBytes: number | null;
+  resumable: boolean;
+  finalUrl: string;
 };
 
 export type AddRequest = {
@@ -35,6 +46,15 @@ export type IncomingDownload = {
 };
 
 export type DownloadCommand = 'pause' | 'resume' | 'cancel';
+
+/** Queue settings the engine owns and persists. */
+export type EngineSettings = {
+  maxActive: number;
+  queueHeld: boolean;
+  speedLimitBytesPerSecond: number | null;
+};
+export const MAX_ACTIVE = 20;
+export type QueueMove = 'front' | 'back' | number;
 
 const mb = 1_000_000;
 const roundedUnits = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -54,10 +74,17 @@ const samples: Download[] = [
   sample('2', 'blender-4.5.3-macos.dmg', 'download.blender.org', 991, [.76, .36, .1, .26], 'downloading', 12.4),
   sample('3', 'terrain-textures-v2.zip', 'assets.example.net', 3650, [0, 0, 0, 0], 'queued', 0),
   sample('4', 'field-recordings-winter.flac', 'media.example.net', 426, [1, .68, .1, .3], 'paused', 0),
-  sample('5', 'reference-footage-4k.mp4', 'media.example.net', 1480, [1, 1, 1, 1], 'completed', 0),
+  // A long name with no spaces: every surface that shows a name must wrap or truncate it.
+  sample('10', 'Nature_Documentary_2019_10bit_HDR_2160p_x265_BluRay_UHD_DTS_HD_MA_REMUX_FINAL.mkv', 'media.example.net', 38400, [.2, .05, 0, 0], 'paused', 0),
+  Object.assign(sample('5', 'reference-footage-4k.mp4', 'media.example.net', 1480, [1, 1, 1, 1], 'completed', 0), { completedAtMs: Date.now() - 42 * 60_000 }),
   sample('6', 'city-model-tiles.tar.zst', 'datasets.example.net', 2720, [.34, .05, 0, 0], 'failed', 0),
-  sample('7', 'sdk-reference.pdf', 'docs.example.net', 28.4, [1], 'completed', 0),
+  Object.assign(sample('11', 'Conference_Recording_2026_Keynote_Session_Full_Length_Director_Cut_1080p_WEB-DL.mp4', 'media.example.net', 2210, [1, 1, 1, 1], 'completed', 0), { completedAtMs: Date.now() - 5 * 60_000 }),
+  Object.assign(sample('7', 'sdk-reference.pdf', 'docs.example.net', 28.4, [1], 'completed', 0), { completedAtMs: Date.now() - 27 * 3_600_000 }),
+  sample('9', 'design-assets-archive.zip', 'assets.example.net', 840, [0, 0, 0, 0], 'queued', 0),
+  Object.assign(sample('8', 'game-assets-pack.7z', 'cdn.example.net', 5120, [.61, .44, .2, 0], 'failed', 0), { error: 'The server returned HTTP 403.', errorCode: 'link_refresh_required' as const }),
 ];
+let previewSettings: EngineSettings = { maxActive: 3, queueHeld: false, speedLimitBytesPerSecond: null };
+
 let lastSample = Date.now();
 
 function sample(id: string, fileName: string, host: string, size: number, fractions: number[], state: DownloadState, rate: number): Download {
@@ -88,7 +115,7 @@ function advanceSamples() {
   const seconds = Math.min(now - lastSample, 1600) / 1000;
   lastSample = now;
 
-  if (samples.filter(item => item.state === 'downloading').length < 2) {
+  if (!previewSettings.queueHeld && samples.filter(item => item.state === 'downloading').length < Math.min(previewSettings.maxActive, 2)) {
     const queued = samples.find(item => item.state === 'queued');
     if (queued) {
       queued.state = 'downloading';
@@ -109,6 +136,7 @@ function advanceSamples() {
     item.bytesWritten = item.segments.reduce((sum, segment) => sum + segment.written, 0);
     if (item.bytesWritten === item.totalBytes) {
       item.state = 'completed';
+      item.completedAtMs = Date.now();
       item.speedBps = 0;
       item.connections = 0;
     }
@@ -130,6 +158,9 @@ export async function addDownload(request: AddRequest): Promise<Download> {
   if (native) return invoke('add_download', { request });
 
   const url = new URL(request.url);
+  // Preview only: take a moment like a real link check, and refuse reserved .invalid hosts.
+  await new Promise(resolve => setTimeout(resolve, 900));
+  if (url.hostname.endsWith('.invalid')) throw new Error("Couldn't reach " + url.hostname + '.');
   const fileName = request.fileName ?? suggestedName(request.url) ?? 'download.bin';
   const count = Math.min(request.connections ?? DEFAULT_REQUEST_LIMIT, 8);
   const item = sample(crypto.randomUUID(), fileName, url.host, 1250, Array<number>(count).fill(0), 'queued', 0);
@@ -148,6 +179,71 @@ export function acceptBrowserDownload(offerId: string, request: AddRequest): Pro
 
 export function declineBrowserDownload(offerId: string): Promise<void> {
   return invoke('decline_browser_download', { offerId });
+}
+
+/** Removes a download from the list. With deleteFile, its output or partial file goes to the Trash. */
+export async function removeDownload(id: string, deleteFile: boolean): Promise<void> {
+  if (native) return invoke('remove_download', { id, deleteFile });
+  const index = samples.findIndex(download => download.id === id);
+  if (index >= 0) samples.splice(index, 1);
+}
+
+export async function getSettings(): Promise<EngineSettings> {
+  if (native) return invoke<EngineSettings>('get_settings');
+  return { ...previewSettings };
+}
+
+export async function setMaxActive(count: number): Promise<EngineSettings> {
+  if (native) return invoke<EngineSettings>('set_max_active', { count });
+  previewSettings = { ...previewSettings, maxActive: count };
+  return { ...previewSettings };
+}
+
+export async function holdQueue(held: boolean): Promise<EngineSettings> {
+  if (native) return invoke<EngineSettings>('hold_queue', { held });
+  previewSettings = { ...previewSettings, queueHeld: held };
+  return { ...previewSettings };
+}
+
+export async function setSpeedLimit(bytesPerSecond: number | null): Promise<EngineSettings> {
+  if (native) return invoke<EngineSettings>('set_speed_limit', { bytesPerSecond });
+  previewSettings = { ...previewSettings, speedLimitBytesPerSecond: bytesPerSecond };
+  return { ...previewSettings };
+}
+
+/** Moves a queued download to the front, the back, or a position in the waiting queue. Returns the queue in order. */
+export async function moveDownload(id: string, to: QueueMove): Promise<Download[]> {
+  if (native) return invoke<Download[]>('move_download', { id, to });
+  const waiting = samples.filter(item => item.state === 'queued');
+  const item = waiting.find(entry => entry.id === id);
+  if (!item) throw new Error('Only queued downloads can move.');
+  const rest = waiting.filter(entry => entry !== item);
+  const index = to === 'front' ? 0 : to === 'back' ? rest.length : Math.min(to, rest.length);
+  rest.splice(index, 0, item);
+  const slots = samples.flatMap((entry, at) => entry.state === 'queued' ? [at] : []);
+  slots.forEach((at, order) => { samples[at] = rest[order]!; });
+  return rest.map(entry => ({ ...entry }));
+}
+
+/** Reads a link's file name, size and resume support without downloading it. */
+export async function probeLink(url: string): Promise<LinkProbe> {
+  if (native) return invoke<LinkProbe>('probe_link', { url });
+  await new Promise(resolve => setTimeout(resolve, 500));
+  const parsed = new URL(url);
+  if (parsed.hostname.endsWith('.invalid')) throw new Error('The server could not be reached.');
+  const fileName = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() ?? '') || 'download';
+  return { fileName, totalBytes: 1_480_000_000, resumable: !parsed.hostname.startsWith('noresume.'), finalUrl: parsed.href };
+}
+
+export async function replaceDownloadLink(id: string, url: string): Promise<Download> {
+  if (native) return invoke('replace_download_link', { id, url });
+
+  const item = samples.find(download => download.id === id);
+  if (!item) throw new Error('The download could not be found.');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  if (new URL(url).hostname.endsWith('.invalid')) throw new Error('The replacement link could not be verified against the saved file.');
+  Object.assign(item, { url, state: 'queued' as DownloadState, error: null });
+  return item;
 }
 
 export async function changeDownload(command: DownloadCommand, id: string): Promise<Download> {
@@ -240,4 +336,8 @@ export function coverage(item: Download, cells = 84): ('received' | 'writing' | 
     const nextCell = totalBytes / cells;
     return isDownloading && position < Math.min(segment.end, receivedUntil + nextCell) ? 'writing' : 'remaining';
   });
+}
+
+export function setSystemBars(background: string, dark: boolean): Promise<void> {
+  return invoke('set_system_bars', { background, dark });
 }

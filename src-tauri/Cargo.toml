@@ -22,11 +22,24 @@ tauri-plugin-dialog = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["sync", "time"] }
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+gethostname = "1"
 bododownload-lan = { path = "../crates/lan", default-features = false, features = ["host"] }
+tauri-plugin-notification = "2.8.1"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 url = "2"
 
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-barcode-scanner = "2"
+tauri-plugin-notification = "2.8.1"
+
 [target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
 libc = "0.2"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+trash = "=5.4.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri = { version = "2", features = ["image-png", "tray-icon"] }
+tauri-plugin-clipboard-manager = "2.5"
 

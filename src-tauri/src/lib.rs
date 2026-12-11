@@ -1,15 +1,21 @@
 use std::path::PathBuf;
 
-use bododownload_engine::{AddRequest, Download, DownloadState, Engine};
+use bododownload_engine::{AddRequest, Download, DownloadState, Engine, QueueMove, Settings};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::Emitter;
 use tauri::{AppHandle, Manager, State};
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "android")]
+mod android_notifications;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod browser_host;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod desktop;
 mod incoming;
+#[cfg(not(target_os = "ios"))]
+mod notification_batch;
 mod lan;
 mod paths;
 
@@ -21,6 +27,71 @@ fn runtime_platform() -> &'static str {
 #[tauri::command]
 fn list_downloads(engine: State<'_, Engine>) -> Vec<Download> {
     engine.list()
+}
+
+#[tauri::command]
+async fn move_download(
+    engine: State<'_, Engine>,
+    id: String,
+    to: QueueMove,
+) -> Result<Vec<Download>, String> {
+    engine.move_download(&id, to).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn get_settings(engine: State<'_, Engine>) -> Settings {
+    engine.settings()
+}
+
+#[tauri::command]
+async fn set_max_active(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    count: usize,
+) -> Result<Settings, String> {
+    #[cfg(not(target_os = "android"))]
+    let _ = &app;
+    let settings = engine.set_max_active(count).map_err(|error| error.to_string())?;
+    #[cfg(target_os = "android")]
+    android::keep_transfers_active(&app);
+    Ok(settings)
+}
+
+#[tauri::command]
+async fn hold_queue(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    held: bool,
+) -> Result<Settings, String> {
+    #[cfg(not(target_os = "android"))]
+    let _ = &app;
+    let settings = engine.set_queue_held(held).map_err(|error| error.to_string())?;
+    #[cfg(target_os = "android")]
+    if !held {
+        android::keep_transfers_active(&app);
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+async fn set_speed_limit(
+    engine: State<'_, Engine>,
+    bytes_per_second: Option<u64>,
+) -> Result<Settings, String> {
+    engine
+        .set_speed_limit(bytes_per_second)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn probe_link(
+    engine: State<'_, Engine>,
+    url: String,
+) -> Result<bododownload_engine::LinkProbe, String> {
+    engine
+        .probe_link(&url)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -126,8 +197,54 @@ async fn resume_download(
 }
 
 #[tauri::command]
+async fn replace_download_link(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    id: String,
+    url: String,
+) -> Result<Download, String> {
+    #[cfg(not(target_os = "android"))]
+    let _ = &app;
+    let download = engine
+        .replace_link(&id, &url)
+        .await
+        .map_err(|error| error.to_string())?;
+    #[cfg(target_os = "android")]
+    android::keep_transfers_active(&app);
+    Ok(download)
+}
+
+#[tauri::command]
 async fn cancel_download(engine: State<'_, Engine>, id: String) -> Result<Download, String> {
     engine.cancel(&id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn remove_download(engine: State<'_, Engine>, id: String, delete_file: bool) -> Result<(), String> {
+    let engine = engine.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // On phones the file sits in the app's private storage, where nothing else can reach it.
+        // Keeping it would only fill the phone, so a phone always deletes its own copy.
+        let delete_file = delete_file || cfg!(any(target_os = "android", target_os = "ios"));
+        if !delete_file {
+            return engine.remove(&id).map_err(|error| error.to_string());
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
+            engine.trash(&id, |path| {
+                trash::delete(path).map_err(|error| bododownload_engine::Error::Trash(error.to_string()))
+            }).map_err(|error| error.to_string())
+        }
+        // Phones have no Trash: the app's private copy is deleted outright.
+        // Copies the user saved elsewhere with Save stay where they are.
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+        {
+            engine.trash(&id, |path| std::fs::remove_file(path).map_err(bododownload_engine::Error::Io))
+                .map_err(|error| error.to_string())
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -221,20 +338,57 @@ pub fn run() {
                 let _ = app.emit("browser-download-offer", ());
             }))
     };
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = desktop::install(builder);
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android::init());
+    let builder = android_notifications::install(builder.plugin(android::init()).plugin(tauri_plugin_barcode_scanner::init()));
     builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let directory = paths::state_directory(app)?;
             let engine = Engine::open(directory.clone())?;
-            app.manage(engine);
+            #[cfg(target_os = "android")]
+            paths::remove_unlisted_downloads(app.handle(), &engine);
+            app.manage(engine.clone());
             app.manage(lan::Devices::new(directory));
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let handle = app.handle().clone();
+                let engine = engine.clone();
+                tauri::async_runtime::spawn(async move {
+                    handle.state::<lan::Devices>().resume_receiving(&handle, &engine).await;
+                });
+            }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            desktop::setup(app);
+            #[cfg(target_os = "android")]
+            let startup_app = app.handle().clone();
+            #[cfg(target_os = "android")]
+            android_notifications::setup(&startup_app);
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = engine.start_queued() {
+                    eprintln!("Could not start queued downloads: {error}");
+                }
+                #[cfg(target_os = "android")]
+                android::keep_transfers_active(&startup_app);
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             runtime_platform,
             list_downloads,
+            #[cfg(target_os = "android")]
+            android_notifications::get_notification_permission,
+            #[cfg(target_os = "android")]
+            android_notifications::request_notification_permission,
+            #[cfg(target_os = "android")]
+            android::set_system_bars,
+            move_download,
+            get_settings,
+            set_max_active,
+            hold_queue,
+            set_speed_limit,
+            probe_link,
             add_download,
             take_incoming_download,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -243,7 +397,9 @@ pub fn run() {
             decline_browser_download,
             pause_download,
             resume_download,
+            replace_download_link,
             cancel_download,
+            remove_download,
             default_download_directory,
             show_download,
             save_download_copy,
@@ -258,6 +414,11 @@ pub fn run() {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lan::lan_revoke_peer,
             lan::lan_pair_device,
+            lan::lan_device_name,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            lan::lan_receive_status,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            lan::lan_set_receiving,
             lan::lan_list_devices,
             lan::lan_forget_device,
             lan::lan_device_space,
@@ -268,8 +429,14 @@ pub fn run() {
             lan::lan_find_peer_copy,
             lan::lan_save_peer_copy,
         ])
-        .run(tauri::generate_context!())
-        .expect("could not start BodoDownload");
+        .build(tauri::generate_context!())
+        .expect("could not start BodoDownload")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            desktop::run_event(_app, _event);
+            #[cfg(target_os = "android")]
+            android::run_event(_app, _event);
+        });
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

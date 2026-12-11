@@ -9,6 +9,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+#[path = "replace_link/mod.rs"]
+mod replacement;
+
 const MIB: usize = 1024 * 1024;
 
 struct Fixture {
@@ -46,7 +49,8 @@ enum Timing {
         replacement_sent: CancellationToken,
         slow_range_finished: Arc<AtomicBool>,
     },
-    StallRange(usize, usize),
+    StallRanges(Vec<(usize, usize)>),
+    HoldAfterPrefix(CancellationToken),
 }
 
 impl Drop for Fixture {
@@ -147,8 +151,8 @@ impl Server {
             ActiveRequest(self.active.clone())
         });
 
-        if let Timing::StallRange(start, end) = &self.timing {
-            if has_validator && range == Some((*start, *end)) {
+        if let Timing::StallRanges(ranges) = &self.timing {
+            if has_validator && range.is_some_and(|span| ranges.contains(&span)) {
                 // Wait for the client to drop the stalled request without sending headers.
                 let _ = stream.read_u8().await;
                 return Ok(());
@@ -208,12 +212,22 @@ impl Server {
         };
         stream.write_all(headers.as_bytes()).await?;
         for (index, chunk) in self.data[start..end].chunks(64 * 1024).enumerate() {
+            if let Timing::HoldAfterPrefix(release) = &self.timing {
+                if has_validator && index == 16 {
+                    tokio::select! {
+                        biased;
+                        _ = stream.read_u8() => return Ok(()),
+                        _ = release.cancelled() => {}
+                    }
+                }
+            }
             let delay = match &self.timing {
                 Timing::Constant(delay) => *delay,
                 Timing::UnknownLength
                 | Timing::BrokenSequential(_)
                 | Timing::IgnoreConditionalRanges(_)
-                | Timing::StallRange(..) => Duration::ZERO,
+                | Timing::HoldAfterPrefix(_)
+                | Timing::StallRanges(_) => Duration::ZERO,
                 Timing::LateTail {
                     original_end,
                     peer_delay,
@@ -320,6 +334,38 @@ async fn reopen(directory: &Path) -> Engine {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn simultaneous_downloads_share_one_live_speed_limit() {
+    let fixture = fixture(256 * 1024, false, Duration::ZERO).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    engine.set_speed_limit(Some(512 * 1024)).unwrap();
+
+    let started = std::time::Instant::now();
+    let first = engine
+        .add(request(&fixture, destination.path(), 1))
+        .await
+        .unwrap();
+    let second = engine
+        .add(request(&fixture, destination.path(), 1))
+        .await
+        .unwrap();
+    let (first, second) = tokio::join!(
+        observe(&engine, &first.id, |item| item.state
+            == DownloadState::Completed),
+        observe(&engine, &second.id, |item| item.state
+            == DownloadState::Completed)
+    );
+    assert!(started.elapsed() >= Duration::from_millis(950));
+    for item in [first, second] {
+        assert_eq!(
+            std::fs::read(destination.path().join(item.file_name)).unwrap(),
+            *fixture.data
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn parallel_download_matches_source_and_preserves_existing_file() {
     let fixture = fixture(8 * MIB + 37, true, Duration::from_millis(3)).await;
     let queue = TempDir::new().unwrap();
@@ -398,13 +444,56 @@ async fn paused_offsets_survive_relaunch_and_resume_from_durable_prefixes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn idle_workers_split_two_stalled_ranges() {
+    const RANGE: usize = 8 * MIB;
+    const HALF: usize = RANGE / 2;
+    let fixture = fixture_with_timing(
+        4 * RANGE,
+        true,
+        Timing::StallRanges(vec![(0, RANGE), (RANGE, 2 * RANGE)]),
+    )
+    .await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let added = engine
+        .add(request(&fixture, destination.path(), 4))
+        .await
+        .unwrap();
+    let completed = observe(&engine, &added.id, |item| {
+        item.state == DownloadState::Completed
+    })
+    .await;
+
+    let mut requested = fixture.requests.lock().unwrap().clone();
+    requested.sort_unstable();
+    assert_eq!(
+        requested,
+        [
+            (0, HALF),
+            (0, RANGE),
+            (HALF, RANGE),
+            (RANGE, RANGE + HALF),
+            (RANGE, 2 * RANGE),
+            (RANGE + HALF, 2 * RANGE),
+            (2 * RANGE, 3 * RANGE),
+            (3 * RANGE, 4 * RANGE),
+        ]
+    );
+    assert_eq!(
+        std::fs::read(destination.path().join(completed.file_name)).unwrap(),
+        *fixture.data
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resumed_single_range_is_split_before_starting_a_stalled_request() {
     const SIZE: usize = 18 * MIB;
     const HALF: usize = SIZE / 2;
     const WRITTEN: usize = HALF + MIB / 2;
     const ID: &str = "f787d4fc-b2a7-4555-95ad-8ca4f29ce351";
 
-    let fixture = fixture_with_timing(SIZE, true, Timing::StallRange(WRITTEN, SIZE)).await;
+    let fixture = fixture_with_timing(SIZE, true, Timing::StallRanges(vec![(WRITTEN, SIZE)])).await;
     let queue = TempDir::new().unwrap();
     let destination = TempDir::new().unwrap();
     let directory = destination.path().canonicalize().unwrap();
@@ -419,6 +508,9 @@ async fn resumed_single_range_is_split_before_starting_a_stalled_request() {
         speed_bps: 0,
         connections: 0,
         error: None,
+        error_code: None,
+        added_at_ms: None,
+        completed_at_ms: None,
         segments: vec![
             Segment {
                 start: 0,
@@ -632,6 +724,90 @@ async fn changed_validator_fails_without_publishing() {
     assert_eq!(failed.bytes_written, 0);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn downloads_paused_by_quitting_continue_first_after_relaunch() {
+    let fixture = fixture(8 * MIB, true, Duration::ZERO).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    engine.set_max_active(1).unwrap();
+    engine.set_speed_limit(Some(256 * 1024)).unwrap();
+    let named = |name: &str| AddRequest {
+        file_name: Some(name.into()),
+        ..request(&fixture, destination.path(), 2)
+    };
+
+    let running = engine.add(named("running.bin")).await.unwrap();
+    observe(&engine, &running.id, |item| item.bytes_written > 0).await;
+    let waiting = engine.add(named("waiting.bin")).await.unwrap();
+    assert_eq!(waiting.state, DownloadState::Queued);
+    // Quitting stops new starts before pausing, as the desktop Quit does.
+    engine.suspend_dispatch();
+    engine.checkpoint_before_exit().unwrap();
+    observe(&engine, &running.id, |item| {
+        item.state == DownloadState::Paused
+    })
+    .await;
+    drop(engine);
+
+    let engine = reopen(queue.path()).await;
+    engine.start_queued().unwrap();
+    let state = |id: &str| engine.download(id).unwrap().state;
+    assert!(
+        matches!(
+            state(&running.id),
+            DownloadState::Preparing | DownloadState::Downloading
+        ),
+        "{:?}",
+        state(&running.id)
+    );
+    assert_eq!(state(&waiting.id), DownloadState::Queued);
+
+    // A pause the user chose stays paused after the next relaunch.
+    engine.pause(&waiting.id).unwrap();
+    engine.pause(&running.id).unwrap();
+    observe(&engine, &running.id, |item| {
+        item.state == DownloadState::Paused
+    })
+    .await;
+    drop(engine);
+    let engine = reopen(queue.path()).await;
+    assert_eq!(
+        engine.download(&running.id).unwrap().state,
+        DownloadState::Paused
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn folder_without_write_access_fails_with_a_clear_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = fixture(MIB, true, Duration::ZERO).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    std::fs::set_permissions(destination.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::File::create(destination.path().join("probe")).is_ok() {
+        return; // Running as root: folder permissions do not apply.
+    }
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+
+    let added = engine
+        .add(request(&fixture, destination.path(), 2))
+        .await
+        .unwrap();
+    let failed = observe(&engine, &added.id, |item| {
+        item.state == DownloadState::Failed
+    })
+    .await;
+    std::fs::set_permissions(destination.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let error = failed.error.unwrap();
+    assert!(
+        error.contains("isn't allowed to save in this folder"),
+        "{error}"
+    );
+}
+
 #[tokio::test]
 async fn ordinary_response_is_downloaded_sequentially() {
     let fixture = fixture(MIB + 123, false, Duration::ZERO).await;
@@ -654,6 +830,40 @@ async fn ordinary_response_is_downloaded_sequentially() {
         std::fs::read(destination.path().join(complete.file_name)).unwrap(),
         *fixture.data
     );
+}
+
+#[tokio::test]
+async fn transfer_end_events_follow_live_queue_completion() {
+    let fixture = fixture(257, true, Duration::ZERO).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let mut events = engine.transfer_events();
+
+    engine.set_max_active(1).unwrap();
+    engine.set_queue_held(true).unwrap();
+    let first = engine
+        .add(request(&fixture, destination.path(), 1))
+        .await
+        .unwrap();
+    let second = engine
+        .add(request(&fixture, destination.path(), 1))
+        .await
+        .unwrap();
+    assert!(events.try_recv().is_err());
+    engine.set_queue_held(false).unwrap();
+
+    for (id, is_idle) in [(&first.id, false), (&second.id, true)] {
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&event.id, id);
+        assert_eq!(event.state, DownloadState::Completed);
+        assert_eq!(event.queue_idle, is_idle);
+        assert!(destination.path().join(event.file_name).is_file());
+    }
+    assert!(events.try_recv().is_err());
 }
 
 #[tokio::test]
@@ -814,7 +1024,11 @@ async fn remote_length_caps_the_stage_even_when_the_server_omits_content_length(
     let stage = destination
         .path()
         .join(format!(".bododownload-{}.part", failed.id));
-    assert!(std::fs::metadata(stage).unwrap().len() <= expected);
+    // A failed partial that cannot resume may already be gone; if it remains, it respects the cap.
+    match std::fs::metadata(stage) {
+        Ok(metadata) => assert!(metadata.len() <= expected),
+        Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound),
+    }
 }
 
 #[tokio::test]
@@ -948,4 +1162,181 @@ async fn server_that_ignores_conditional_ranges_falls_back_to_a_full_download() 
         std::fs::read(destination.path().join(complete.file_name)).unwrap(),
         *fixture.data
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forced_stop_resumes_from_periodic_checkpoint() {
+    use std::io::ErrorKind;
+    use std::process::{Child, Command, Stdio};
+
+    const QUEUE_ENV: &str = "BODODOWNLOAD_TEST_CRASH_QUEUE";
+    const REQUEST_ENV: &str = "BODODOWNLOAD_TEST_CRASH_REQUEST";
+
+    if let Some(directory) = std::env::var_os(QUEUE_ENV) {
+        // Run this exact test in a separate process so cleanup cannot save fresh progress.
+        let request = serde_json::from_str(&std::env::var(REQUEST_ENV).unwrap()).unwrap();
+        let engine = Engine::open(directory.into()).unwrap();
+        engine.add(request).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(25)).await;
+        panic!("parent did not stop the transfer process");
+    }
+
+    struct TransferChild(Child);
+
+    impl Drop for TransferChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let release = CancellationToken::new();
+    let fixture =
+        fixture_with_timing(8 * MIB, true, Timing::HoldAfterPrefix(release.clone())).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let mut child = TransferChild(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "forced_stop_resumes_from_periodic_checkpoint",
+                "--nocapture",
+            ])
+            .env(QUEUE_ENV, queue.path())
+            .env(
+                REQUEST_ENV,
+                serde_json::to_string(&request(&fixture, destination.path(), 2)).unwrap(),
+            )
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+
+    let journal = queue.path().join("queue.json");
+    // Generous: a CI VM's antivirus scans the freshly spawned test binary before it
+    // runs. Real failures still end the wait at once through the asserts below.
+    let checkpoint = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "transfer process exited early"
+            );
+            match std::fs::read(&journal) {
+                Ok(bytes) => {
+                    let snapshot: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                    if let Some(download) = snapshot.pointer("/downloads/0/download") {
+                        let download: Download = serde_json::from_value(download.clone()).unwrap();
+                        assert_ne!(
+                            download.state,
+                            DownloadState::Failed,
+                            "{:?}",
+                            download.error
+                        );
+                        if download.state == DownloadState::Downloading
+                            && download.segments.len() == 2
+                            && download
+                                .segments
+                                .iter()
+                                .all(|range| range.written >= 512 * 1024)
+                        {
+                            break download;
+                        }
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => panic!("could not read the checkpoint: {error}"),
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("timed out waiting for the on-disk checkpoint");
+
+    child.0.kill().unwrap();
+    assert!(!child.0.wait().unwrap().success());
+    assert!(!destination.path().join("transfer.bin").exists());
+
+    let engine = reopen(queue.path()).await;
+    let restored = engine.list().pop().unwrap();
+    assert_eq!(restored.state, DownloadState::Paused);
+    assert_eq!(restored.segments, checkpoint.segments);
+    fixture.requests.lock().unwrap().clear();
+    release.cancel();
+    engine.resume(&restored.id).unwrap();
+    let complete = observe(&engine, &restored.id, |item| {
+        item.state == DownloadState::Completed
+    })
+    .await;
+    let expected_ranges: Vec<_> = checkpoint
+        .segments
+        .iter()
+        .map(|range| ((range.start + range.written) as usize, range.end as usize))
+        .collect();
+    let mut requested_ranges = fixture.requests.lock().unwrap().clone();
+    requested_ranges.sort_unstable();
+    assert_eq!(requested_ranges, expected_ranges);
+    assert_eq!(
+        std::fs::read(destination.path().join(complete.file_name)).unwrap(),
+        *fixture.data
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn second_download_from_one_site_gets_a_fair_share_without_thrashing() {
+    // Ranges of 8 MiB at 640 KiB/s each never finish during this test, so the second
+    // download can only start because the first gives it connections.
+    let fixture = fixture(64 * MIB, true, Duration::from_millis(100)).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let first = engine
+        .add(request(&fixture, destination.path(), 8))
+        .await
+        .unwrap();
+    observe(&engine, &first.id, |item| item.connections == 8).await;
+
+    let added = std::time::Instant::now();
+    let second = engine
+        .add(request(&fixture, destination.path(), 8))
+        .await
+        .unwrap();
+    observe(&engine, &second.id, |item| item.bytes_written > 0).await;
+    assert!(
+        added.elapsed() < Duration::from_secs(9),
+        "{:?}",
+        added.elapsed()
+    );
+    observe(&engine, &second.id, |item| item.connections >= 3).await;
+
+    // Once shared, nobody trades connections back and forth.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let settled = fixture.requests.lock().unwrap().len();
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let later = fixture.requests.lock().unwrap().len();
+    assert!(
+        later - settled <= 2,
+        "{settled} -> {later} requests: {:?}",
+        fixture.requests.lock().unwrap()
+    );
+    for id in [&first.id, &second.id] {
+        let item = engine.download(id).unwrap();
+        assert_eq!(item.state, DownloadState::Downloading);
+        assert!(item.connections >= 3, "{} connections", item.connections);
+    }
+
+    // Every byte written around a handed-over connection is the source's byte.
+    for id in [&first.id, &second.id] {
+        engine.pause(id).unwrap();
+        let paused = observe(&engine, id, |item| item.state == DownloadState::Paused).await;
+        let stage = std::fs::read(
+            destination
+                .path()
+                .join(format!(".bododownload-{}.part", paused.id)),
+        )
+        .unwrap();
+        for segment in &paused.segments {
+            let range = segment.start as usize..(segment.start + segment.written) as usize;
+            assert!(stage[range.clone()] == fixture.data[range], "{segment:?}");
+        }
+    }
 }

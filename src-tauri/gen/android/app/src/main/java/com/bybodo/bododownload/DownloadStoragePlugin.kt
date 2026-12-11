@@ -2,6 +2,7 @@ package com.bybodo.bododownload
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import androidx.activity.result.ActivityResult
@@ -22,6 +23,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 class SaveCopyArgs {
     lateinit var source: String
     lateinit var fileName: String
+}
+
+@InvokeArg
+class SystemBarsArgs {
+    lateinit var background: String
+    var dark: Boolean = false
 }
 
 @TauriPlugin
@@ -106,6 +113,27 @@ class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.reject("Open BodoDownload to run transfers in the background.")
         } catch (_: SecurityException) {
             invoke.reject("Android did not allow a background transfer.")
+        }
+    }
+
+    // The app draws edge to edge and pads its WebView clear of the system bars, so the
+    // window behind them shows. Paint it with the theme and pick readable bar icons.
+    @Command
+    fun setSystemBars(invoke: Invoke) {
+        val args = invoke.parseArgs(SystemBarsArgs::class.java)
+        val color = try {
+            Color.parseColor(args.background)
+        } catch (_: IllegalArgumentException) {
+            invoke.reject("The theme colour could not be read.")
+            return
+        }
+        val bars = MainActivity.SystemBars(color, args.dark)
+        MainActivity.systemBars = bars
+        // After a swipe from Recents the app reopens in a new activity; this plugin keeps the first.
+        val target = MainActivity.current ?: activity
+        target.runOnUiThread {
+            MainActivity.applySystemBars(target, bars)
+            invoke.resolve()
         }
     }
 

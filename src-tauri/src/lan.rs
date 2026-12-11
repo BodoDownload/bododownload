@@ -15,6 +15,11 @@ use tauri::{AppHandle, State};
 use bododownload_lan::{Host, HostConfig, PairedPeer};
 
 const DEFAULT_RESERVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Paired devices remember the receiver's address, so it listens on the same port every time.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const RECEIVE_PORT: u16 = 47631;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const RECEIVE_FILE: &str = "receive.json";
 type Result<T> = std::result::Result<T, ApiError>;
 
 pub(crate) struct Devices {
@@ -53,6 +58,159 @@ impl Devices {
     fn client(&self, id: &str) -> Result<Client> {
         self.registry.client(id).map_err(ipc_error)
     }
+}
+
+/// The address this device has on the local network: the one the OS would use to reach a
+/// private address. Connecting a UDP socket sends nothing.
+fn local_address() -> Option<std::net::Ipv4Addr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.168.255.254:9").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() => Some(ip),
+        _ => None,
+    }
+}
+
+/// The name other devices see for this one.
+#[tauri::command]
+pub(crate) fn lan_device_name() -> String {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        if cfg!(target_os = "ios") { "iPhone".into() } else { "Android phone".into() }
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let host = gethostname::gethostname().to_string_lossy().into_owned();
+        let name = host.trim_end_matches(".local").trim_end_matches(".lan").replace('-', " ");
+        if name.trim().is_empty() || name == "localhost" {
+            if cfg!(target_os = "macos") { "Mac".into() } else if cfg!(windows) { "Windows PC".into() } else { "Linux PC".into() }
+        } else {
+            name
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[derive(Clone, Default, serde::Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReceiveSetting {
+    enabled: bool,
+    destination: Option<PathBuf>,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReceiveStatus {
+    enabled: bool,
+    running: bool,
+    address: Option<SocketAddrV4>,
+    destination: Option<PathBuf>,
+    device_name: String,
+    error: Option<String>,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+impl Devices {
+    fn receive_setting(&self) -> ReceiveSetting {
+        std::fs::read(self.registry.directory().join(RECEIVE_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_receive_setting(&self, setting: &ReceiveSetting) -> std::io::Result<()> {
+        let directory = self.registry.directory();
+        std::fs::create_dir_all(directory)?;
+        let mut file = tempfile::NamedTempFile::new_in(directory)?;
+        serde_json::to_writer(file.as_file_mut(), setting)?;
+        file.as_file().sync_all()?;
+        file.persist(directory.join(RECEIVE_FILE)).map_err(|error| error.error)?;
+        Ok(())
+    }
+
+    async fn start_receiving(&self, app: &AppHandle, engine: &Engine, setting: &ReceiveSetting) -> Result<SocketAddrV4> {
+        let mut receiver = self.receiver.lock().await;
+        if let Some(host) = receiver.take() {
+            host.stop().await.map_err(ipc_error)?;
+        }
+        let ip = local_address().ok_or_else(|| {
+            ipc_error(LanError::InvalidInput("Connect to Wi-Fi or a local network first.".into()))
+        })?;
+        let host = Host::start(
+            engine.clone(),
+            HostConfig {
+                bind: SocketAddrV4::new(ip, RECEIVE_PORT),
+                destination: local_destination(app, setting.destination.clone())?,
+                state_directory: self.registry.directory().join("host"),
+                device_name: lan_device_name(),
+                reserve_bytes: DEFAULT_RESERVE_BYTES,
+            },
+        )
+        .await
+        .map_err(ipc_error)?;
+        let address = host.local_addr();
+        *receiver = Some(host);
+        Ok(address)
+    }
+
+    /// Turns receiving back on at launch when the person left it on.
+    pub(crate) async fn resume_receiving(&self, app: &AppHandle, engine: &Engine) {
+        let setting = self.receive_setting();
+        if setting.enabled {
+            if let Err(error) = self.start_receiving(app, engine, &setting).await {
+                eprintln!("Could not receive from paired devices: {error}");
+            }
+        }
+    }
+
+    async fn receive_status(&self, error: Option<String>) -> ReceiveStatus {
+        let setting = self.receive_setting();
+        let receiver = self.receiver.lock().await;
+        ReceiveStatus {
+            enabled: setting.enabled,
+            running: receiver.is_some(),
+            address: receiver.as_ref().map(Host::local_addr),
+            destination: setting.destination,
+            device_name: lan_device_name(),
+            error,
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub(crate) async fn lan_receive_status(devices: State<'_, Devices>) -> Result<ReceiveStatus> {
+    Ok(devices.receive_status(None).await)
+}
+
+/// Turns receiving on or off, or changes where received files go, and remembers it.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub(crate) async fn lan_set_receiving(
+    app: AppHandle,
+    engine: State<'_, Engine>,
+    devices: State<'_, Devices>,
+    enabled: bool,
+    destination: Option<PathBuf>,
+) -> Result<ReceiveStatus> {
+    let mut setting = devices.receive_setting();
+    setting.enabled = enabled;
+    if destination.is_some() {
+        setting.destination = destination;
+    }
+    devices
+        .save_receive_setting(&setting)
+        .map_err(|error| ipc_error(LanError::Io(error)))?;
+    let mut error = None;
+    if enabled {
+        if let Err(failure) = devices.start_receiving(&app, &engine, &setting).await {
+            error = Some(failure.message);
+        }
+    } else if let Some(host) = devices.receiver.lock().await.take() {
+        host.stop().await.map_err(ipc_error)?;
+    }
+    Ok(devices.receive_status(error).await)
 }
 
 fn ipc_error(error: LanError) -> ApiError {

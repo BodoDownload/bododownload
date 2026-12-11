@@ -42,3 +42,34 @@ pub(crate) fn prepare_download_request(app: &AppHandle, mut request: AddRequest)
 pub(crate) fn prepare_download_request(_app: &AppHandle, request: AddRequest) -> Result<AddRequest, String> {
     Ok(request)
 }
+
+/// Phone downloads live in app storage that only this app can reach. A file no list entry
+/// points to (older builds could delete an entry but keep its file) can never be opened or
+/// deleted again, so it only fills the phone. Run before any download starts.
+#[cfg(target_os = "android")]
+pub(crate) fn remove_unlisted_downloads(app: &AppHandle, engine: &bododownload_engine::Engine) {
+    let Ok(directory) = download_directory(app) else {
+        return;
+    };
+    let listed: std::collections::HashSet<std::ffi::OsString> = engine
+        .list()
+        .into_iter()
+        .flat_map(|download| {
+            [
+                download.file_name.into(),
+                format!(".bododownload-{}.part", download.id).into(),
+            ]
+        })
+        .collect();
+    let Ok(entries) = std::fs::read_dir(&directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let unlisted = !listed.contains(&entry.file_name());
+        if unlisted && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            if let Err(error) = std::fs::remove_file(entry.path()) {
+                eprintln!("Could not remove an unlisted download: {error}");
+            }
+        }
+    }
+}

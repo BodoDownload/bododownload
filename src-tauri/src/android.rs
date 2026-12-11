@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bododownload_engine::{DownloadState, Engine};
+use bododownload_engine::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder as PluginBuilder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Manager, Runtime, Url};
@@ -59,7 +59,10 @@ pub(crate) async fn save_copy(app: AppHandle, source: PathBuf) -> Result<bool, S
         .ok_or("The file name could not be opened.")?
         .to_owned();
     let args = SaveCopyArgs {
-        source: source.into_os_string().into_string().map_err(|_| "The file could not be opened.")?,
+        source: source
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "The file could not be opened.")?,
         file_name,
     };
     let handle = app.state::<AndroidIntegration<tauri::Wry>>().handle.clone();
@@ -86,6 +89,56 @@ pub(crate) async fn take_shared_link(app: &AppHandle) -> Result<Option<String>, 
     }))
 }
 
+#[derive(Serialize)]
+struct SystemBarsArgs {
+    background: String,
+    dark: bool,
+}
+
+/// Paints the Android status and navigation bars with the app's theme.
+#[tauri::command]
+pub(crate) async fn set_system_bars(
+    app: AppHandle,
+    background: String,
+    dark: bool,
+) -> Result<(), String> {
+    let hex = background.strip_prefix('#').unwrap_or_default();
+    if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("The theme colour could not be read.".into());
+    }
+    let handle = app.state::<AndroidIntegration<tauri::Wry>>().handle.clone();
+    handle
+        .run_mobile_plugin_async::<()>("setSystemBars", SystemBarsArgs { background, dark })
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Keeps downloads running when the user swipes BodoDownload away from Recents.
+pub(crate) fn run_event(app: &AppHandle, event: tauri::RunEvent) {
+    match event {
+        // Removing the app from Recents destroys its only window. While a download runs, the
+        // foreground service keeps the process alive, so the app stays alive with it.
+        tauri::RunEvent::ExitRequested { code: None, api, .. }
+            if app.state::<Engine>().has_transfer_work() =>
+        {
+            api.prevent_exit();
+        }
+        // Opened again while the process stayed alive: attach a window to the new activity,
+        // or it stays blank.
+        tauri::RunEvent::ActivityRequested { activity_id, .. } => {
+            let Some(config) = app.config().app.windows.first().cloned() else {
+                return;
+            };
+            if let Err(error) = tauri::WebviewWindowBuilder::from_config(app, &config)
+                .and_then(|builder| builder.activity_id(activity_id).build())
+            {
+                eprintln!("Could not reopen the BodoDownload window: {error}");
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn keep_transfers_active(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -93,10 +146,14 @@ pub(crate) fn keep_transfers_active(app: &AppHandle) {
         let engine = app.state::<Engine>();
         {
             let mut monitoring = native.monitoring.lock().await;
-            if *monitoring || !has_active_transfers(&engine) {
+            if *monitoring || !engine.has_transfer_work() {
                 return;
             }
-            if let Err(error) = native.handle.run_mobile_plugin_async::<()>("beginTransfers", ()).await {
+            if let Err(error) = native
+                .handle
+                .run_mobile_plugin_async::<()>("beginTransfers", ())
+                .await
+            {
                 eprintln!("Could not start the Android transfer notification: {error}");
                 return;
             }
@@ -106,8 +163,12 @@ pub(crate) fn keep_transfers_active(app: &AppHandle) {
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let mut monitoring = native.monitoring.lock().await;
-            if !has_active_transfers(&engine) {
-                if let Err(error) = native.handle.run_mobile_plugin_async::<()>("endTransfers", ()).await {
+            if !engine.has_transfer_work() {
+                if let Err(error) = native
+                    .handle
+                    .run_mobile_plugin_async::<()>("endTransfers", ())
+                    .await
+                {
                     eprintln!("Could not stop the Android transfer notification: {error}");
                 }
                 *monitoring = false;
@@ -115,17 +176,4 @@ pub(crate) fn keep_transfers_active(app: &AppHandle) {
             }
         }
     });
-}
-
-fn has_active_transfers(engine: &Engine) -> bool {
-    engine.list().into_iter().any(|download| {
-        matches!(
-            download.state,
-            DownloadState::Queued
-                | DownloadState::Preparing
-                | DownloadState::Downloading
-                | DownloadState::Pausing
-                | DownloadState::Finalizing
-        )
-    })
 }

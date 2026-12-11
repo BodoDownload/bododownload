@@ -1,0 +1,117 @@
+package com.bybodo.bododownload
+
+import android.app.Activity
+import android.content.Intent
+import android.provider.DocumentsContract
+import android.webkit.MimeTypeMap
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+@InvokeArg
+class SaveCopyArgs {
+    lateinit var source: String
+    lateinit var fileName: String
+}
+
+@TauriPlugin
+class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
+    private val copying = AtomicBoolean()
+    private val exporter = Executors.newSingleThreadExecutor()
+
+    @Command
+    fun saveCopy(invoke: Invoke) {
+        if (!copying.compareAndSet(false, true)) {
+            invoke.reject("Finish saving the current copy first.")
+            return
+        }
+        try {
+            val args = invoke.parseArgs(SaveCopyArgs::class.java)
+            val extension = args.fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+                    ?: "application/octet-stream"
+                putExtra(Intent.EXTRA_TITLE, args.fileName)
+            }
+            startActivityForResult(invoke, intent, "documentCreated")
+        } catch (_: Exception) {
+            copying.set(false)
+            invoke.reject("Android could not open the save dialog.")
+        }
+    }
+
+    @ActivityCallback
+    fun documentCreated(invoke: Invoke, result: ActivityResult) {
+        val destination = result.data?.data
+        if (result.resultCode == Activity.RESULT_CANCELED) {
+            copying.set(false)
+            resolveSaved(invoke, false)
+            return
+        }
+        if (result.resultCode != Activity.RESULT_OK || destination == null) {
+            copying.set(false)
+            invoke.reject("Android did not return a destination.")
+            return
+        }
+
+        val resolver = activity.applicationContext.contentResolver
+        exporter.execute {
+            try {
+                val args = invoke.parseArgs(SaveCopyArgs::class.java)
+                File(args.source).inputStream().use { input ->
+                    val target = resolver.openOutputStream(destination, "w")
+                        ?: throw IOException("The destination cannot be opened.")
+                    target.use { output -> input.copyTo(output, 128 * 1024) }
+                }
+                resolveSaved(invoke, true)
+            } catch (_: Exception) {
+                runCatching { DocumentsContract.deleteDocument(resolver, destination) }
+                invoke.reject("Android could not save the copy. Try choosing another folder.")
+            } finally {
+                copying.set(false)
+            }
+        }
+    }
+
+    private fun resolveSaved(invoke: Invoke, saved: Boolean) {
+        val result = JSObject()
+        result.put("saved", saved)
+        invoke.resolve(result)
+    }
+
+    @Command
+    fun takeSharedLink(invoke: Invoke) {
+        val result = JSObject()
+        MainActivity.takeSharedLink()?.let { result.put("url", it) }
+        invoke.resolve(result)
+    }
+
+    @Command
+    fun beginTransfers(invoke: Invoke) {
+        try {
+            TransferService.requestStart(activity.applicationContext)
+            invoke.resolve()
+        } catch (_: IllegalStateException) {
+            invoke.reject("Open BodoDownload to run transfers in the background.")
+        } catch (_: SecurityException) {
+            invoke.reject("Android did not allow a background transfer.")
+        }
+    }
+
+    @Command
+    fun endTransfers(invoke: Invoke) {
+        TransferService.requestStop(activity.applicationContext)
+        invoke.resolve()
+    }
+}

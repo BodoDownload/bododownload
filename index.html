@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f5f1e9">
+    <title>BodoDownload</title>
+    <style>
+      html, body { margin: 0; background: #f5f1e9; }
+      .startup-shell { padding: 26px; color: #241f1b; font-family: system-ui, sans-serif; }
+      .startup-shell strong { display: block; font-size: 22px; }
+      .startup-shell span { display: block; margin-top: 8px; color: #5f5d53; font-size: 14px; }
+      @media (prefers-color-scheme: dark) {
+        html, body { background: #1b211c; }
+        .startup-shell { color: #f5f0e7; }
+        .startup-shell span { color: #b9b6a9; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div class="startup-shell" data-startup role="status">
+        <strong>BodoDownload</strong>
+        <span>Loading downloads…</span>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

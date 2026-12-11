@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">"BodoDownload"</string>
+    <string name="main_activity_title">"BodoDownload"</string>
+    <string name="transfer_channel">Downloads</string>
+    <string name="transfer_notification_title">Downloads in progress</string>
+    <string name="transfer_notification_detail">Open BodoDownload to manage transfers.</string>
+</resources>

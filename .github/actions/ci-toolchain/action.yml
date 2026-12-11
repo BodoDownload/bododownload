@@ -1,0 +1,36 @@
+name: Set up BodoDownload toolchains
+description: Install the Node and Rust versions used by CI and restore locked frontend dependencies.
+inputs:
+  linux-desktop:
+    description: Install the native Linux dependencies for Tauri desktop builds.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Install Linux desktop dependencies
+      if: runner.os == 'Linux' && inputs.linux-desktop == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes --no-install-recommends \
+          libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+          libayatana-appindicator3-dev librsvg2-dev patchelf
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '26.12.1'
+        package-manager-cache: false
+
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - name: Install locked frontend dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Install Rust
+      shell: bash
+      env:
+        TOOLCHAIN: '1.100.1'
+      run: |
+        rustup toolchain install "$TOOLCHAIN" --profile minimal
+        echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"

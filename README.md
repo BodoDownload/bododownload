@@ -40,6 +40,14 @@ Desktop packages can be built on their target OS. The Windows x64 NSIS installer
 
 For isolated development, set `BODODOWNLOAD_DEV_DATA_DIR` to a separate directory before starting the debug app. The release build always uses the platform's app-local data folder.
 
+## Continuous integration
+
+The [Verify workflow](.github/workflows/verify.yml) runs on pull requests to `main`, pushes to `main`, and manual dispatches. It installs the locked dependencies, checks the Svelte frontend and Chrome handoff, then builds the frontend and tests the Rust workspace on Linux, macOS, and Windows.
+
+The [package workflow](.github/workflows/package.yml) builds a Windows x64 NSIS installer, Apple Silicon macOS DMG, Linux x64 DEB, and Android ARM64 debug APK. Run it manually or change package configuration in a pull request. The smoke builds verify package output on temporary runners. Release signing and downloads through R2 belong in a separate release workflow.
+
+BodoDownload uses GitHub-hosted runners. For Montana onboarding, see [the shared CI setup](https://github.com/BodoVPN/ci#adding-an-org) for the GitHub App, restricted runner group, and host configuration steps.
+
 ## Design and performance
 
 - [Product and engineering architecture](docs/architecture.md)

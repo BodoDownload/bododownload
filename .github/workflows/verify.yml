@@ -1,0 +1,57 @@
+name: Verify
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux
+            runner: ubuntu-24.04
+          - platform: macOS
+            runner: macos-15
+          - platform: Windows
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ci-toolchain
+        with:
+          linux-desktop: 'true'
+
+      - name: Check frontend types
+        if: runner.os == 'Linux'
+        run: pnpm run check
+
+      - name: Test browser handoff
+        if: runner.os == 'Linux'
+        run: node --test browser/chrome/test/handoff.test.mjs
+
+      - name: Build frontend assets
+        run: pnpm run build
+
+      - name: Test native Rust workspace
+        run: cargo test --workspace --locked

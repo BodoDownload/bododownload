@@ -1,0 +1,125 @@
+name: Package smoke
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/package.yml'
+      - '.github/actions/ci-toolchain/**'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**/Cargo.toml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'vite.config.ts'
+      - 'src-tauri/Cargo.toml'
+      - 'src-tauri/build.rs'
+      - 'src-tauri/tauri*.conf.json'
+      - 'src-tauri/icons/**'
+      - 'src-tauri/gen/android/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop:
+    name: Package ${{ matrix.package }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: macOS Apple Silicon DMG
+            runner: macos-15
+            target: aarch64-apple-darwin
+            bundle: dmg
+            extension: dmg
+          - package: Windows x64 NSIS
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+            extension: exe
+          - package: Linux x64 DEB
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundle: deb
+            extension: deb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-toolchain
+        with:
+          linux-desktop: ${{ matrix.bundle == 'deb' }}
+      - name: Build and verify the package
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          BUNDLE: ${{ matrix.bundle }}
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          rustup target add "$RUST_TARGET"
+          pnpm exec tauri build --ci --no-sign --target "$RUST_TARGET" --bundles "$BUNDLE" -- --locked
+          shopt -s nullglob
+          packages=("target/$RUST_TARGET/release/bundle/$BUNDLE/"*."$EXTENSION")
+          if (( ${#packages[@]} == 0 )); then
+            echo "::error::Tauri did not produce the $BUNDLE package."
+            exit 1
+          fi
+          for package in "${packages[@]}"; do
+            if [[ ! -f "$package" || ! -s "$package" ]]; then
+              echo "::error::Tauri produced an empty or invalid package at $package."
+              exit 1
+            fi
+            printf 'Built %s (%s bytes)\n' "$package" "$(wc -c < "$package")"
+          done
+          git diff --exit-code -- Cargo.lock pnpm-lock.yaml
+
+  android:
+    name: Package Android ARM64 debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      ANDROID_NDK_VERSION: '28.2.13676358'
+      ANDROID_BUILD_TOOLS: '36.0.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-toolchain
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;${{ env.ANDROID_BUILD_TOOLS }} ndk;${{ env.ANDROID_NDK_VERSION }}
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Set the Android NDK and Rust target
+        shell: bash
+        run: |
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          test -f "$ndk/source.properties"
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+      - name: Build and verify the debug APK
+        shell: bash
+        run: |
+          pnpm exec tauri android build --ci --debug --target aarch64 --apk -- --locked
+          apk=src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+          if [[ ! -f "$apk" || ! -s "$apk" ]]; then
+            echo "::error::Tauri did not produce the Android debug APK at $apk."
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify "$apk"
+          unzip -l "$apk" lib/arm64-v8a/libbododownload_lib.so
+          printf 'Built %s (%s bytes)\n' "$apk" "$(wc -c < "$apk")"
+          git diff --exit-code -- Cargo.lock pnpm-lock.yaml

@@ -32,7 +32,7 @@ function event() {
   };
 }
 
-function fixture({ enabled = true, hold, legacyHold, fields, onProbe, onPause, onResume, onDownload } = {}) {
+function fixture({ enabled = true, hold, legacyHold, running = false, fields, onProbe, onPause, onResume, onDownload } = {}) {
   const calls = [];
   const ui = [];
   const saved = { ...(enabled === null ? {} : { [ENABLED_KEY]: enabled }), ...(hold ? { heldChromeDownloads: { [hold.id]: hold } } : {}), ...(legacyHold ? { heldChromeDownload: legacyHold } : {}) };
@@ -68,7 +68,10 @@ function fixture({ enabled = true, hold, legacyHold, fields, onProbe, onPause, o
     downloads: {
       onCreated,
       onChanged,
-      async search(query) { return query.id === current.id ? [{ ...current }] : []; },
+      async search(query) {
+        if (query.state) return running && current.state === query.state ? [{ ...current }] : [];
+        return query.id === current.id ? [{ ...current }] : [];
+      },
       async pause(id) {
         calls.push(['pause', id]);
         current.paused = true;
@@ -141,7 +144,9 @@ test('takes the download off Chrome\'s list, then offers its original URL, basen
     { action: 'offer', url: item.url, fileName: 'release.zip', totalBytes: 998_171 },
   ]);
   // Until the app answers, recovery would start it in Chrome again.
-  assert.deepEqual(held(run), { id: item.id, startTime: item.startTime, restart: item.url });
+  const { at, ...hold } = held(run);
+  assert.deepEqual(hold, { id: item.id, startTime: item.startTime, restart: item.url });
+  assert.ok(Date.now() - at < 1000);
   run.reply('accepted');
   await flush();
   assert.equal(run.calls.at(-1).action, 'offer');
@@ -224,12 +229,12 @@ test('starts it in Chrome again on Keep in Chrome, no app, a bad reply, disconne
   }
 });
 
-test('starts it in Chrome again after 90 seconds without an answer', async t => {
+test('starts it in Chrome again after 10 minutes without an answer', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const run = fixture();
   run.create();
   await flush();
-  t.mock.timers.tick(89_999);
+  t.mock.timers.tick(10 * 60_000 + 14_999);
   await flush();
   assert.equal(run.calls.at(-1).action, 'offer');
   t.mock.timers.tick(1);
@@ -253,7 +258,7 @@ test('leaves a download to Chrome when the person resumes it while the app is as
 test('recovers a stale pause or removal and leaves a mismatched download alone', async () => {
   const fields = { paused: true, canResume: true };
   const restored = fixture({ fields, hold: { id: item.id, startTime: item.startTime } });
-  const removed = fixture({ hold: { id: item.id, startTime: item.startTime, restart: item.url } });
+  const removed = fixture({ hold: { id: item.id, startTime: item.startTime, restart: item.url, at: Date.now() } });
   const mismatch = fixture({ fields, hold: { id: item.id, startTime: 'another time' } });
   await flush();
   assert.deepEqual(restored.calls, [['resume', item.id]]);
@@ -288,6 +293,26 @@ test('a hold left by a stopped worker never keeps new downloads in Chrome', asyn
   assert.deepEqual(run.calls.filter(Array.isArray).slice(-3), [['pause', item.id], ['cancel', item.id], ['erase', item.id]]);
   assert.equal(run.saved.heldChromeDownload, undefined);
   assert.equal(held(run).restart, item.url);
+});
+
+test('drops a leftover too old to start again instead of surprising the person in Chrome', async () => {
+  const old = { id: 4242, startTime: '2026-12-12T20:00:00.000Z', restart: 'https://example.com/old.zip', at: Date.now() - 60 * 60_000 };
+  const run = fixture({ hold: old });
+  await flush();
+  await flush();
+  assert.deepEqual(run.calls, []);
+  assert.equal(held(run, 4242), undefined);
+});
+
+test('shows downloads Chrome keeps: other extensions\' and ones still running after a worker restart', async () => {
+  const run = fixture({ running: true, fields: { byExtensionId: 'otherextension' } });
+  await flush();
+  // The fixture's download is already running when the worker starts.
+  assert.equal(run.ui.at(-1), true);
+  run.create();
+  await flush();
+  assert.deepEqual(run.calls, []);
+  assert.equal(run.ui.at(-1), true);
 });
 
 test('offers a second download while the first offer is still open', async () => {

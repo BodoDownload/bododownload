@@ -13,8 +13,10 @@ const MANIFEST_NAME: &str = "offer.json";
 const RESULT_NAME: &str = "result";
 const OFFER_PREFIX: &str = "offer-";
 const MAX_FRAME: usize = 64 * 1024;
-const OFFER_LIFETIME: Duration = Duration::from_secs(60);
-const HOST_WAIT: Duration = Duration::from_secs(65);
+// An offer waits for the person, like IDM's dialog; offers queue in the app's window, one at a
+// time, so each needs time to reach its turn. The extension waits a little longer than this.
+const OFFER_LIFETIME: Duration = Duration::from_secs(10 * 60);
+const HOST_WAIT: Duration = Duration::from_secs(10 * 60 + 5);
 type BrowserInput = Receiver<io::Result<Option<Vec<u8>>>>;
 
 #[derive(Deserialize)]

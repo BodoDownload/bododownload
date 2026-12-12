@@ -5,7 +5,9 @@ const HOLD_ALARM = 'restoreChromeDownload';
 const HOST = 'com.bybodo.bododownload';
 // Generous: on Windows the first start of the connector can take seconds (antivirus scans).
 const PROBE_TIMEOUT = 10_000;
-const HOLD_TIMEOUT = 90_000;
+// Like IDM's dialog, an offer waits for the person: queued offers must not lapse to Chrome while
+// they wait their turn. The app's window gives each offer the same 10 minutes.
+const HOLD_TIMEOUT = 10 * 60_000 + 15_000;
 const terminalStatuses = new Set(['accepted', 'declined', 'unavailable']);
 const utf8 = new TextEncoder();
 
@@ -47,6 +49,8 @@ function requestNative(chrome, message, timeout, signal) {
     let port;
     let done = false;
     const timer = setTimeout(() => finish('unavailable'), timeout);
+    // Node (the tests) only: an unanswered offer must not keep the process alive for its 10 minutes.
+    timer?.unref?.();
 
     function finish(status) {
       if (done) return;
@@ -158,7 +162,7 @@ export function registerHandoff(chrome) {
     return writes;
   }
 
-  const saveHold = hold => updateHolds(holds => { holds[hold.id] = hold; });
+  const saveHold = hold => updateHolds(holds => { holds[hold.id] = { ...hold, at: hold.at ?? Date.now() }; });
   async function dropHold(id) {
     const holds = await updateHolds(holds => { delete holds[id]; });
     if (!Object.keys(holds).length) await chrome.alarms.clear(HOLD_ALARM);
@@ -204,7 +208,11 @@ export function registerHandoff(chrome) {
       recovery = (async () => {
         const holds = await updateHolds(() => {});
         for (const hold of Object.values(holds)) {
-          if (!runs.has(hold.id)) await settle(hold);
+          if (runs.has(hold.id)) continue;
+          // Too old to start again: the person has long moved on, and starting it now would be a
+          // surprise download in Chrome. Older versions kept no time, so theirs count as old.
+          if (hold.restart && !(Date.now() - (hold.at ?? 0) < HOLD_TIMEOUT + 60_000)) await dropHold(hold.id);
+          else await settle(hold);
         }
       })().catch(() => {}).finally(() => { recovery = undefined; });
     }
@@ -256,7 +264,12 @@ export function registerHandoff(chrome) {
   }
 
   chrome.downloads.onCreated.addListener(item => {
-    if (!catching || item.byExtensionId) return;
+    if (!catching) return;
+    // Another extension's download, or one this extension started again in Chrome: Chrome keeps it.
+    if (item.byExtensionId) {
+      void showInChrome(item.id);
+      return;
+    }
     if (runs.has(item.id) || !item.startTime || !eligible(item, false)) {
       void showInChrome(item.id);
       return;
@@ -299,8 +312,15 @@ export function registerHandoff(chrome) {
     if (alarm.name === HOLD_ALARM) void recover();
   });
 
-  void chrome.storage.local.get(ENABLED_KEY).then(settings => {
+  // Chrome stops this worker when idle, and the set of downloads Chrome keeps goes with it.
+  // Rebuild it, so the bubble stays visible for downloads still running in Chrome.
+  void Promise.all([
+    chrome.storage.local.get([ENABLED_KEY, HOLDS_KEY]),
+    Promise.resolve(chrome.downloads.search({ state: 'in_progress' })).catch(() => []),
+  ]).then(([settings, running]) => {
     catching = settings[ENABLED_KEY] !== false;
+    const held = settings[HOLDS_KEY] ?? {};
+    for (const item of running ?? []) if (!held[item.id]) shown.add(item.id);
     return syncBubble();
   });
   void recover();

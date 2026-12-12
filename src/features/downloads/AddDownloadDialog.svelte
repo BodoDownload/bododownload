@@ -11,7 +11,7 @@
   } from '$lib/api/downloads';
   import { readError } from '$lib/format/transfer';
 
-  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], onSent, onAdded, onBrowserFallback }: {
+  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], compact = false, onSent, onAdded, onBrowserFallback }: {
     open: boolean;
     platform: RuntimePlatform | undefined;
     mobile: boolean;
@@ -19,12 +19,16 @@
     prefill?: string;
     incoming: IncomingDownload | undefined;
     devices?: Device[];
+    /** Browser-download window: show the file and buttons; the rest sits behind More options. */
+    compact?: boolean;
     onSent?: (item: Sent) => void;
     onAdded: (item: Download) => void;
     onBrowserFallback: () => void;
   } = $props();
 
   let address = $state('');
+  let expanded = $state(false);
+  const folded = $derived(compact && !expanded);
   /** '' = this device; otherwise a paired device that downloads the file itself. */
   let target = $state('');
   let requestId = crypto.randomUUID();
@@ -271,14 +275,14 @@
   }
 </script>
 
-<Modal bind:open title="New download" page={mobile} size="lg" busy={adding || choosingFolder}
+<Modal bind:open title="New download" page={mobile} size={compact ? 'sm' : 'lg'} busy={adding || choosingFolder}
   onOpenAutoFocus={initialFocus} onCloseAutoFocus={restoreFocus}>
       <form onsubmit={submit} novalidate>
-        <div class="form-fields">
+        <div class="form-fields" class:folded>
           <div class="field">
-            <label for="download-address">Download URL</label>
+            <label for="download-address" class="fold">Download URL</label>
             <div>
-              <div class="link-controls">
+              <div class="link-controls fold">
                 <input id="download-address" type="url" bind:this={addressInput} bind:value={address} oninput={editAddress}
                   required autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go"
                   readonly={!!incoming?.offerId}
@@ -335,7 +339,7 @@
               <small>When the download finishes, use Save to Files… to choose where to save a copy.</small>
             </div>
           {:else}
-            <div class="field">
+            <div class="field fold">
               <label for="destination">Destination</label>
               <div class="folder-field">
                 <input id="destination" type="text" bind:value={directory} required autocomplete="off" spellcheck="false"
@@ -347,7 +351,14 @@
             </div>
           {/if}
 
-          <details class="advanced">
+          {#if compact}
+            <button type="button" class="more" aria-expanded={expanded} onclick={() => { expanded = !expanded; }}>
+              <IconChevron size={16} />{expanded ? 'Fewer options' : 'More options'}
+              {#if folded && directory}<span class="where" title={directory}>Saves to {directory.split(/[\\/]/).filter(Boolean).at(-1)}</span>{/if}
+            </button>
+          {/if}
+
+          <details class="advanced fold" class:flat={compact} open={compact || undefined}>
             <summary><IconChevron size={16} />Download options</summary>
             <label class="field"><span>File name <small>(optional)</small></span>
               <input type="text" bind:value={name} maxlength="180" placeholder={namePlaceholder} autocomplete="off" enterkeyhint="done">
@@ -372,6 +383,12 @@
 </Modal>
 
 <style>
+  .form-fields.folded :global(.fold) { display: none; }
+  details.advanced.flat > summary { display: none; }
+  .more { align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 6px 0; border: 0; background: none; font: 600 13px var(--font); color: var(--ink-2); cursor: pointer; text-align: left; }
+  .more :global(svg) { flex: none; transition: transform 160ms var(--ease-out); }
+  .more[aria-expanded='true'] :global(svg) { transform: rotate(90deg); }
+  .more .where { margin-left: auto; font-weight: 500; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
   details.advanced summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 6px 0; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
   details.advanced summary::-webkit-details-marker { display: none; }
   details.advanced summary :global(svg) { transition: transform 160ms var(--ease-out); }

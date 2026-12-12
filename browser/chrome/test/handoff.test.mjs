@@ -27,7 +27,7 @@ function event() {
   };
 }
 
-function fixture({ enabled = true, hold, fields, onProbe, onPause, onResume } = {}) {
+function fixture({ enabled = true, hold, fields, onProbe, onPause, onResume, onDownload } = {}) {
   const calls = [];
   const saved = { ...(enabled === null ? {} : { [ENABLED_KEY]: enabled }), ...(hold ? { heldChromeDownload: hold } : {}) };
   const current = { ...item, ...fields };
@@ -81,6 +81,12 @@ function fixture({ enabled = true, hold, fields, onProbe, onPause, onResume } = 
         current.state = 'interrupted';
         onChanged.emit({ id, state: { current: 'interrupted' } });
       },
+      async erase(query) { calls.push(['erase', query.id]); },
+      async download(options) {
+        calls.push(['download', options.url]);
+        onDownload?.();
+        return 99;
+      },
     },
     storage: {
       onChanged: settings,
@@ -119,18 +125,19 @@ test('pins the identifier used in the native host allowlist', async () => {
   assert.equal(manifest.host_permissions, undefined);
 });
 
-test('offers a paused download with only its original URL, basename and known size', async () => {
+test('takes the download off Chrome\'s list, then offers its original URL, basename and size', async () => {
   const run = fixture();
   run.create();
   await flush();
   assert.deepEqual(run.calls, [
-    { action: 'probe' }, ['pause', item.id],
+    ['pause', item.id], { action: 'probe' }, ['cancel', item.id], ['erase', item.id],
     { action: 'offer', url: item.url, fileName: 'release.zip', totalBytes: 998_171 },
   ]);
-  assert.deepEqual(run.saved.heldChromeDownload, { id: item.id, startTime: item.startTime });
+  // Until the app answers, recovery would start it in Chrome again.
+  assert.deepEqual(run.saved.heldChromeDownload, { id: item.id, startTime: item.startTime, restart: item.url });
   run.reply('accepted');
   await flush();
-  assert.deepEqual(run.calls.at(-1), ['cancel', item.id]);
+  assert.equal(run.calls.at(-1).action, 'offer');
   assert.equal(run.saved.heldChromeDownload, undefined);
   assert.equal(run.chrome.alarms.pending, undefined);
 });
@@ -139,7 +146,7 @@ test('catches downloads by default, before the person has touched the switch', a
   const run = fixture({ enabled: null });
   run.create();
   await flush();
-  assert.deepEqual(run.calls.slice(0, 2), [{ action: 'probe' }, ['pause', item.id]]);
+  assert.deepEqual(run.calls.slice(0, 2), [['pause', item.id], { action: 'probe' }]);
 });
 
 test('does not interfere until enabled or with nonstandard and flagged downloads', async () => {
@@ -163,24 +170,25 @@ test('does not interfere until enabled or with nonstandard and flagged downloads
   }
 });
 
-test('leaves fast downloads and downloads with a missing host alone', async () => {
+test('lets Chrome continue when the app is missing or the download already finished', async () => {
   const missing = fixture();
   missing.native.probeResult = 'unavailable';
   missing.create();
   await flush();
-  assert.deepEqual(missing.calls, [{ action: 'probe' }]);
+  assert.deepEqual(missing.calls, [['pause', item.id], { action: 'probe' }, ['resume', item.id]]);
+  assert.equal(missing.saved.heldChromeDownload, undefined);
 
   const fast = fixture({ onProbe(current) { current.state = 'complete'; } });
   fast.create();
   await flush();
-  assert.deepEqual(fast.calls, [{ action: 'probe' }]);
+  assert.deepEqual(fast.calls, [['pause', item.id], { action: 'probe' }]);
 });
 
-test('rechecks eligibility after pause and omits misleading metadata', async () => {
+test('rechecks eligibility before removing and omits misleading metadata', async () => {
   const flagged = fixture({ onPause(current) { current.danger = 'asyncScanning'; } });
   flagged.create();
   await flush();
-  assert.deepEqual(flagged.calls, [{ action: 'probe' }, ['pause', item.id], ['resume', item.id]]);
+  assert.deepEqual(flagged.calls, [['pause', item.id], { action: 'probe' }, ['resume', item.id]]);
 
   const unknown = fixture({ fields: { filename: '/tmp/draft.crdownload', totalBytes: -1 } });
   unknown.create();
@@ -190,7 +198,7 @@ test('rechecks eligibility after pause and omits misleading metadata', async () 
   await flush();
 });
 
-test('restores Chrome on decline, unavailable, malformed reply, disconnect or disabling', async () => {
+test('starts it in Chrome again on Keep in Chrome, no app, a bad reply, disconnect or disabling', async () => {
   for (const stop of [
     run => run.reply('declined'),
     run => run.reply('unavailable'),
@@ -203,12 +211,13 @@ test('restores Chrome on decline, unavailable, malformed reply, disconnect or di
     await flush();
     stop(run);
     await flush();
-    assert.deepEqual(run.calls.at(-1), ['resume', item.id]);
+    assert.deepEqual(run.calls.at(-1), ['download', item.url]);
+    assert.equal(run.calls.filter(call => call[0] === 'download').length, 1);
     assert.equal(run.saved.heldChromeDownload, undefined);
   }
 });
 
-test('times out after 90 seconds and restores Chrome if the native host stops responding', async t => {
+test('starts it in Chrome again after 90 seconds without an answer', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const run = fixture();
   run.create();
@@ -218,46 +227,37 @@ test('times out after 90 seconds and restores Chrome if the native host stops re
   assert.equal(run.calls.at(-1).action, 'offer');
   t.mock.timers.tick(1);
   await flush();
-  assert.deepEqual(run.calls.at(-1), ['resume', item.id]);
+  assert.deepEqual(run.calls.at(-1), ['download', item.url]);
 });
 
-test('does not cancel or resume a download that the user resumed and paused again', async () => {
-  const run = fixture();
+test('leaves a download to Chrome when the person resumes it while the app is asked', async () => {
+  const run = fixture({
+    onProbe(current, onChanged) {
+      current.paused = false;
+      onChanged.emit({ id: current.id, paused: { current: false } });
+    },
+  });
   run.create();
   await flush();
-  run.onChanged.emit({ id: item.id, paused: { current: false } });
-  run.onChanged.emit({ id: item.id, paused: { current: true } });
-  run.reply('accepted');
-  await flush();
-  assert.equal(run.calls.at(-1).action, 'offer');
+  assert.deepEqual(run.calls, [['pause', item.id], { action: 'probe' }]);
   assert.equal(run.saved.heldChromeDownload, undefined);
-  assert.equal(run.current.paused, true);
 });
 
-test('will not cancel on acceptance if Chrome now considers the item unsafe', async () => {
-  const run = fixture();
-  run.create();
-  await flush();
-  run.current.danger = 'file';
-  run.reply('accepted');
-  await flush();
-  assert.deepEqual(run.calls.at(-1), ['resume', item.id]);
-});
-
-test('recovers a stale hold and leaves a mismatched download alone', async () => {
+test('recovers a stale pause or removal and leaves a mismatched download alone', async () => {
   const fields = { paused: true, canResume: true };
   const restored = fixture({ fields, hold: { id: item.id, startTime: item.startTime } });
+  const removed = fixture({ hold: { id: item.id, startTime: item.startTime, restart: item.url } });
   const mismatch = fixture({ fields, hold: { id: item.id, startTime: 'another time' } });
   await flush();
   assert.deepEqual(restored.calls, [['resume', item.id]]);
+  assert.deepEqual(removed.calls, [['download', item.url]]);
   assert.deepEqual(mismatch.calls, []);
-  assert.equal(restored.saved.heldChromeDownload, undefined);
-  assert.equal(mismatch.saved.heldChromeDownload, undefined);
+  for (const run of [restored, removed, mismatch]) assert.equal(run.saved.heldChromeDownload, undefined);
 });
 
-test('retries Chrome recovery after a transient resume error', async () => {
+test('retries giving the download back to Chrome after a transient error', async () => {
   let attempts = 0;
-  const run = fixture({ onResume() { if (++attempts === 1) throw Error('temporary Chrome error'); } });
+  const run = fixture({ onDownload() { if (++attempts === 1) throw Error('temporary Chrome error'); } });
   run.create();
   await flush();
   run.reply('declined');

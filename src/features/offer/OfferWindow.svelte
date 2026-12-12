@@ -5,6 +5,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
+  import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
   import AddDownloadDialog from '$features/downloads/AddDownloadDialog.svelte';
   import Octopus from '$lib/brand/Octopus.svelte';
   import { applyTheme, resolveTheme, type Appearance } from '$lib/design/theme';
@@ -69,7 +70,18 @@
     let unlisten: (() => void) | undefined;
     if (native) void listen('browser-download-offer', () => { void next(); }).then(stop => { unlisten = stop; });
     void next();
-    return () => unlisten?.();
+    // Fit the window to the card, so it stays small until More options opens.
+    let fit: ResizeObserver | undefined;
+    const watch = setInterval(() => {
+      const card = document.querySelector<HTMLElement>('.modal');
+      if (!card || fit) return;
+      fit = new ResizeObserver(() => {
+        const height = Math.ceil(64 + card.scrollHeight);
+        if (native) void getCurrentWindow().setSize(new LogicalSize(420, Math.min(height, screen.availHeight - 80))).catch(() => {});
+      });
+      fit.observe(card);
+    }, 100);
+    return () => { unlisten?.(); clearInterval(watch); fit?.disconnect(); };
   });
 </script>
 
@@ -78,7 +90,7 @@
   <span class="word"><b>Bodo</b>Download</span>
 </header>
 
-<AddDownloadDialog bind:this={dialog} bind:open platform="desktop" mobile={false} defaultConnections={connections}
+<AddDownloadDialog bind:this={dialog} bind:open compact platform="desktop" mobile={false} defaultConnections={connections}
   {incoming} onSent={() => {}} onAdded={() => { accepted = true; }} onBrowserFallback={() => {}} />
 
 <style>
@@ -88,5 +100,5 @@
   /* The card fills the window under the brand: no scrim, no floating card. */
   :global(body.offer-window) { background: var(--bg); }
   :global(body.offer-window .overlay) { background: transparent; }
-  :global(body.offer-window .modal) { inset: 64px 0 0 0; left: 0; top: 64px; transform: none; width: auto; max-height: none; border-radius: 0; box-shadow: none; background: var(--bg); padding-top: var(--space-2); animation: none; }
+  :global(body.offer-window .modal) { inset: 64px 0 auto 0; left: 0; top: 64px; transform: none; width: auto; max-height: none; overflow: visible; border-radius: 0; box-shadow: none; background: var(--bg); padding-top: var(--space-2); animation: none; }
 </style>

@@ -40,8 +40,8 @@ pub(crate) fn open_offer_window(app: &AppHandle) {
         tauri::WebviewUrl::App("index.html#offer".into()),
     )
     .title("BodoDownload")
-    .inner_size(480.0, 540.0)
-    .resizable(false)
+    .inner_size(420.0, 330.0)
+    .resizable(true)
     .maximizable(false)
     .minimizable(false)
     .always_on_top(true)

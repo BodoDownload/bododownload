@@ -128,10 +128,15 @@ export function registerHandoff(chrome) {
     await chrome.alarms.clear(HOLD_ALARM);
   }
 
+  /** Give the download back to Chrome: resume its paused item, or start it again once removed. */
   async function restoreHold(hold, relinquished = false) {
-    const current = relinquished ? undefined : await currentItem(hold);
-    if (current?.state === 'in_progress' && current.paused && current.canResume) {
-      await chrome.downloads.resume(hold.id);
+    if (hold.restart) {
+      await chrome.downloads.download({ url: hold.restart });
+    } else {
+      const current = relinquished ? undefined : await currentItem(hold);
+      if (current?.state === 'in_progress' && current.paused && current.canResume) {
+        await chrome.downloads.resume(hold.id);
+      }
     }
     await clearHold();
   }
@@ -142,48 +147,55 @@ export function registerHandoff(chrome) {
         const stored = await chrome.storage.local.get(HOLD_KEY);
         if (stored[HOLD_KEY]) await restoreHold(stored[HOLD_KEY]);
       })().catch(async () => {
-        // Keep the marker if Chrome couldn't release the item. Retry on a future alarm or startup.
+        // Keep the marker if Chrome couldn't take the download back. Retry on a future alarm or startup.
         await chrome.alarms.create(HOLD_ALARM, { delayInMinutes: 0.5 }).catch(() => {});
       }).finally(() => { recovery = undefined; });
     }
     return recovery;
   }
 
+  // Like IDM: Chrome stops at once and the download leaves Chrome's list before BodoDownload
+  // asks. Keep in Chrome (or no answer) starts it in Chrome again; the extension skips its own.
   async function handOff(run) {
     const { hold, controller } = run;
     const { signal } = controller;
     const settings = await chrome.storage.local.get([ENABLED_KEY, HOLD_KEY]);
     // On unless the person turned it off: catching downloads is what the extension is for.
-    if (settings[ENABLED_KEY] === false || settings[HOLD_KEY] || !(await probeHost(chrome, signal))) return;
+    if (settings[ENABLED_KEY] === false || settings[HOLD_KEY]) return;
     if (signal.aborted || !eligible(await currentItem(hold), false)) return;
 
     await chrome.alarms.create(HOLD_ALARM, { when: Date.now() + HOLD_TIMEOUT });
     // Keep only Chrome's identifier and creation time so even a browser restart can release a stale pause.
     await chrome.storage.local.set({ [HOLD_KEY]: hold });
-    let ownsPause = false;
-    let accepted = false;
+    let given = false;
     try {
-      if (signal.aborted || !eligible(await currentItem(hold), false)) return;
-      await chrome.downloads.pause(hold.id);
-      ownsPause = true;
+      // Pause before asking, so Chrome writes nothing while the app answers.
+      await chrome.downloads.pause(hold.id).catch(() => {});
+      run.ownsPause = true;
+      if (signal.aborted || !(await probeHost(chrome, signal))) return;
       const paused = await currentItem(hold);
-      if (signal.aborted || !eligible(paused, true) || !paused.canResume) return;
+      if (signal.aborted || !paused || !eligible(paused, paused.paused)) return;
+
+      const restart = { ...hold, restart: paused.url };
+      await chrome.storage.local.set({ [HOLD_KEY]: restart });
+      run.removed = true;
+      await chrome.downloads.cancel(hold.id);
+      await chrome.downloads.erase({ id: hold.id }).catch(() => {});
 
       const reply = await requestNative(chrome, offerFor(paused), HOLD_TIMEOUT, signal);
-      if (reply !== 'accepted' || signal.aborted) return;
-      const current = await currentItem(hold);
-      if (signal.aborted || !eligible(current, true) || !current.canResume) return;
-      await chrome.downloads.cancel(hold.id);
-      accepted = true;
+      if (reply === 'accepted') {
+        given = true;
+        await clearHold();
+      } else {
+        await restoreHold(restart);
+      }
     } finally {
-      if (ownsPause && !accepted) {
+      if (!run.removed && !given) {
         try {
           await restoreHold(hold, run.relinquished);
         } catch {
           await chrome.alarms.create(HOLD_ALARM, { delayInMinutes: 0.5 }).catch(() => {});
         }
-      } else {
-        await clearHold();
       }
     }
   }
@@ -194,6 +206,7 @@ export function registerHandoff(chrome) {
       hold: { id: item.id, startTime: item.startTime },
       controller: new AbortController(),
       relinquished: false,
+      removed: false,
     };
     active = run;
     void (async () => {
@@ -203,14 +216,15 @@ export function registerHandoff(chrome) {
   });
 
   chrome.downloads.onChanged.addListener(change => {
-    if (change.id !== active?.hold.id) return;
-    if (change.paused?.current === false) active.relinquished = true;
+    // Once the extension removes Chrome's copy, its events no longer mean anything.
+    if (change.id !== active?.hold.id || active.removed) return;
+    if (active.ownsPause && change.paused?.current === false) active.relinquished = true;
     if (active.relinquished || change.error?.current || (change.state && change.state.current !== 'in_progress')
       || (change.danger && change.danger.current !== 'safe')) active.controller.abort();
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[ENABLED_KEY] && changes[ENABLED_KEY].newValue !== true) {
+    if (area === 'local' && changes[ENABLED_KEY] && changes[ENABLED_KEY].newValue === false) {
       active?.controller.abort();
     }
   });

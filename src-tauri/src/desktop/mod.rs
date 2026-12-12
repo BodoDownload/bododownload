@@ -100,12 +100,12 @@ pub(crate) fn offer_window_done(app: AppHandle, accepted: bool) {
 }
 
 pub(crate) fn setup(app: &App) {
-    // Started by the browser for one download: show only the download window.
+    // The main window starts hidden (tauri.conf.json), so a launch from the browser shows only
+    // the download window, with no flash of the main one.
     if std::env::args().any(|arg| arg == "--browser-offer") {
-        if let Some(main) = app.get_webview_window("main") {
-            let _ = main.hide();
-        }
         open_offer_window(app.handle());
+    } else {
+        open_main_window(app.handle());
     }
     std::thread::spawn(|| {
         if let Err(error) = browsers::register() {

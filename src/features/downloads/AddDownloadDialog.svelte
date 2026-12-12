@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button, IconButton, Modal, ModalFooter, Segmented } from '$lib/ui';
   import { untrack } from 'svelte';
+  import MidName from '$features/downloads/MidName.svelte';
   import { Dialog } from 'bits-ui';
   import { IconFolder as FolderOpen, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from '$lib/icons';
   import { lanError, probeOnDevice, sendToDevice, type Device, type Sent } from '$lib/api/lan';
@@ -310,7 +311,7 @@
                   {#if probe.result}
                     <KindTile fileName={probe.result.fileName} size={18} />
                     <span class="probe-main">
-                      <b title={probe.result.fileName}>{probe.result.fileName}</b>
+                      <b title={probe.result.fileName}><MidName name={probe.result.fileName} /></b>
                       <small>
                         {probe.result.totalBytes ? units(probe.result.totalBytes) : 'Size unknown'}
                         {#if probe.browser}<span>From Chrome</span>
@@ -412,7 +413,7 @@
   .paste-feedback { font-weight: 500; color: var(--mute); }
   .probe { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: var(--fill); min-height: 52px; }
   .probe-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
-  .probe-main b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .probe-main b { display: flex; min-width: 0; font-size: 14px; font-weight: 600; }
   .probe-main small { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--mute); font-weight: 500; }
   .probe-main small span { display: inline-flex; align-items: center; gap: 4px; }
   .probe .ok { color: var(--ink-2); }

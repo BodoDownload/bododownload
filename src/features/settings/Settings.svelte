@@ -85,10 +85,10 @@
     <div role="radiogroup" aria-label={label + ' themes'} class="swatches">
       {#each THEMES.filter(theme => theme.group === group) as theme (theme.id)}
         <button type="button" class="swatch" role="radio" aria-checked={themeId === theme.id || shownThemeId === theme.id}
-          aria-label={theme.name} data-tip={theme.name} style:background={theme.wall ?? theme.bg}
+          aria-label={theme.name} data-tip={theme.name} style:background={theme.wall}
           onclick={() => { themeId = theme.id; if (appearance !== 'auto') appearance = theme.mode; }}>
-          <i style:background={theme.accent}></i>
-          {#if shownThemeId === theme.id}<span style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:{theme.ink}"><IconCheck size={18} stroke={3} /></span>{/if}
+          <i style:background={theme.color.accent}></i>
+          {#if shownThemeId === theme.id}<span style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:{theme.color.ink}"><IconCheck size={18} stroke={3} /></span>{/if}
         </button>
       {/each}
     </div>

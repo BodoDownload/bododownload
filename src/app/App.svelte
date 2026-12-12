@@ -98,7 +98,7 @@
 
   $effect(() => {
     applyTheme(shownTheme);
-    if (platform === 'android') void setSystemBars(shownTheme.bg, shownTheme.mode === 'dark').catch(() => {});
+    if (platform === 'android') void setSystemBars(shownTheme.color.bg, shownTheme.mode === 'dark').catch(() => {});
   });
   $effect(() => {
     const values: [string, string, string] = [themeId, appearance, String(connections)];

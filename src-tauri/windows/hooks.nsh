@@ -9,3 +9,11 @@
   RMDir "$LOCALAPPDATA\BodoDownload\NativeMessagingHosts"
   RMDir "$LOCALAPPDATA\BodoDownload"
 !macroend
+
+; An update must not leave the old app running: closing the window only hides it in the tray, and
+; a running copy keeps receiving the browser's downloads with the old code. Quit it first.
+!macro NSIS_HOOK_PREINSTALL
+  nsExec::Exec 'taskkill /F /T /IM bododownload.exe'
+  Pop $0
+  Sleep 500
+!macroend

@@ -64,6 +64,15 @@
           result: { fileName: offer.fileName || suggestedName(value) || 'download', totalBytes: offer.totalBytes, resumable: false, finalUrl: value },
         };
       });
+      // Chrome is paused before it reads the reply, so it may not know the name or size yet: ask the server.
+      if (!offer.fileName || !offer.totalBytes) {
+        void probeLink(value).then(result => {
+          if (probe?.url !== key || !probe.result) return;
+          probe = { ...probe, result: { ...probe.result,
+            fileName: offer.fileName || result.fileName, totalBytes: offer.totalBytes ?? result.totalBytes } };
+          if (!offer.fileName && !name.trim()) name = result.fileName;
+        }, () => {});
+      }
       return;
     }
     if (!open || !downloadAddress(value)) { untrack(() => { probe = undefined; }); return; }
@@ -236,7 +245,8 @@
       const request: AddRequest = {
         url: remote.href,
         directory: directory.trim(),
-        fileName: name.trim() || undefined,
+        // Without a typed name, use the server's: signed links often end in a hash.
+        fileName: name.trim() || (probe?.url === probeKey ? probe.result?.fileName : undefined) || undefined,
         connections,
       };
       const item = incoming?.offerId ? await acceptBrowserDownload(incoming.offerId, request) : await addDownload(request);

@@ -555,7 +555,7 @@
       // hash, and the real name is in Content-Disposition or the redirect.
       const [directory, fileName] = await Promise.all([
         defaultDir || defaultDirectory(),
-        probeLink(url.href).then(result => result.fileName, () => undefined),
+        probeLink(url.href).then(result => result.fileName, error => { console.warn('Could not read the file name', error); return undefined; }),
       ]);
       const item = await addDownload({ url: url.href, directory, connections, fileName });
       pending = pending.filter(entry => entry.key !== key);

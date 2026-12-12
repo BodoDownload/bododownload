@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import MidName from '$features/downloads/MidName.svelte';
   import KindTile from '$features/downloads/KindTile.svelte';
@@ -123,7 +124,7 @@
     <div class="empty">
       <h2>{items.length ? 'Nothing matches' : 'Nothing finished yet'}</h2>
       {#if items.length}
-        <button type="button" class="btn" onclick={() => { kinds = []; query = ''; }}><IconClose size={16} />Show everything</button>
+        <Button onclick={() => { kinds = []; query = ''; }}><IconClose size={16} />Show everything</Button>
       {:else}
         <p>Finished files show up here.</p>
       {/if}

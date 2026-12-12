@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import KindTile from '$features/downloads/KindTile.svelte';
   import { IconCopy, IconFolder, IconLink, IconPause, IconPlay, IconRetry, IconSave, IconTrash } from '$lib/icons';
@@ -35,15 +36,15 @@
 
 <div class="daction">
   {#if pausableStates.has(item.state)}
-    <button type="button" class="btn" disabled={busy} onclick={() => onCommand('pause', item)}><IconPause size={16} />Pause</button>
+    <Button disabled={busy} onclick={() => onCommand('pause', item)}><IconPause size={16} />Pause</Button>
   {:else if item.state === 'paused'}
-    <button type="button" class="btn primary" disabled={busy} onclick={() => onCommand('resume', item)}><IconPlay size={16} />Resume</button>
+    <Button variant="primary" disabled={busy} onclick={() => onCommand('resume', item)}><IconPlay size={16} />Resume</Button>
   {:else if item.state === 'failed'}
-    <button type="button" class="btn primary" disabled={busy} onclick={() => onCommand('resume', item)}><IconRetry size={16} />Retry</button>
+    <Button variant="primary" disabled={busy} onclick={() => onCommand('resume', item)}><IconRetry size={16} />Retry</Button>
   {:else if item.state === 'completed'}
-    <button type="button" class="btn primary" disabled={busy} onclick={() => onReveal(item)}>
+    <Button variant="primary" disabled={busy} onclick={() => onReveal(item)}>
       {#if platform === 'android'}<IconSave size={16} />Save to Files…{:else}<IconFolder size={16} />Show in folder{/if}
-    </button>
+    </Button>
   {/if}
   {#if onFreshLink && (item.state === 'failed' || item.state === 'paused')}
     <IconButton label="Use a fresh link" variant="soft" size="lg" disabled={busy} onclick={() => onFreshLink(item)}><IconLink size={18} /></IconButton>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { onMount, tick } from 'svelte';
   import { flip } from 'svelte/animate';
@@ -807,7 +808,7 @@
 
 {#snippet list()}
   {#if loadError}
-    <div class="load-error" role="alert"><IconAlert size={18} /><span>{loadError}</span><button type="button" class="btn" onclick={refresh}>Retry</button></div>
+    <div class="load-error" role="alert"><IconAlert size={18} /><span>{loadError}</span><Button onclick={refresh}>Retry</Button></div>
   {/if}
   {#if sent.length && tab !== 'ready'}
     <section class="group" aria-label="On your other devices">
@@ -1023,8 +1024,8 @@
         </label>
         {#if freshError}<p class="form-error" role="alert">{freshError}</p>{/if}
         <div class="dialog-foot">
-          <Dialog.Close class="btn">Not now</Dialog.Close>
-          <button type="submit" class="btn primary" disabled={freshBusy || !freshValue.trim()}>{freshBusy ? 'Checking…' : 'Resume'}</button>
+          <Dialog.Close>{#snippet child({ props })}<Button {...props}>Not now</Button>{/snippet}</Dialog.Close>
+          <Button variant="primary" type="submit" disabled={freshBusy || !freshValue.trim()}>{freshBusy ? 'Checking…' : 'Resume'}</Button>
         </div>
       </form>
     </Dialog.Content>
@@ -1052,8 +1053,8 @@
         </div>
       {/if}
       <div class="dialog-foot">
-        <Dialog.Close class="btn">Keep</Dialog.Close>
-        <button type="button" class="btn danger" onclick={confirmCancel}>Delete</button>
+        <Dialog.Close>{#snippet child({ props })}<Button {...props}>Keep</Button>{/snippet}</Dialog.Close>
+        <Button variant="danger" onclick={confirmCancel}>Delete</Button>
       </div>
     </Dialog.Content>
   </Dialog.Portal>
@@ -1063,6 +1064,6 @@
   <div class="toast" class:error={toast.kind === 'error'} role="status" style:bottom={mobile ? 'calc(92px + env(safe-area-inset-bottom))' : selecting ? '96px' : undefined}>
     <span class="ti">{#if toast.kind === 'error'}<IconAlert size={18} />{:else}<IconCheck size={18} />{/if}</span>
     <span class="t-msg">{toast.message}</span>
-    {#if toast.action}<button type="button" class="btn" onclick={toast.action.run}>{toast.action.label}</button>{/if}
+    {#if toast.action}<Button variant="on-chrome" size="sm" onclick={toast.action.run}>{toast.action.label}</Button>{/if}
   </div>
 {/if}

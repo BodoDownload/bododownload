@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { Dialog } from 'bits-ui';
@@ -281,7 +282,7 @@
           <IconButton label={'Stop ' + peer.deviceName + ' sending here'} tip="Unpair" variant="soft" onclick={() => revoke(peer)}><IconTrash size={17} /></IconButton>
         </div>
       {/each}
-      <button type="button" class="btn add" disabled={!receive.running} onclick={openInvite}><IconQr size={18} /> Add a device</button>
+      <Button class="devices-add" disabled={!receive.running} onclick={openInvite}><IconQr size={18} /> Add a device</Button>
     {/if}
   </section>
 {/if}
@@ -305,7 +306,7 @@
   {:else}
     <p class="hint">Pair a computer, then pick it in New download. It downloads the file itself, at its own speed and on its own disk.</p>
   {/each}
-  <button type="button" class="btn add" onclick={openAdd}>{#if platform === 'android'}<IconScan size={18} />{:else}<IconPlus size={18} />{/if} Add a computer</button>
+  <Button class="devices-add" onclick={openAdd}>{#if platform === 'android'}<IconScan size={18} />{:else}<IconPlus size={18} />{/if} Add a computer</Button>
 </section>
 
 <Dialog.Root bind:open={inviteOpen}>
@@ -328,7 +329,7 @@
           <span class="ok"><IconCheck size={30} stroke={2.6} /></span>
           <b>{paired.deviceName} is paired</b>
           <p>It can send downloads here now. They show up in your list like any other.</p>
-          <Dialog.Close type="button" class="btn primary">Done</Dialog.Close>
+          <Dialog.Close>{#snippet child({ props })}<Button {...props} variant="primary">Done</Button>{/snippet}</Dialog.Close>
         </div>
       {:else}
         <Dialog.Description class="pair-lead">On your phone, open BodoDownload › Settings › Add a computer and point the camera here.</Dialog.Description>
@@ -369,7 +370,7 @@
         {/if}
         <Dialog.Description class="pair-lead">On the computer, open BodoDownload › Settings › Add a device. Both need the same Wi-Fi.</Dialog.Description>
         {#if platform === 'android'}
-          <button type="button" class="btn primary scan" disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</button>
+          <Button variant="primary" size="xl" class="scan-cta" disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</Button>
           <p class="or"><span>or paste it</span></p>
         {/if}
         <div class="field">
@@ -381,7 +382,7 @@
         </div>
         {#if addError}<p class="form-error" role="alert">{addError}</p>{/if}
         <div class="dialog-foot">
-          <button type="submit" class="btn primary" disabled={adding || !code.trim()}>{adding ? 'Pairing…' : 'Pair'}</button>
+          <Button variant="primary" type="submit" disabled={adding || !code.trim()}>{adding ? 'Pairing…' : 'Pair'}</Button>
         </div>
       </form>
     </Dialog.Content>
@@ -412,7 +413,7 @@
   .dmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .dmain b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dmain small { font-size: 12.5px; font-weight: 500; color: var(--mute); display: flex; align-items: center; gap: 4px; }
-  .add { align-self: flex-start; }
+  :global(.btn.devices-add) { align-self: flex-start; }
   .hint { font-size: 13px; color: var(--mute); line-height: 1.45; }
   :global(.pair-lead) { font-size: 14px; color: var(--mute); line-height: 1.45; margin-bottom: 18px; }
   /* Above Settings, which is itself a layer over the list. */
@@ -426,7 +427,7 @@
   .paired .ok { width: 64px; height: 64px; border-radius: 32px; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent); animation: pop 320ms var(--ease-out); }
   .paired b { font-size: 18px; font-weight: 600; }
   .paired p { font-size: 14px; color: var(--mute); margin-bottom: 10px; }
-  .scan { width: 100%; height: 52px; border-radius: 26px; }
+  :global(.btn.scan-cta) { width: 100%; }
   .or { display: flex; align-items: center; gap: 10px; margin: 16px 0; color: var(--mute); font-size: 12.5px; font-weight: 600; }
   .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
   .code-row { display: flex; gap: 8px; align-items: flex-start; }

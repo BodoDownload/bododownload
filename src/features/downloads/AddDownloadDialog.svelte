@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { untrack } from 'svelte';
   import { Dialog } from 'bits-ui';
@@ -357,7 +358,7 @@
                 <input id="destination" type="text" bind:value={directory} required autocomplete="off" spellcheck="false"
                   autocapitalize="none" enterkeyhint="done" placeholder="Download folder">
                 {#if platform === 'desktop'}
-                  <button class="btn" type="button" disabled={choosingFolder || adding} onclick={browse}><FolderOpen size={16} /> Browse</button>
+                  <Button size="field" disabled={choosingFolder || adding} onclick={browse}><FolderOpen size={16} /> Browse</Button>
                 {/if}
               </div>
             </div>
@@ -380,10 +381,10 @@
 
         <div class="dialog-foot">
           {#if platform === 'preview' && !mobile}<span class="dialog-note">Simulated transfer</span>{/if}
-          {#if !mobile}<Dialog.Close type="button" class="btn" disabled={adding || choosingFolder}>
+          {#if !mobile}<Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<Button {...props}>
             {incoming?.offerId ? 'Keep in Chrome' : 'Cancel'}
-          </Dialog.Close>{/if}
-          <button class="btn primary" type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? (targetDevice ? 'Sending…' : 'Adding…') : targetDevice ? `Download on ${targetDevice.deviceName}` : 'Start download'}</button>
+          </Button>{/snippet}</Dialog.Close>{/if}
+          <Button variant="primary" type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? (targetDevice ? 'Sending…' : 'Adding…') : targetDevice ? `Download on ${targetDevice.deviceName}` : 'Start download'}</Button>
         </div>
       </form>
     </Dialog.Content>

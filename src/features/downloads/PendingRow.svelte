@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { IconClose, IconLinkOff } from '$lib/icons';
   import { sourceHost } from '$lib/api/downloads';
@@ -19,7 +20,7 @@
       <span class="meta"><span>{error}</span></span>
     </span>
     <span class="actions">
-      <button type="button" class="btn" style:height="36px" onclick={onRetry}>Retry</button>
+      <Button size="sm" onclick={onRetry}>Retry</Button>
       <IconButton label="Dismiss" variant="soft" onclick={onDismiss}><IconClose size={18} /></IconButton>
     </span>
   </div>

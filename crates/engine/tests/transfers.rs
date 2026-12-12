@@ -233,7 +233,9 @@ impl Server {
                     peer_delay,
                 } => {
                     if start == 0 && end == *original_end {
-                        if index < 32 {
+                        // A fast first 4 MiB keeps the slow range out of early refresh: its
+                        // peers never reach four times its bytes before they finish.
+                        if index < 64 {
                             Duration::ZERO
                         } else {
                             Duration::from_millis(35)
@@ -569,7 +571,9 @@ async fn resumed_single_range_is_split_before_starting_a_stalled_request() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn slow_range_is_split_without_requesting_its_written_prefix_again() {
-    const SIZE: usize = 64 * MIB;
+    // Big enough that the slow range keeps well over the 8 MiB a tail split needs when its peers
+    // finish, even on Windows, whose 15.6 ms timer stretches every delay below.
+    const SIZE: usize = 128 * MIB;
     const TAIL_END: usize = SIZE / 4;
 
     let fixture = fixture_with_timing(

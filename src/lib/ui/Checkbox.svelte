@@ -30,8 +30,11 @@
 {/if}
 
 <style>
-  .cb { width: 18px; height: 18px; border-radius: 9px; flex: none; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--ink) 45%, transparent); color: var(--on-accent); transition: background-color 120ms ease, box-shadow 120ms ease; }
-  .md { width: 22px; height: 22px; border-radius: 11px; }
+  .cb { width: 18px; height: 18px; border-radius: var(--r-full); flex: none; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--ink) 45%, transparent); color: var(--on-accent); transition: background-color var(--dur-press) ease, box-shadow var(--dur-press) ease; }
+  .md { width: 22px; height: 22px; }
   .on, .mix { background: var(--accent); box-shadow: none; }
+  /* On dark chrome (the selection bar) the ring and fill follow the chrome colours. */
   :global(.on-dark) .cb:not(.on, .mix) { box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--on-chrome) 55%, transparent); }
+  :global([data-group='mono'] .on-dark) .cb:is(.on, .mix) { background: var(--on-chrome); color: var(--chrome); }
+  :global([data-group='mono'] .on-dark) .cb:not(.on, .mix) { box-shadow: inset 0 0 0 1.5px var(--on-chrome); }
 </style>

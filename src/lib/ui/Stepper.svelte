@@ -49,10 +49,10 @@
 </span>
 
 <style>
-  .step { display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 3px; border-radius: 17px; background: var(--fill); font-weight: 600; }
-  .titled { height: 36px; border-radius: 18px; padding-left: 12px; }
-  .title { font-size: 13px; font-weight: 500; color: var(--ink-2); margin-right: 4px; }
-  button { width: 28px; height: 28px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
+  .step { display: inline-flex; align-items: center; gap: var(--space-0); height: 34px; padding: 0 3px; border-radius: var(--r-full); background: var(--fill); font-weight: 600; }
+  .titled { height: 36px; padding-left: var(--space-3); }
+  .title { font-size: 13px; font-weight: 500; color: var(--ink-2); margin-right: var(--space-1); }
+  button { width: 28px; height: 28px; border-radius: var(--r-full); display: flex; align-items: center; justify-content: center; }
   input { width: 34px; border: 0; background: transparent; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0; }
   input:focus { outline: none; }
   .step:focus-within { box-shadow: inset 0 0 0 2px var(--ink); }

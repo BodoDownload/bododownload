@@ -19,6 +19,6 @@
 <span class="tile" class:on-fill={onFill} style:background={onFill || checked === true ? undefined : `var(--k-${kind})`}>
   <span class="kind-icon"><Icon size={size} stroke={1.8} /></span>
   {#if checked !== undefined}
-    <Checkbox {checked} size="md" label={'Select ' + fileName} onToggle={(event) => onToggle?.(event)} />
+    <span class="tile-check"><Checkbox {checked} size="md" label={'Select ' + fileName} onToggle={(event) => onToggle?.(event)} /></span>
   {/if}
 </span>

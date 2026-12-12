@@ -13,8 +13,8 @@
   {disabled} onclick={() => onchange(!checked)}></button>
 
 <style>
-  .switch { position: relative; width: 44px; height: 26px; border-radius: 13px; flex: none; background: var(--fill-2); transition: background-color 160ms ease; }
+  .switch { position: relative; width: 44px; height: 26px; border-radius: var(--r-full); flex: none; background: var(--fill-2); transition: background-color 160ms ease; }
   .switch[aria-checked='true'] { background: var(--ink); }
-  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 10px; background: var(--bg); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform 160ms var(--ease-out); }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: var(--r-full); background: var(--bg); box-shadow: var(--e-knob); transition: transform 160ms var(--ease-out); }
   .switch[aria-checked='true']::after { transform: translateX(18px); }
 </style>

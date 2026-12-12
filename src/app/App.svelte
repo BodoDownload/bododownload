@@ -776,7 +776,7 @@
       <button type="button" class="sh-icon" aria-label={(all ? 'Deselect ' : 'Select ') + section.label.toLowerCase()}
         onclick={() => toggleGroup(section.items)}>
         <section.icon size={16} />
-        <Checkbox checked={all ? true : some ? 'mixed' : false} />
+        <span class="sh-check"><Checkbox checked={all ? true : some ? 'mixed' : false} /></span>
       </button>
       {section.label} <em>{section.key === 'done' ? completed.length : section.items.length}</em>
     </h2>

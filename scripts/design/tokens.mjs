@@ -40,7 +40,7 @@ for (const [name, value] of Object.entries(source.type)) {
 }
 source.space.forEach((value, step) => decl(`space-${step}`, px(value)));
 for (const [name, value] of Object.entries(source.radius)) decl(`r-${name}`, px(value));
-for (const [name, value] of Object.entries(source.elevation)) decl(`e${name}`, value);
+for (const [name, value] of Object.entries(source.elevation)) decl(/^\d+$/.test(name) ? `e${name}` : `e-${name}`, value);
 for (const [name, value] of Object.entries(source.ease)) decl(`ease-${name}`, value);
 for (const [name, value] of Object.entries(source.duration)) decl(`dur-${name.replaceAll('_', '-')}`, `${value}ms`);
 decl('glass-blur-on', source.glass.blur);

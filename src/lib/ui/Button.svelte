@@ -10,24 +10,26 @@
     variant?: 'default' | 'primary' | 'accent' | 'danger' | 'on-chrome';
     /** sm 36 px · md 40 px · field 46 px (next to a text field) · xl 52 px (full-width phone action) */
     size?: 'sm' | 'md' | 'field' | 'xl';
+    /** Fill the row (phone footers, full-width actions). */
+    wide?: boolean;
     class?: string;
     children: Snippet;
   };
 
-  let { variant = 'default', size = 'md', class: className, children, ...rest }: Props = $props();
+  let { variant = 'default', size = 'md', wide = false, class: className, children, ...rest }: Props = $props();
 </script>
 
-<button type="button" {...rest} class={['btn', variant, size, className]}>{@render children()}</button>
+<button type="button" {...rest} class={['btn', variant, size, className]} class:wide>{@render children()}</button>
 
 <style>
-  .btn { height: 40px; padding: 0 18px; border-radius: 20px; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--fill); transition: transform 120ms var(--ease-out); }
+  .btn { height: 40px; padding: 0 18px; border-radius: var(--r-full); font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); background: var(--fill); transition: transform var(--dur-press) var(--ease-out); }
   .btn:active:not(:disabled) { transform: scale(0.97); }
   .sm { height: 36px; }
   .field { height: 46px; }
-  .xl { height: 52px; border-radius: 26px; }
+  .xl { height: 52px; }
+  .wide { flex: 1 1 auto; width: 100%; }
   .primary { background: var(--chrome); color: var(--on-chrome); }
   .accent { background: var(--accent); color: var(--on-accent); }
-  .danger { background: var(--danger); color: #fff; }
-  :global(:root[data-group='mono']) .danger { color: var(--bg); }
+  .danger { background: var(--danger); color: var(--on-danger); }
   .on-chrome { background: color-mix(in srgb, var(--on-chrome) 14%, transparent); color: inherit; }
 </style>

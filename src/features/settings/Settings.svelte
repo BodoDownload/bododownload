@@ -81,7 +81,7 @@
     </div>
     <div class="srow" style="flex-wrap: wrap">
       <span class="sl"><IconGauge size={18} /><span>Speed limit<small>MB/s, shared by all downloads.</small></span></span>
-      <Segmented class="limit" label="Speed limit" iconSize={17} value={otherOpen ? undefined : (limitMb ?? 0)}
+      <Segmented class="speed-limit" label="Speed limit" iconSize={17} value={otherOpen ? undefined : (limitMb ?? 0)}
         onchange={(next) => { otherOpen = false; onSpeedLimit(next ? next * MB : null); }}
         options={[{ value: 0, icon: IconInfinity, ariaLabel: 'No limit' }, ...PRESETS.map(preset => ({ value: preset, label: String(preset) }))]}>
         {#snippet after()}
@@ -111,7 +111,7 @@
 </section>
 
 <style>
-  :global(.seg.limit) { width: 100%; }
+  :global(.speed-limit) { width: 100%; }
   .segin input { width: 100%; height: 100%; border: 0; background: transparent; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0 6px; }
   .segin input:focus { outline: none; }
   .segin:focus-within { box-shadow: inset 0 0 0 2px var(--ink); }

@@ -370,7 +370,7 @@
         {/if}
         <Dialog.Description class="pair-lead">On the computer, open BodoDownload › Settings › Add a device. Both need the same Wi-Fi.</Dialog.Description>
         {#if platform === 'android'}
-          <Button variant="primary" size="xl" class="scan-cta" disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</Button>
+          <Button variant="primary" size="xl" wide disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</Button>
           <p class="or"><span>or paste it</span></p>
         {/if}
         <div class="field">
@@ -382,7 +382,7 @@
         </div>
         {#if addError}<p class="form-error" role="alert">{addError}</p>{/if}
         <div class="dialog-foot">
-          <Button variant="primary" type="submit" disabled={adding || !code.trim()}>{adding ? 'Pairing…' : 'Pair'}</Button>
+          <Button variant="primary" size={mobile ? 'xl' : 'md'} wide={mobile} type="submit" disabled={adding || !code.trim()}>{adding ? 'Pairing…' : 'Pair'}</Button>
         </div>
       </form>
     </Dialog.Content>
@@ -393,7 +393,7 @@
   <div class="scan-layer" role="dialog" aria-label="Scan the pairing code">
     <div class="scan-frame" aria-hidden="true"></div>
     <p class="scan-hint">Point the camera at the code on the computer</p>
-    <IconButton label="Stop scanning" tip={false} class="scan-close" onclick={cancelScan}><IconClose size={22} /></IconButton>
+    <IconButton label="Stop scanning" tip={false} variant="overlay" size="xl" class="scan-close" onclick={cancelScan}><IconClose size={22} /></IconButton>
   </div>
 {/if}
 
@@ -404,7 +404,7 @@
   .scan-layer { position: fixed; inset: 0; z-index: 200; pointer-events: auto; display: grid; place-items: center; }
   .scan-frame { width: min(68vw, 280px); aspect-ratio: 1; border-radius: 28px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .55); outline: 3px solid #fff; outline-offset: -3px; }
   .scan-hint { position: absolute; top: calc(50% + min(34vw, 140px) + 24px); left: 24px; right: 24px; margin: 0; text-align: center; color: #fff; font-size: 15px; line-height: 21px; font-weight: 500; }
-  .scan-layer :global(.scan-close) { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px); right: 16px; width: 48px; height: 48px; border-radius: 999px; background: rgba(0, 0, 0, .5); color: #fff; border: 0; display: grid; place-items: center; }
+  .scan-layer :global(.scan-close) { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px); right: 16px; }
   @media (prefers-reduced-motion: no-preference) { .scan-frame { transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1); @starting-style { opacity: 0; } } }
 
   .dev { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 8px 8px 10px; border-radius: var(--r-l, 16px); background: var(--surface); box-shadow: var(--e1); }
@@ -413,7 +413,7 @@
   .dmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .dmain b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dmain small { font-size: 12.5px; font-weight: 500; color: var(--mute); display: flex; align-items: center; gap: 4px; }
-  :global(.btn.devices-add) { align-self: flex-start; }
+  :global(.devices-add) { align-self: flex-start; }
   .hint { font-size: 13px; color: var(--mute); line-height: 1.45; }
   :global(.pair-lead) { font-size: 14px; color: var(--mute); line-height: 1.45; margin-bottom: 18px; }
   /* Above Settings, which is itself a layer over the list. */
@@ -427,7 +427,6 @@
   .paired .ok { width: 64px; height: 64px; border-radius: 32px; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent); animation: pop 320ms var(--ease-out); }
   .paired b { font-size: 18px; font-weight: 600; }
   .paired p { font-size: 14px; color: var(--mute); margin-bottom: 10px; }
-  :global(.btn.scan-cta) { width: 100%; }
   .or { display: flex; align-items: center; gap: 10px; margin: 16px 0; color: var(--mute); font-size: 12.5px; font-weight: 600; }
   .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
   .code-row { display: flex; gap: 8px; align-items: flex-start; }

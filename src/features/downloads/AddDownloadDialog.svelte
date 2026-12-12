@@ -330,7 +330,7 @@
           {#if devices.length && !incoming?.offerId}
             <div class="field">
               <span id="download-on">Download on</span>
-              <Segmented class="on-device" labelledby="download-on" iconSize={17} value={target} onchange={(next) => (target = next)}
+              <Segmented class="device-choice" labelledby="download-on" iconSize={17} value={target} onchange={(next) => (target = next)}
                 options={[{ value: '', icon: platform === 'android' ? IconPhone : IconDesktop, label: 'This ' + (platform === 'android' ? 'phone' : 'computer') },
                   ...devices.map(device => ({ value: device.id, icon: IconLaptop, label: device.deviceName, title: device.deviceName }))]} />
               {#if targetDevice}<small>{targetDevice.deviceName} downloads it into its own folder. You can follow it here.</small>{/if}
@@ -378,7 +378,7 @@
           {#if !mobile}<Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<Button {...props}>
             {incoming?.offerId ? 'Keep in Chrome' : 'Cancel'}
           </Button>{/snippet}</Dialog.Close>{/if}
-          <Button variant="primary" type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? (targetDevice ? 'Sending…' : 'Adding…') : targetDevice ? `Download on ${targetDevice.deviceName}` : 'Start download'}</Button>
+          <Button variant="primary" size={mobile ? 'xl' : 'md'} wide={mobile} type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? (targetDevice ? 'Sending…' : 'Adding…') : targetDevice ? `Download on ${targetDevice.deviceName}` : 'Start download'}</Button>
         </div>
       </form>
     </Dialog.Content>
@@ -396,7 +396,7 @@
 
   .link-controls :global(.paste-link) { flex: none; align-self: center; }
 
-  :global(.seg.on-device) { flex-wrap: wrap; }
+  :global(.device-choice) { flex-wrap: wrap; }
 
   .paste-feedback:not(:empty) {
     display: block;

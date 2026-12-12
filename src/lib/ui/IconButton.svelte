@@ -7,7 +7,11 @@
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
 
-  type Look = { variant?: 'plain' | 'soft' | 'chrome' | 'accent' | 'danger'; size?: 'md' | 'lg'; class?: string; children: Snippet };
+  type Look = {
+    /** overlay: translucent dark disc over a camera or image. */
+    variant?: 'plain' | 'soft' | 'chrome' | 'accent' | 'danger' | 'overlay';
+    /** md 36 px · lg 44 px · xl 48 px */
+    size?: 'md' | 'lg' | 'xl'; class?: string; children: Snippet };
   type AsButton = Look & Omit<HTMLButtonAttributes, 'aria-label' | 'class' | 'children'> & {
     as?: 'button';
     /** Accessible name, read by screen readers. */
@@ -29,13 +33,16 @@
 {/if}
 
 <style>
-  .ib { width: 36px; height: 36px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--ink); transition: background-color 120ms ease, transform 120ms var(--ease-out); }
+  .ib { width: 36px; height: 36px; border-radius: var(--r-full); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--ink); transition: background-color var(--dur-press) ease, transform var(--dur-press) var(--ease-out); }
+  span.ib { pointer-events: none; }
   .ib:active:not(:disabled) { transform: scale(0.95); }
-  .lg { width: 44px; height: 44px; border-radius: 22px; }
+  .lg { width: 44px; height: 44px; }
+  .xl { width: 48px; height: 48px; }
   .soft { background: var(--fill); }
   .chrome { background: var(--chrome); color: var(--on-chrome); }
   .accent { background: var(--accent); color: var(--on-accent); }
   .danger { background: var(--danger-tint); color: var(--danger-ink); }
+  .overlay { background: color-mix(in srgb, #000 50%, transparent); color: #fff; }
   @media (hover: hover) and (pointer: fine) {
     .plain:hover:not(:disabled), .soft:hover:not(:disabled) { background: var(--fill-2); }
   }

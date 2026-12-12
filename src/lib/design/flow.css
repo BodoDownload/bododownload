@@ -15,6 +15,7 @@
   --fill-2: color-mix(in srgb, var(--ink) 11%, transparent);
   --danger-tint: color-mix(in srgb, var(--danger) 14%, var(--surface));
   --chrome: var(--ink); --on-chrome: var(--bg);
+  --on-danger: #fff;
 
   font-family: var(--font);
   color: var(--ink);
@@ -55,12 +56,12 @@ h1, h2, h3, p { margin: 0; }
 /* ───────── File tile */
 .tile { position: relative; width: 44px; height: 44px; border-radius: var(--r-md); flex: none; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
 .tile.on-fill { background: color-mix(in srgb, var(--surface) 62%, transparent); }
-.tile .cb { position: absolute; inset: 0; margin: auto; opacity: 0; transition: opacity 120ms ease; }
+.tile .tile-check { position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; display: flex; opacity: 0; transition: opacity var(--dur-press) ease; }
 .tile .kind-icon { transition: opacity 120ms ease; }
-.row.selecting .tile .cb, .row.selected .tile .cb { opacity: 1; }
+.row.selecting .tile .tile-check, .row.selected .tile .tile-check { opacity: 1; }
 .row.selecting .tile .kind-icon, .row.selected .tile .kind-icon { opacity: 0; }
 @media (hover: hover) and (pointer: fine) {
-  .row:hover .tile .cb { opacity: 1; } .row:hover .tile .kind-icon { opacity: 0; }
+  .row:hover .tile .tile-check { opacity: 1; } .row:hover .tile .kind-icon { opacity: 0; }
 }
 .row.selected .tile { background: var(--chrome); box-shadow: none; }
 
@@ -97,12 +98,12 @@ h1, h2, h3, p { margin: 0; }
 .sh { margin: 0; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 4px; font-size: 13px; font-weight: 600; letter-spacing: -.005em; color: var(--ink-2); }
 .sh em { font-style: normal; color: var(--mute); font-variant-numeric: tabular-nums; }
 .sh .sh-icon { position: relative; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
-.sh .sh-icon .cb { position: absolute; inset: 0; opacity: 0; transition: opacity 120ms ease; }
+.sh .sh-icon .sh-check { position: absolute; inset: 0; display: flex; opacity: 0; transition: opacity var(--dur-press) ease; }
 .section-head { display: flex; align-items: center; gap: 8px; }
 .section-head .more { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--ink-2); display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 14px; }
-.section-head.selecting .sh-icon .cb { opacity: 1; } .section-head.selecting .sh-icon > :not(.cb) { opacity: 0; }
+.section-head.selecting .sh-icon .sh-check { opacity: 1; } .section-head.selecting .sh-icon > :not(.sh-check) { opacity: 0; }
 @media (hover: hover) and (pointer: fine) {
-  .section-head:hover .sh-icon .cb { opacity: 1; } .section-head:hover .sh-icon > :not(.cb) { opacity: 0; }
+  .section-head:hover .sh-icon .sh-check { opacity: 1; } .section-head:hover .sh-icon > :not(.sh-check) { opacity: 0; }
   .section-head .more:hover { background: var(--fill); }
 }
 .rows { display: flex; flex-direction: column; gap: 8px; }
@@ -307,7 +308,6 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 @starting-style { .phone .bulk { transform: translateY(140%); } }
 .actions-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; text-align: center; font-size: 11px; font-weight: 600; }
 .actions-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.actions-grid .ib { pointer-events: none; }
 .sheet .sheet-title { font-size: 13px; font-weight: 600; color: var(--mute); text-align: center; margin-bottom: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .page-full { position: fixed; inset: 0; z-index: 72; background: var(--bg); overflow: auto; padding: calc(env(safe-area-inset-top) + 12px) 16px 40px; animation: page-in 320ms var(--ease-drawer); }
 @keyframes page-in { from { transform: translateX(100%); } }
@@ -332,7 +332,6 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 .dialog.phone-page { inset: 0; left: 0; top: 0; transform: none; width: auto; max-height: none; height: auto; overscroll-behavior: contain; border-radius: 0; padding: calc(env(safe-area-inset-top) + 12px) 16px calc(24px + var(--keyboard-inset, 0px)); background: var(--bg); box-shadow: none; animation: page-in 320ms var(--ease-drawer); }
 .phone-page-head { display: flex; align-items: center; gap: 10px; }
 .phone-page-head h2, .phone-page-head [data-dialog-title] { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
-.phone-page .dialog-foot .btn.primary { flex: 1; height: 52px; border-radius: 26px; }
 @media (prefers-reduced-motion: reduce) { .dialog.phone-page { animation: fade 150ms ease; } }
 
 /* ───────── Ready table on phones: name, size, action; kind shows in the tile, site in the meta line */
@@ -349,8 +348,7 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 
 /* Mono themes: accent and danger equal the ink, so on the dark bar they would vanish. */
 [data-group="mono"] .bulk .bb.del { color: var(--on-chrome); }
-[data-group="mono"] .bulk .cb.on, [data-group="mono"] .bulk .cb.mix { background: var(--on-chrome); color: var(--chrome); }
-[data-group="mono"] .bulk .cb { box-shadow: inset 0 0 0 1.5px var(--on-chrome); }
+[data-group="mono"] { --on-danger: var(--bg); }
 .delete-files { padding: 6px 0 2px; }
 .delete-files .sl { flex: 1; display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; font-weight: 600; font-size: 14.5px; }
 .delete-files .sl small { font-weight: 500; font-size: 12.5px; color: var(--mute); }
@@ -382,4 +380,4 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 .dialog { overflow-x: hidden; }
 .dialog-name { display: block; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; margin-bottom: 4px; }
 
-.step.at-once { margin-left: auto; }
+.at-once { margin-left: auto; }

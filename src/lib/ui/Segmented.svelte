@@ -44,9 +44,9 @@
 </div>
 
 <style>
-  .seg { display: flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: var(--fill); }
+  .seg { display: flex; gap: var(--space-0); padding: 3px; border-radius: var(--r-md); background: var(--fill); }
   .seg:focus { outline: none; }
-  .seg > :global(button), .seg > :global(label) { flex: 1 1 0; min-width: 0; height: 32px; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); transition: background-color 120ms ease, color 120ms ease; }
-  .seg > :global([aria-checked='true']), .seg > :global([data-on='true']) { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px color-mix(in srgb, #000 14%, transparent); }
+  .seg > :global(button), .seg > :global(label) { flex: 1 1 0; min-width: 0; height: 32px; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); transition: background-color var(--dur-press) ease, color var(--dur-press) ease; }
+  .seg > :global([aria-checked='true']), .seg > :global([data-on='true']) { background: var(--surface); color: var(--ink); box-shadow: var(--e-segment); }
   .seg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

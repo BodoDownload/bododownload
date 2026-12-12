@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setImmediate as flush } from 'node:timers/promises';
 import test from 'node:test';
-import { ENABLED_KEY, registerHandoff } from '../handoff.mjs';
+import { ENABLED_KEY, registerHandoff, registerLinkMenu } from '../handoff.mjs';
 
 const item = {
   id: 12,
@@ -115,7 +115,7 @@ test('pins the identifier used in the native host allowlist', async () => {
   const hash = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex');
   const id = [...hash.slice(0, 32)].map(digit => String.fromCharCode(97 + Number.parseInt(digit, 16))).join('');
   assert.equal(id, 'gjjjikammdocmkfdbahglcnoidlbfbbb');
-  assert.deepEqual(manifest.permissions, ['downloads', 'nativeMessaging', 'storage', 'alarms']);
+  assert.deepEqual(manifest.permissions, ['downloads', 'nativeMessaging', 'storage', 'alarms', 'contextMenus']);
   assert.equal(manifest.host_permissions, undefined);
 });
 
@@ -260,4 +260,72 @@ test('retries Chrome recovery after a transient resume error', async () => {
   await flush();
   assert.equal(attempts, 2);
   assert.equal(run.saved.heldChromeDownload, undefined);
+});
+
+function menuFixture({ reply = 'accepted', host = true } = {}) {
+  const calls = [];
+  const installed = event();
+  const clicked = event();
+  const chrome = {
+    runtime: {
+      onInstalled: installed,
+      lastError: undefined,
+      connectNative(name) {
+        assert.equal(name, 'com.bybodo.bododownload');
+        if (!host) throw new Error('host not registered');
+        const port = {
+          onMessage: event(),
+          onDisconnect: event(),
+          disconnect() {},
+          postMessage(message) { calls.push(message); queueMicrotask(() => port.onMessage.emit({ status: reply })); },
+        };
+        return port;
+      },
+    },
+    contextMenus: {
+      onClicked: clicked,
+      create(item, done) { calls.push(['menu', item]); done?.(); },
+    },
+    action: {
+      async setBadgeText(badge) { calls.push(['badge', badge.text, badge.tabId]); },
+      async setBadgeBackgroundColor() {},
+    },
+  };
+  registerLinkMenu(chrome);
+  return { calls, installed, clicked };
+}
+
+test('adds one link menu item when installed', () => {
+  const { calls, installed } = menuFixture();
+  installed.emit({ reason: 'install' });
+  assert.deepEqual(calls, [['menu', { id: 'bododownload-link', title: 'Download with BodoDownload', contexts: ['link'] }]]);
+});
+
+test('offers a right-clicked link without its fragment', async () => {
+  const { calls, clicked } = menuFixture();
+  clicked.emit({ menuItemId: 'bododownload-link', linkUrl: 'https://example.com/file.zip#part' }, { id: 4, incognito: false });
+  await flush();
+  assert.deepEqual(calls, [{ action: 'offer', url: 'https://example.com/file.zip' }]);
+});
+
+test('flags the button when the app is missing or the link cannot be handed off', async () => {
+  for (const [info, tab, options] of [
+    [{ menuItemId: 'bododownload-link', linkUrl: 'https://example.com/file.zip' }, { id: 4 }, { host: false }],
+    [{ menuItemId: 'bododownload-link', linkUrl: 'https://user:pass@example.com/file.zip' }, { id: 4 }, {}],
+    [{ menuItemId: 'bododownload-link', linkUrl: 'ftp://example.com/file.zip' }, { id: 4 }, {}],
+    [{ menuItemId: 'bododownload-link', linkUrl: 'https://example.com/file.zip' }, { id: 4, incognito: true }, {}],
+  ]) {
+    const { calls, clicked } = menuFixture(options);
+    clicked.emit(info, tab);
+    await flush(); await flush();
+    assert.deepEqual(calls.filter(call => call[0] === 'badge'), [['badge', '!', 4]], info.linkUrl);
+    assert.equal(calls.some(call => call.action === 'offer'), false);
+  }
+});
+
+test('ignores other menu items', async () => {
+  const { calls, clicked } = menuFixture();
+  clicked.emit({ menuItemId: 'other', linkUrl: 'https://example.com/file.zip' }, { id: 4 });
+  await flush();
+  assert.deepEqual(calls, []);
 });

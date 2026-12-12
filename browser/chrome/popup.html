@@ -4,21 +4,59 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>BodoDownload</title>
+    <link rel="stylesheet" href="tokens.css">
     <link rel="stylesheet" href="popup.css">
     <script type="module" src="popup.js"></script>
   </head>
   <body>
     <main>
-      <h1>BodoDownload</h1>
-      <label class="preference">
-        <span>Offer public downloads in BodoDownload</span>
-        <input id="enabled" type="checkbox" disabled aria-describedby="download-help">
-      </label>
-      <p id="download-help">Review each handoff in the desktop app. Downloads requiring a website login can stay in Chrome.</p>
-      <div class="connector">
-        <button id="check" type="button">Check connection</button>
-        <p id="status" role="status"></p>
-      </div>
+      <header>
+        <img class="mark" src="icons/mark.svg" width="40" height="40" alt="">
+        <div class="name">
+          <h1>BodoDownload</h1>
+          <p id="status" class="status" data-state="checking" role="status">
+            <span class="dot" aria-hidden="true"></span><span id="status-text">Checking…</span>
+          </p>
+        </div>
+      </header>
+
+      <section class="card">
+        <div class="row">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/></svg>
+          <div class="text">
+            <span id="catch-label">Catch downloads</span>
+            <small>You OK each one in the app</small>
+          </div>
+          <button id="enabled" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="catch-label" disabled></button>
+        </div>
+        <div class="row">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-4a4 4 0 0 1 -4 -4l0 -10"/><path d="M12 7l0 4"/></svg>
+          <div class="text">
+            <span>Right-click a link</span>
+            <small>Then “Download with BodoDownload”</small>
+          </div>
+        </div>
+      </section>
+
+      <section id="missing" class="card missing" hidden>
+        <div class="row">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 16l-4 4"/><path d="M7 12l5 5l-1.5 1.5a3.536 3.536 0 1 1 -5 -5l1.5 -1.5"/><path d="M17 12l-5 -5l1.5 -1.5a3.536 3.536 0 1 1 5 5l-1.5 1.5"/><path d="M3 21l2.5 -2.5"/><path d="M18.5 5.5l2.5 -2.5"/><path d="M10 11l-2 2"/><path d="M13 14l-2 2"/><path d="M16 16l4 4"/></svg>
+          <div class="text">
+            <span>Open BodoDownload once</span>
+            <small>It connects to this browser when it starts</small>
+          </div>
+        </div>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/BodoDownload/releases/releases/latest" target="_blank" rel="noopener">
+            Get the app
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6"/><path d="M11 13l9 -9"/><path d="M15 4h5v5"/></svg>
+          </a>
+          <button id="retry" class="button" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg>
+            Check again
+          </button>
+        </div>
+      </section>
     </main>
   </body>
 </html>

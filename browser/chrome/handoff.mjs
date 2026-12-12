@@ -79,6 +79,37 @@ function requestNative(chrome, message, timeout, signal) {
   });
 }
 
+const LINK_MENU = 'bododownload-link';
+
+/** Adds "Download with BodoDownload" to links' right-click menu. */
+export function registerLinkMenu(chrome) {
+  chrome.runtime.onInstalled.addListener(() => {
+    chrome.contextMenus.create({ id: LINK_MENU, title: 'Download with BodoDownload', contexts: ['link'] }, () => {
+      // Chrome reports a duplicate id after an update; the existing item is fine.
+      void chrome.runtime.lastError;
+    });
+  });
+
+  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+    if (info.menuItemId !== LINK_MENU) return;
+    if (tab?.incognito || !publicLink(info.linkUrl)) {
+      await flagProblem(chrome, tab);
+      return;
+    }
+    const url = new URL(info.linkUrl);
+    url.hash = '';
+    const reply = await requestNative(chrome, { action: 'offer', url: url.href }, HOLD_TIMEOUT);
+    if (reply === 'unavailable') await flagProblem(chrome, tab);
+  });
+}
+
+/** Marks the toolbar button so the user opens the popup and sees what's wrong. */
+async function flagProblem(chrome, tab) {
+  const tabId = tab?.id;
+  await chrome.action.setBadgeBackgroundColor({ color: '#e5484d', tabId }).catch(() => {}); // design-lint: allow badge colour must be a literal
+  await chrome.action.setBadgeText({ text: '!', tabId }).catch(() => {});
+}
+
 export async function probeHost(chrome, signal) {
   return (await requestNative(chrome, { action: 'probe' }, PROBE_TIMEOUT, signal)) === 'ready';
 }

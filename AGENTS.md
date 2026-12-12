@@ -14,3 +14,7 @@ BodoDownload is ByBodo's download manager. Keep the visible workflow short: add 
 Run `cargo test -p bododownload-engine`, `pnpm check`, and `pnpm build`. Exercise the normal native entry point when changing IPC, paths, or lifecycle. Use deterministic local HTTP fixtures for transfer correctness. Name the OS, filesystem, and fixture when recording a result. Compare timings and memory under the same profile.
 
 Keep the persisted state and transfer details consistent across platforms. Put the necessary OS differences at the file picker, notification, and background-transfer boundaries.
+
+## Commits and pull requests
+
+Never include assistant attribution or co-authored-by trailers in commit messages, PR descriptions, code comments, file headers, or anywhere else.

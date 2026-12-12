@@ -1,21 +1,37 @@
 <script lang="ts">
-  import { Segmented, Stepper, Switch } from '$lib/ui';
+  import { Button, Segmented, Stepper, Switch } from '$lib/ui';
   import { onDestroy } from 'svelte';
-  import { IconCheck, IconDesktop, IconGauge, IconHold, IconInfinity, IconLayers, IconMoon, IconStreams, IconSun } from '$lib/icons';
+  import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconGauge, IconHold, IconInfinity, IconLayers, IconMoon, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
+  import { browserConnector, openExtensionPage } from '$lib/api/browser';
 
-  let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, engine, onMaxActive, onSpeedLimit, onHold }: {
+  let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, desktop, engine, onMaxActive, onSpeedLimit, onHold, onError }: {
     themeId: string;
     appearance: Appearance;
     connections: number;
     shownThemeId: string;
     native: boolean;
+    /** Show what only the desktop app has, such as the browser extension. */
+    desktop: boolean;
     engine?: EngineSettings;
     onMaxActive: (count: number) => void;
     onSpeedLimit: (bytesPerSecond: number | null) => void;
     onHold: (held: boolean) => void;
+    onError: (message: string) => void;
   } = $props();
+
+  // Asking also registers again, so a browser installed since the app started shows up.
+  let browsers = $state<string[]>();
+  $effect(() => {
+    if (!desktop) return;
+    browserConnector().then(value => { browsers = value.browsers; }, () => { browsers = []; });
+  });
+  const listFormat = new Intl.ListFormat(undefined, { type: 'conjunction' });
+
+  function getExtension() {
+    openExtensionPage().catch(error => onError(error instanceof Error ? error.message : String(error)));
+  }
 
   const MB = 1_000_000;
   const PRESETS = [10, 50];
@@ -107,6 +123,20 @@
       label="Connections per download" lessLabel="Fewer connections" moreLabel="More connections" />
   </div>
 </section>
+
+{#if desktop}
+<section class="set" aria-labelledby="set-browser">
+  <h3 id="set-browser">Browser</h3>
+  <div class="srow">
+    <span class="sl"><IconBrowser size={18} /><span>Browser extension<small>
+      {#if browsers === undefined}Looking for browsers…
+      {:else if browsers.length}Works with {listFormat.format(browsers)}
+      {:else}Open Chrome, Edge, Opera or Brave once, then come back{/if}
+    </small></span></span>
+    <Button size="sm" onclick={getExtension}>Get it<IconExternal size={16} /></Button>
+  </div>
+</section>
+{/if}
 
 <style>
   .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 10px; }

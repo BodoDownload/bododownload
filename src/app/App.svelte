@@ -956,7 +956,7 @@
 
 {#if settingsOpen}
   <Panel title="Settings" page={mobile} onClose={() => (settingsOpen = false)}>
-    <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} engine={engineSettings}
+    <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} desktop={platform === 'desktop' || platform === 'preview'} onError={message => notify(message, 'error')} engine={engineSettings}
       onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />
     <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
   </Panel>

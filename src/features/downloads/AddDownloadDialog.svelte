@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconButton from '$lib/ui/IconButton.svelte';
   import { untrack } from 'svelte';
   import { Dialog } from 'bits-ui';
   import { IconBack as ArrowLeft, IconFolder as FolderOpen, IconClose as X, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from '$lib/icons';
@@ -274,13 +275,13 @@
       <form onsubmit={submit} novalidate>
         {#if mobile}
           <div class="phone-page-head">
-            <Dialog.Close type="button" class="ib soft big" disabled={adding || choosingFolder} aria-label="Back"><ArrowLeft size={22} /></Dialog.Close>
+            <Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<IconButton {...props} label="Back" tip={false} variant="soft" size="lg"><ArrowLeft size={22} /></IconButton>{/snippet}</Dialog.Close>
             <Dialog.Title>New download</Dialog.Title>
           </div>
         {:else}
           <div class="dialog-head">
             <Dialog.Title>New download</Dialog.Title>
-            <Dialog.Close type="button" class="ib soft" disabled={adding || choosingFolder} aria-label="Close"><X size={18} /></Dialog.Close>
+            <Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<IconButton {...props} label="Close" tip={false} variant="soft"><X size={18} /></IconButton>{/snippet}</Dialog.Close>
           </div>
         {/if}
         <div class="form-fields">
@@ -294,9 +295,9 @@
                   placeholder="https://example.com/file.zip" aria-invalid={invalidUrl || undefined}
                   aria-describedby={invalidUrl ? 'add-error' : pasteMessage ? 'paste-feedback' : undefined}>
                 {#if !incoming?.offerId}
-                  <button class="ib soft big paste-link" type="button" aria-label="Paste link" data-tip="Paste link" disabled={pasting || adding || choosingFolder} onclick={pasteLink}>
+                  <IconButton label="Paste link" variant="soft" size="lg" class="paste-link" disabled={pasting || adding || choosingFolder} onclick={pasteLink}>
                     <IconClipboard size={20} />
-                  </button>
+                  </IconButton>
                 {/if}
               </div>
               <small class="paste-feedback" id="paste-feedback" role="status">{pasteMessage}</small>
@@ -398,7 +399,7 @@
 
   .link-controls input { flex: 1 1 10rem; }
 
-  .paste-link { flex: none; align-self: center; }
+  .link-controls :global(.paste-link) { flex: none; align-self: center; }
 
   .on-device { flex-wrap: wrap; }
   .on-device button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }

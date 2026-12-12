@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconButton from '$lib/ui/IconButton.svelte';
   import { onMount, tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { crossfade, fade } from 'svelte/transition';
@@ -731,9 +732,9 @@
         </h1>
       </div>
       {#if canPauseAll}
-        <button type="button" class="ib big ink" aria-label="Pause everything" onclick={() => bulk('pause', bySection.active.concat(bySection.queued))}><IconPause size={20} /></button>
+        <IconButton label="Pause everything" tip={false} variant="chrome" size="lg" onclick={() => bulk('pause', bySection.active.concat(bySection.queued))}><IconPause size={20} /></IconButton>
       {:else if canResumeAll}
-        <button type="button" class="ib big ink" aria-label="Resume everything" onclick={() => bulk('resume', bySection.paused.concat(bySection.attention))}><IconPlay size={20} /></button>
+        <IconButton label="Resume everything" tip={false} variant="chrome" size="lg" onclick={() => bulk('resume', bySection.paused.concat(bySection.attention))}><IconPlay size={20} /></IconButton>
       {/if}
     </div>
     {#if phonePills.length}
@@ -757,8 +758,8 @@
     <input bind:this={pasteInput} bind:value={pasteValue} type="url" placeholder="Paste a link" aria-label="Download link"
       autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go">
     {#if pasteValue && !mobile && defaultDir}<span class="hint">saves to {defaultDir}</span>{/if}
-    <button type="button" class="ib" aria-label="More download options" data-tip="Options" onclick={() => openAdd()}><IconDots size={18} /></button>
-    <button type="submit" class="ib big acc" aria-label="Download" data-tip="Download" disabled={!pasteValue.trim()}><IconDown size={20} stroke={2.4} /></button>
+    <IconButton label="More download options" tip="Options" onclick={() => openAdd()}><IconDots size={18} /></IconButton>
+    <IconButton label="Download" variant="accent" size="lg" type="submit" disabled={!pasteValue.trim()}><IconDown size={20} stroke={2.4} /></IconButton>
   </form>
 {/snippet}
 
@@ -787,11 +788,10 @@
     {/if}
     {#if section.key === 'queued' && engineSettings}
       {#if engineSettings.queueHeld}<span class="held-chip"><IconHold size={13} /> Held</span>{/if}
-      <button type="button" class="ib soft" style="margin-left: auto"
-        aria-label={engineSettings.queueHeld ? 'Release the queue' : 'Hold the queue'} data-tip={engineSettings.queueHeld ? 'Release the queue' : 'Hold the queue'}
+      <IconButton label={engineSettings.queueHeld ? 'Release the queue' : 'Hold the queue'} variant="soft" style="margin-left: auto"
         onclick={() => applySettings(holdQueue(!engineSettings?.queueHeld))}>
         {#if engineSettings.queueHeld}<IconPlay size={16} />{:else}<IconHold size={16} />{/if}
-      </button>
+      </IconButton>
     {/if}
     {#if section.key === 'done' && bySection.done.length > recentDone.length}
       <button type="button" class="more" onclick={() => (tab = 'ready')}>See all {completed.length} ›</button>
@@ -914,10 +914,10 @@
       <span class="spacer"></span>
       {#if !native}<span class="preview-tag">Preview · sample data</span>{/if}
       {#if bySection.active.length}
-        <button type="button" class="ib soft" aria-label="Pause all" data-tip="Pause all" onclick={() => bulk('pause', bySection.active.concat(bySection.queued))}><IconPause size={18} /></button>
+        <IconButton label="Pause all" variant="soft" onclick={() => bulk('pause', bySection.active.concat(bySection.queued))}><IconPause size={18} /></IconButton>
       {/if}
-      <button type="button" class="ib soft" aria-label={allState === true ? 'Select none' : 'Select all'} data-tip="Select all (⌘A)" onclick={selectAll}><IconSelectAll size={18} /></button>
-      <button type="button" class="ib soft" aria-label="Settings" data-tip="Settings" onclick={() => (settingsOpen = true)}><IconSettings size={18} /></button>
+      <IconButton label={allState === true ? 'Select none' : 'Select all'} tip="Select all (⌘A)" variant="soft" onclick={selectAll}><IconSelectAll size={18} /></IconButton>
+      <IconButton label="Settings" variant="soft" onclick={() => (settingsOpen = true)}><IconSettings size={18} /></IconButton>
     </header>
     <main class="page" class:wide={tab === 'ready'}>
       {#if tab === 'ready'}
@@ -945,19 +945,19 @@
     <span class="grab"></span>
     <p class="sheet-title">{item.fileName}</p>
     <div class="actions-grid">
-      <button type="button" onclick={() => sheetDo((target) => toggle(target))}><span class="ib big soft"><IconCircleCheck size={20} /></span>Select</button>
+      <button type="button" onclick={() => sheetDo((target) => toggle(target))}><IconButton as="span" variant="soft" size="lg"><IconCircleCheck size={20} /></IconButton>Select</button>
       {#if pausableStates.has(item.state)}
-        <button type="button" onclick={() => sheetDo((target) => runCommand('pause', target))}><span class="ib big soft"><IconPause size={20} /></span>Pause</button>
+        <button type="button" onclick={() => sheetDo((target) => runCommand('pause', target))}><IconButton as="span" variant="soft" size="lg"><IconPause size={20} /></IconButton>Pause</button>
       {:else if linkExpired(item)}
-        <button type="button" onclick={() => sheetDo((target) => askFreshLink(target))}><span class="ib big soft"><IconLink size={20} /></span>Fresh link</button>
+        <button type="button" onclick={() => sheetDo((target) => askFreshLink(target))}><IconButton as="span" variant="soft" size="lg"><IconLink size={20} /></IconButton>Fresh link</button>
       {:else if item.state === 'paused' || item.state === 'failed'}
-        <button type="button" onclick={() => sheetDo((target) => runCommand('resume', target))}><span class="ib big soft">{#if item.state === 'failed'}<IconRetry size={20} />{:else}<IconPlay size={20} />{/if}</span>{item.state === 'failed' ? 'Retry' : 'Resume'}</button>
+        <button type="button" onclick={() => sheetDo((target) => runCommand('resume', target))}><IconButton as="span" variant="soft" size="lg">{#if item.state === 'failed'}<IconRetry size={20} />{:else}<IconPlay size={20} />{/if}</IconButton>{item.state === 'failed' ? 'Retry' : 'Resume'}</button>
       {:else if item.state === 'completed'}
-        <button type="button" onclick={() => sheetDo((target) => reveal(target))}><span class="ib big soft">{#if platform === 'android'}<IconSave size={20} />{:else}<IconFolder size={20} />{/if}</span>{platform === 'android' ? 'Save' : 'Folder'}</button>
+        <button type="button" onclick={() => sheetDo((target) => reveal(target))}><IconButton as="span" variant="soft" size="lg">{#if platform === 'android'}<IconSave size={20} />{:else}<IconFolder size={20} />{/if}</IconButton>{platform === 'android' ? 'Save' : 'Folder'}</button>
       {/if}
-      <button type="button" onclick={() => sheetDo((target) => copyLink(target))}><span class="ib big soft"><IconCopy size={20} /></span>Link</button>
-      <button type="button" onclick={() => sheetDo((target) => { detailsId = target.id; })}><span class="ib big soft"><IconInfo size={20} /></span>Details</button>
-      <button type="button" onclick={() => sheetDo((target) => askCancel([target]))}><span class="ib big dng"><IconTrash size={20} /></span>Delete</button>
+      <button type="button" onclick={() => sheetDo((target) => copyLink(target))}><IconButton as="span" variant="soft" size="lg"><IconCopy size={20} /></IconButton>Link</button>
+      <button type="button" onclick={() => sheetDo((target) => { detailsId = target.id; })}><IconButton as="span" variant="soft" size="lg"><IconInfo size={20} /></IconButton>Details</button>
+      <button type="button" onclick={() => sheetDo((target) => askCancel([target]))}><IconButton as="span" variant="danger" size="lg"><IconTrash size={20} /></IconButton>Delete</button>
     </div>
   </div>
 {/if}
@@ -965,7 +965,7 @@
 {#if details}
   {#if mobile}
     <div class="page-full" role="dialog" aria-label="Download details">
-      <div class="phead"><button type="button" class="ib soft big" aria-label="Back" onclick={() => (detailsId = '')}><IconBack size={20} /></button><h2>Details</h2></div>
+      <div class="phead"><IconButton label="Back" tip={false} variant="soft" size="lg" onclick={() => (detailsId = '')}><IconBack size={20} /></IconButton><h2>Details</h2></div>
       <div class="drawer-body" style="padding: 0">
         <Details item={details} busy={commandIds.has(details.id)} {platform} onCommand={(command, target) => runCommand(command, target)}
           onReveal={reveal} onCopy={copyLink} onCancel={(target) => askCancel([target])} onFreshLink={askFreshLink} />
@@ -974,7 +974,7 @@
   {:else}
     <div class="scrim" role="presentation" transition:fade={{ duration: 150 }} onclick={() => (detailsId = '')}></div>
     <aside class="drawer" aria-label="Download details">
-      <div class="drawer-head"><h2>Details</h2><button type="button" class="ib soft" aria-label="Close" onclick={() => (detailsId = '')}><IconClose size={18} /></button></div>
+      <div class="drawer-head"><h2>Details</h2><IconButton label="Close" tip={false} variant="soft" onclick={() => (detailsId = '')}><IconClose size={18} /></IconButton></div>
       <div class="drawer-body">
         <Details item={details} busy={commandIds.has(details.id)} {platform} onCommand={(command, target) => runCommand(command, target)}
           onReveal={reveal} onCopy={copyLink} onCancel={(target) => askCancel([target])} onFreshLink={askFreshLink} />
@@ -986,7 +986,7 @@
 {#if settingsOpen}
   {#if mobile}
     <div class="page-full" role="dialog" aria-label="Settings">
-      <div class="phead"><button type="button" class="ib soft big" aria-label="Back" onclick={() => (settingsOpen = false)}><IconBack size={20} /></button><h2>Settings</h2></div>
+      <div class="phead"><IconButton label="Back" tip={false} variant="soft" size="lg" onclick={() => (settingsOpen = false)}><IconBack size={20} /></IconButton><h2>Settings</h2></div>
       <div class="drawer-body" style="padding: 0">
         <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} engine={engineSettings}
           onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />
@@ -996,7 +996,7 @@
   {:else}
     <div class="scrim" role="presentation" onclick={() => (settingsOpen = false)}></div>
     <aside class="drawer" aria-label="Settings">
-      <div class="drawer-head"><h2>Settings</h2><button type="button" class="ib soft" aria-label="Close" onclick={() => (settingsOpen = false)}><IconClose size={18} /></button></div>
+      <div class="drawer-head"><h2>Settings</h2><IconButton label="Close" tip={false} variant="soft" onclick={() => (settingsOpen = false)}><IconClose size={18} /></IconButton></div>
       <div class="drawer-body">
         <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} engine={engineSettings}
           onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />

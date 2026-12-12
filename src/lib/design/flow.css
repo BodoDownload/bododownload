@@ -41,17 +41,7 @@ button:disabled { cursor: default; opacity: .45; }
 .press:active:not(:disabled) { transform: scale(0.97); }
 h1, h2, h3, p { margin: 0; }
 
-/* ───────── Icon buttons */
-.ib { width: 36px; height: 36px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--ink); transition: background-color 120ms ease, transform 120ms var(--ease-out); }
-.ib:active:not(:disabled) { transform: scale(0.95); }
-.ib.soft { background: var(--fill); }
-.ib.big { width: 44px; height: 44px; border-radius: 22px; }
-.ib.ink { background: var(--chrome); color: var(--on-chrome); }
-.ib.acc { background: var(--accent); color: var(--on-accent); }
-.ib.dng { background: var(--danger-tint); color: var(--danger-ink); }
-@media (hover: hover) and (pointer: fine) {
-  .ib.soft:hover:not(:disabled), .ib:not(.ink, .acc, .dng):hover:not(:disabled) { background: var(--fill-2); }
-}
+/* ───────── Buttons (IconButton lives in lib/ui) */
 .btn { height: 40px; padding: 0 18px; border-radius: 20px; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--fill); transition: transform 120ms var(--ease-out); }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 .btn.primary { background: var(--chrome); color: var(--on-chrome); }
@@ -424,7 +414,6 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 .phero .bignum { font-size: 64px; line-height: 64px; }
 .phero .bignum small { line-height: 1; }
 .phero .bignum.word { font-size: 50px; }
-.ib.ink { background: var(--chrome); color: var(--on-chrome); }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px; background: var(--fill); font-size: 14px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
 .pbar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }

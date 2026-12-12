@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconButton from '$lib/ui/IconButton.svelte';
   import KindTile from '$features/downloads/KindTile.svelte';
   import { IconCopy, IconFolder, IconLink, IconPause, IconPlay, IconRetry, IconSave, IconTrash } from '$lib/icons';
   import { KIND_LABEL, kindOf, secondsLeft, timeLeft } from '$lib/format/flow';
@@ -45,11 +46,11 @@
     </button>
   {/if}
   {#if onFreshLink && (item.state === 'failed' || item.state === 'paused')}
-    <button type="button" class="ib soft big" aria-label="Use a fresh link" data-tip="Use a fresh link" disabled={busy} onclick={() => onFreshLink(item)}><IconLink size={18} /></button>
+    <IconButton label="Use a fresh link" variant="soft" size="lg" disabled={busy} onclick={() => onFreshLink(item)}><IconLink size={18} /></IconButton>
   {/if}
-  <button type="button" class="ib soft big" aria-label="Copy link" data-tip="Copy link" onclick={() => onCopy(item)}><IconCopy size={18} /></button>
+  <IconButton label="Copy link" variant="soft" size="lg" onclick={() => onCopy(item)}><IconCopy size={18} /></IconButton>
   {#if cancellable}
-    <button type="button" class="ib dng big" aria-label="Delete download" data-tip="Delete" disabled={busy} onclick={() => onCancel(item)}><IconTrash size={18} /></button>
+    <IconButton label="Delete download" tip="Delete" variant="danger" size="lg" disabled={busy} onclick={() => onCancel(item)}><IconTrash size={18} /></IconButton>
   {/if}
 </div>
 

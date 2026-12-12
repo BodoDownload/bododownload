@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconButton from '$lib/ui/IconButton.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { Dialog } from 'bits-ui';
   import { IconBack, IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
@@ -271,13 +272,13 @@
     {#if receive?.enabled}
       <div class="srow">
         <span class="sl"><IconFolder size={18} /><span>Save to<small title={receive.destination ?? undefined}>{folderName(receive.destination)}</small></span></span>
-        <button type="button" class="ib soft" aria-label="Choose folder" data-tip="Choose folder" onclick={chooseFolder}><IconFolder size={18} /></button>
+        <IconButton label="Choose folder" variant="soft" onclick={chooseFolder}><IconFolder size={18} /></IconButton>
       </div>
       {#each peers as peer (peer.peerId)}
         <div class="dev">
           <span class="dtile"><IconPhone size={20} /></span>
           <span class="dmain"><b>{peer.deviceName}</b><small>Can send downloads here{peer.allowCopy ? ' · can reuse files' : ''}</small></span>
-          <button type="button" class="ib soft" aria-label={'Stop ' + peer.deviceName + ' sending here'} data-tip="Unpair" onclick={() => revoke(peer)}><IconTrash size={17} /></button>
+          <IconButton label={'Stop ' + peer.deviceName + ' sending here'} tip="Unpair" variant="soft" onclick={() => revoke(peer)}><IconTrash size={17} /></IconButton>
         </div>
       {/each}
       <button type="button" class="btn add" disabled={!receive.running} onclick={openInvite}><IconQr size={18} /> Add a device</button>
@@ -299,7 +300,7 @@
           {:else}Checking…{/if}
         </small>
       </span>
-      <button type="button" class="ib soft" aria-label={'Remove ' + device.deviceName} data-tip="Remove" onclick={() => forget(device)}><IconTrash size={17} /></button>
+      <IconButton label={'Remove ' + device.deviceName} tip="Remove" variant="soft" onclick={() => forget(device)}><IconTrash size={17} /></IconButton>
     </div>
   {:else}
     <p class="hint">Pair a computer, then pick it in New download. It downloads the file itself, at its own speed and on its own disk.</p>
@@ -313,13 +314,13 @@
     <Dialog.Content class={mobile ? 'dialog phone-page pair-layer' : 'dialog pair-dialog pair-layer'}>
       {#if mobile}
         <div class="phone-page-head">
-          <Dialog.Close type="button" class="ib soft big" aria-label="Back"><IconBack size={22} /></Dialog.Close>
+          <Dialog.Close>{#snippet child({ props })}<IconButton {...props} label="Back" tip={false} variant="soft" size="lg"><IconBack size={22} /></IconButton>{/snippet}</Dialog.Close>
           <Dialog.Title>Add a device</Dialog.Title>
         </div>
       {:else}
         <div class="dialog-head">
           <Dialog.Title>Add a device</Dialog.Title>
-          <Dialog.Close type="button" class="ib soft" aria-label="Close"><IconClose size={18} /></Dialog.Close>
+          <Dialog.Close>{#snippet child({ props })}<IconButton {...props} label="Close" tip={false} variant="soft"><IconClose size={18} /></IconButton>{/snippet}</Dialog.Close>
         </div>
       {/if}
       {#if paired}
@@ -336,7 +337,7 @@
         </div>
         <div class="pair-meta">
           <span class="chip read num" data-tip="A new code appears when this one runs out"><IconClock size={16} />{clock}</span>
-          <button type="button" class="ib soft" aria-label="Copy code" data-tip="Copy code" disabled={!inviteText} onclick={copyInvite}><IconCopy size={17} /></button>
+          <IconButton label="Copy code" variant="soft" disabled={!inviteText} onclick={copyInvite}><IconCopy size={17} /></IconButton>
         </div>
         <div class="srow">
           <span class="sl" id="copy-label"><IconFile size={18} /><span>Let it reuse files already here<small>A phone can take a finished file instead of downloading it again.</small></span></span>
@@ -357,13 +358,13 @@
       <form novalidate onsubmit={(event) => { event.preventDefault(); void pair(); }}>
         {#if mobile}
           <div class="phone-page-head">
-            <Dialog.Close type="button" class="ib soft big" aria-label="Back" disabled={adding}><IconBack size={22} /></Dialog.Close>
+            <Dialog.Close disabled={adding}>{#snippet child({ props })}<IconButton {...props} label="Back" tip={false} variant="soft" size="lg"><IconBack size={22} /></IconButton>{/snippet}</Dialog.Close>
             <Dialog.Title>Add a computer</Dialog.Title>
           </div>
         {:else}
           <div class="dialog-head">
             <Dialog.Title>Add a computer</Dialog.Title>
-            <Dialog.Close type="button" class="ib soft" aria-label="Close" disabled={adding}><IconClose size={18} /></Dialog.Close>
+            <Dialog.Close disabled={adding}>{#snippet child({ props })}<IconButton {...props} label="Close" tip={false} variant="soft"><IconClose size={18} /></IconButton>{/snippet}</Dialog.Close>
           </div>
         {/if}
         <Dialog.Description class="pair-lead">On the computer, open BodoDownload › Settings › Add a device. Both need the same Wi-Fi.</Dialog.Description>
@@ -375,7 +376,7 @@
           <div class="code-row">
             <textarea class="input code" rows="3" bind:value={code} placeholder="BODO1 …" aria-label="Pairing code"
               autocomplete="off" autocapitalize="none" spellcheck="false" oninput={() => (addError = '')}></textarea>
-            <button type="button" class="ib soft big" aria-label="Paste code" data-tip="Paste code" disabled={adding} onclick={pasteCode}><IconClipboard size={20} /></button>
+            <IconButton label="Paste code" variant="soft" size="lg" disabled={adding} onclick={pasteCode}><IconClipboard size={20} /></IconButton>
           </div>
         </div>
         {#if addError}<p class="form-error" role="alert">{addError}</p>{/if}
@@ -391,7 +392,7 @@
   <div class="scan-layer" role="dialog" aria-label="Scan the pairing code">
     <div class="scan-frame" aria-hidden="true"></div>
     <p class="scan-hint">Point the camera at the code on the computer</p>
-    <button type="button" class="ib scan-close" aria-label="Stop scanning" onclick={cancelScan}><IconClose size={22} /></button>
+    <IconButton label="Stop scanning" tip={false} class="scan-close" onclick={cancelScan}><IconClose size={22} /></IconButton>
   </div>
 {/if}
 
@@ -402,7 +403,7 @@
   .scan-layer { position: fixed; inset: 0; z-index: 200; pointer-events: auto; display: grid; place-items: center; }
   .scan-frame { width: min(68vw, 280px); aspect-ratio: 1; border-radius: 28px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .55); outline: 3px solid #fff; outline-offset: -3px; }
   .scan-hint { position: absolute; top: calc(50% + min(34vw, 140px) + 24px); left: 24px; right: 24px; margin: 0; text-align: center; color: #fff; font-size: 15px; line-height: 21px; font-weight: 500; }
-  .scan-close { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px); right: 16px; width: 48px; height: 48px; border-radius: 999px; background: rgba(0, 0, 0, .5); color: #fff; border: 0; display: grid; place-items: center; }
+  .scan-layer :global(.scan-close) { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px); right: 16px; width: 48px; height: 48px; border-radius: 999px; background: rgba(0, 0, 0, .5); color: #fff; border: 0; display: grid; place-items: center; }
   @media (prefers-reduced-motion: no-preference) { .scan-frame { transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1); @starting-style { opacity: 0; } } }
 
   .dev { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 8px 8px 10px; border-radius: var(--r-l, 16px); background: var(--surface); box-shadow: var(--e1); }

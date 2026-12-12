@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconButton from '$lib/ui/IconButton.svelte';
   import MidName from '$features/downloads/MidName.svelte';
   import KindTile from '$features/downloads/KindTile.svelte';
   import { IconFolder, IconSave, IconSearch, IconSortDown, IconSortUp, IconClose, KIND_ICON } from '$lib/icons';
@@ -112,9 +113,9 @@
       <span class="cell" role="cell" title={item.completedAtMs ? new Date(item.completedAtMs).toLocaleString() : undefined}>{finishedText(item.completedAtMs)}</span>
       <span class="actions" role="cell">
         {#if platform === 'android'}
-          <button type="button" class="ib soft" aria-label={'Save a copy of ' + item.fileName} data-tip="Save to Files" disabled={busyIds.has(item.id)} onclick={() => onReveal(item)}><IconSave size={18} /></button>
+          <IconButton label={'Save a copy of ' + item.fileName} tip="Save to Files" variant="soft" disabled={busyIds.has(item.id)} onclick={() => onReveal(item)}><IconSave size={18} /></IconButton>
         {:else}
-          <button type="button" class="ib soft" aria-label={'Show ' + item.fileName + ' in folder'} data-tip="Show in folder" disabled={busyIds.has(item.id)} onclick={() => onReveal(item)}><IconFolder size={18} /></button>
+          <IconButton label={'Show ' + item.fileName + ' in folder'} tip="Show in folder" variant="soft" disabled={busyIds.has(item.id)} onclick={() => onReveal(item)}><IconFolder size={18} /></IconButton>
         {/if}
       </span>
     </div>

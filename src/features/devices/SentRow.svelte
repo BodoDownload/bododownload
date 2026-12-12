@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconButton from '$lib/ui/IconButton.svelte';
   import MidName from '$features/downloads/MidName.svelte';
   import { IconAlert, IconClose, IconGauge, IconLaptop } from '$lib/icons';
   import KindTile from '$features/downloads/KindTile.svelte';
@@ -38,7 +39,7 @@
   </span>
   <span class="actions">
     {#if done || failed}
-      <button type="button" class="ib soft" aria-label={'Remove ' + item.fileName + ' from this list'} data-tip="Remove from list" onclick={onDismiss}><IconClose size={17} /></button>
+      <IconButton label={'Remove ' + item.fileName + ' from this list'} tip="Remove from list" variant="soft" onclick={onDismiss}><IconClose size={17} /></IconButton>
     {/if}
   </span>
 </div>

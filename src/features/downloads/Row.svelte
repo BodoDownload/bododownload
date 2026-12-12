@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IconButton from '$lib/ui/IconButton.svelte';
   import KindTile from '$features/downloads/KindTile.svelte';
   import MidName from '$features/downloads/MidName.svelte';
   import { IconAlert, IconClock, IconFolder, IconGauge, IconLink, IconPause, IconPlay, IconRetry, IconSave } from '$lib/icons';
@@ -82,26 +83,26 @@
 
   <span class="actions">
     {#if item.state === 'paused'}
-      <button type="button" class="ib big ink" data-tip="Resume" aria-label={'Resume ' + item.fileName} disabled={busy}
-        onclick={() => onCommand('resume', item)}><IconPlay size={20} /></button>
+      <IconButton label={'Resume ' + item.fileName} tip="Resume" variant="chrome" size="lg" disabled={busy}
+        onclick={() => onCommand('resume', item)}><IconPlay size={20} /></IconButton>
     {:else if item.state === 'failed' && linkExpired(item) && onFreshLink}
-      <button type="button" class="ib big ink" data-tip="Paste a fresh link" aria-label={'Paste a fresh link for ' + item.fileName} disabled={busy}
-        onclick={() => onFreshLink(item)}><IconLink size={20} /></button>
+      <IconButton label={'Paste a fresh link for ' + item.fileName} tip="Paste a fresh link" variant="chrome" size="lg" disabled={busy}
+        onclick={() => onFreshLink(item)}><IconLink size={20} /></IconButton>
     {:else if item.state === 'failed'}
-      <button type="button" class="ib big ink" data-tip="Retry" aria-label={'Retry ' + item.fileName} disabled={busy}
-        onclick={() => onCommand('resume', item)}><IconRetry size={20} /></button>
+      <IconButton label={'Retry ' + item.fileName} tip="Retry" variant="chrome" size="lg" disabled={busy}
+        onclick={() => onCommand('resume', item)}><IconRetry size={20} /></IconButton>
     {:else if active || item.state === 'queued'}
       {#if item.state !== 'pausing' && item.state !== 'finalizing' && item.state !== 'verifying'}
-        <button type="button" class="ib" data-tip="Pause" aria-label={'Pause ' + item.fileName} disabled={busy}
-          onclick={() => onCommand('pause', item)}><IconPause size={18} /></button>
+        <IconButton label={'Pause ' + item.fileName} tip="Pause" disabled={busy}
+          onclick={() => onCommand('pause', item)}><IconPause size={18} /></IconButton>
       {/if}
     {:else if item.state === 'completed'}
       {#if platform === 'android'}
-        <button type="button" class="ib soft" data-tip="Save to Files" aria-label={'Save a copy of ' + item.fileName} disabled={busy}
-          onclick={() => onReveal(item)}><IconSave size={18} /></button>
+        <IconButton label={'Save a copy of ' + item.fileName} tip="Save to Files" variant="soft" disabled={busy}
+          onclick={() => onReveal(item)}><IconSave size={18} /></IconButton>
       {:else}
-        <button type="button" class="ib soft" data-tip="Show in folder" aria-label={'Show ' + item.fileName + ' in folder'} disabled={busy}
-          onclick={() => onReveal(item)}><IconFolder size={18} /></button>
+        <IconButton label={'Show ' + item.fileName + ' in folder'} tip="Show in folder" variant="soft" disabled={busy}
+          onclick={() => onReveal(item)}><IconFolder size={18} /></IconButton>
       {/if}
     {/if}
   </span>

@@ -81,7 +81,7 @@ export const GESTURE = ${JSON.stringify(source.gesture, null, 2)} as const;
 
 const outputs = [[root + 'src/lib/design/tokens.css', cssText], [root + 'src/lib/design/tokens.ts', ts]];
 if (process.argv.includes('--check')) {
-  const stale = outputs.filter(([file, text]) => !existsSync(file) || readFileSync(file, 'utf8') !== text).map(([file]) => file.slice(root.length));
+  const stale = outputs.filter(([file, text]) => !existsSync(file) || readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== text).map(([file]) => file.slice(root.length));
   if (stale.length) { console.error(`Stale design tokens: ${stale.join(', ')}. Run \`pnpm tokens\`.`); process.exit(1); }
   console.log('design tokens are up to date');
 } else {

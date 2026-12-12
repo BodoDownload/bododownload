@@ -1,10 +1,10 @@
 <script lang="ts">
-  import MidName from './MidName.svelte';
-  import KindTile from './KindTile.svelte';
-  import { IconFolder, IconSave, IconSearch, IconSortDown, IconSortUp, IconClose, KIND_ICON } from './icons';
-  import { KIND_LABEL, kindOf, middleTruncate, finishedText } from './flow';
-  import { sourceHost, units, type Download, type RuntimePlatform } from './downloads';
-  import type { Kind } from './theme';
+  import MidName from '$features/downloads/MidName.svelte';
+  import KindTile from '$features/downloads/KindTile.svelte';
+  import { IconFolder, IconSave, IconSearch, IconSortDown, IconSortUp, IconClose, KIND_ICON } from '$lib/icons';
+  import { KIND_LABEL, kindOf, middleTruncate, finishedText } from '$lib/format/flow';
+  import { sourceHost, units, type Download, type RuntimePlatform } from '$lib/api/downloads';
+  import type { Kind } from '$lib/design/theme';
 
   type SortKey = 'name' | 'kind' | 'size' | 'from' | 'finished';
 

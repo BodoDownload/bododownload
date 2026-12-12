@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { KIND_ICON, IconCheck, IconMinus } from './icons';
-  import { kindOf } from './flow';
+  import { KIND_ICON, IconCheck, IconMinus } from '$lib/icons';
+  import { kindOf } from '$lib/format/flow';
 
   let { fileName, onFill = false, size = 22, checked, onToggle }: {
     fileName: string;

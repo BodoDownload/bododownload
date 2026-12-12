@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { IconCheck, IconDesktop, IconGauge, IconHold, IconInfinity, IconLayers, IconMinus, IconMoon, IconPlus, IconStreams, IconSun } from './icons';
-  import { THEMES, type Appearance } from './theme';
-  import { MAX_ACTIVE, type EngineSettings } from './downloads';
+  import { IconCheck, IconDesktop, IconGauge, IconHold, IconInfinity, IconLayers, IconMinus, IconMoon, IconPlus, IconStreams, IconSun } from '$lib/icons';
+  import { THEMES, type Appearance } from '$lib/design/theme';
+  import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
 
   let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, engine, onMaxActive, onSpeedLimit, onHold }: {
     themeId: string;

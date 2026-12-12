@@ -7,31 +7,31 @@
   import { onBackButtonPress } from '@tauri-apps/api/app';
   import type { PluginListener } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
-  import AddDownloadDialog from './AddDownloadDialog.svelte';
-  import Details from './Details.svelte';
-  import Menu, { type MenuItem } from './Menu.svelte';
-  import Octopus from './Octopus.svelte';
-  import PendingRow from './PendingRow.svelte';
-  import ReadyTable from './ReadyTable.svelte';
-  import Row from './Row.svelte';
-  import Settings from './Settings.svelte';
-  import Devices from './Devices.svelte';
-  import SentRow from './SentRow.svelte';
-  import { listDevices, loadSent, remoteDownload, saveSent, lanError, type Device, type Sent } from './lan';
-  import SwipeRow from './SwipeRow.svelte';
+  import AddDownloadDialog from '$features/downloads/AddDownloadDialog.svelte';
+  import Details from '$features/downloads/Details.svelte';
+  import Menu, { type MenuItem } from '$lib/ui/Menu.svelte';
+  import Octopus from '$lib/brand/Octopus.svelte';
+  import PendingRow from '$features/downloads/PendingRow.svelte';
+  import ReadyTable from '$features/downloads/ReadyTable.svelte';
+  import Row from '$features/downloads/Row.svelte';
+  import Settings from '$features/settings/Settings.svelte';
+  import Devices from '$features/devices/Devices.svelte';
+  import SentRow from '$features/devices/SentRow.svelte';
+  import { listDevices, loadSent, remoteDownload, saveSent, lanError, type Device, type Sent } from '$lib/api/lan';
+  import SwipeRow from '$features/downloads/SwipeRow.svelte';
   import {
     IconAlert, IconBack, IconCancel, IconCheck, IconCircleCheck, IconClock, IconClose, IconCopy, IconDots, IconDown, IconFolder,
     IconGauge, IconInfo, IconLink, IconList, IconMinus, IconPause, IconPlay, IconRetry, IconSave,
     IconPlus, IconSelectAll, IconSettings, IconStack, IconTrash, IconToFront, IconToBack, IconHold, IconLaptop,
-  } from './icons';
+  } from '$lib/icons';
   import {
     DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native,
     getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units,
     type Download, type DownloadCommand, type IncomingDownload, type RuntimePlatform,
-  } from './downloads';
-  import { bigTime, finishClock, isActive, kindOf, linkExpired, prefersReducedMotion, sectionOf, totals, type Section } from './flow';
-  import { pausableStates, rateLabel, readError } from './transfer-ui';
-  import { applyTheme, resolveTheme, type Appearance } from './theme';
+  } from '$lib/api/downloads';
+  import { bigTime, finishClock, isActive, kindOf, linkExpired, prefersReducedMotion, sectionOf, totals, type Section } from '$lib/format/flow';
+  import { pausableStates, rateLabel, readError } from '$lib/format/transfer';
+  import { applyTheme, resolveTheme, type Appearance } from '$lib/design/theme';
 
   type Tab = 'all' | 'progress' | 'ready';
   type Pending = { key: string; url: string; error?: string };

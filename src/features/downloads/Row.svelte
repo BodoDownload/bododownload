@@ -1,10 +1,10 @@
 <script lang="ts">
-  import KindTile from './KindTile.svelte';
-  import MidName from './MidName.svelte';
-  import { IconAlert, IconClock, IconFolder, IconGauge, IconLink, IconPause, IconPlay, IconRetry, IconSave } from './icons';
-  import { isActive, kindOf, linkExpired, middleTruncate, secondsLeft, timeLeft } from './flow';
-  import { progress, sourceHost, units, type Download, type RuntimePlatform } from './downloads';
-  import { rateLabel, stateLabels } from './transfer-ui';
+  import KindTile from '$features/downloads/KindTile.svelte';
+  import MidName from '$features/downloads/MidName.svelte';
+  import { IconAlert, IconClock, IconFolder, IconGauge, IconLink, IconPause, IconPlay, IconRetry, IconSave } from '$lib/icons';
+  import { isActive, kindOf, linkExpired, middleTruncate, secondsLeft, timeLeft } from '$lib/format/flow';
+  import { progress, sourceHost, units, type Download, type RuntimePlatform } from '$lib/api/downloads';
+  import { rateLabel, stateLabels } from '$lib/format/transfer';
 
   let { item, platform, selected = false, selecting = false, busy = false, landed = false, compact = false,
     onToggle, onActivate, onCommand, onReveal, onMenu, onFreshLink }: {

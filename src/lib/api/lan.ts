@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { native, type DownloadState } from './downloads';
+import { native, type DownloadState } from '$lib/api/downloads';
 
 // Paired devices. A computer can receive: a paired phone (or another computer) hands it a
 // link and the computer downloads the file itself. Pairing is one QR code or pasted code.

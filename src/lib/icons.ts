@@ -50,7 +50,7 @@ import IconFileText from '@tabler/icons-svelte-runes/icons/file-text';
 import IconZip from '@tabler/icons-svelte-runes/icons/file-zip';
 import IconPhoto from '@tabler/icons-svelte-runes/icons/photo';
 import IconFile from '@tabler/icons-svelte-runes/icons/file';
-import type { Kind } from './theme';
+import type { Kind } from '$lib/design/theme';
 
 export const KIND_ICON = {
   video: IconMovie, disk: IconDisc, data: IconTable, audio: IconMusic,

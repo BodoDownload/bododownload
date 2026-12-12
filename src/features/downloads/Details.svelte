@@ -1,9 +1,9 @@
 <script lang="ts">
-  import KindTile from './KindTile.svelte';
-  import { IconCopy, IconFolder, IconLink, IconPause, IconPlay, IconRetry, IconSave, IconTrash } from './icons';
-  import { KIND_LABEL, kindOf, secondsLeft, timeLeft } from './flow';
-  import { coverage, progress, sourceHost, units, type Download, type RuntimePlatform } from './downloads';
-  import { pausableStates, rateLabel, stateLabels } from './transfer-ui';
+  import KindTile from '$features/downloads/KindTile.svelte';
+  import { IconCopy, IconFolder, IconLink, IconPause, IconPlay, IconRetry, IconSave, IconTrash } from '$lib/icons';
+  import { KIND_LABEL, kindOf, secondsLeft, timeLeft } from '$lib/format/flow';
+  import { coverage, progress, sourceHost, units, type Download, type RuntimePlatform } from '$lib/api/downloads';
+  import { pausableStates, rateLabel, stateLabels } from '$lib/format/transfer';
 
   let { item, busy, platform, onCommand, onReveal, onCopy, onCancel, onFreshLink }: {
     item: Download;

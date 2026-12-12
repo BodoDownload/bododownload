@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { IconClose, IconLinkOff } from './icons';
-  import { sourceHost } from './downloads';
+  import { IconClose, IconLinkOff } from '$lib/icons';
+  import { sourceHost } from '$lib/api/downloads';
 
   let { url, error, onRetry, onDismiss }: {
     url: string;

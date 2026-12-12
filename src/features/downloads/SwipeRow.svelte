@@ -9,7 +9,7 @@
   // Partial swipe opens to 84 px; past 55 % of the width, or a flick > 0.6 px/ms past 30 %, runs it.
   // Long-press (500 ms) opens the action sheet. Vertical drags scroll.
   import type { Snippet } from 'svelte';
-  import { prefersReducedMotion } from './flow';
+  import { prefersReducedMotion } from '$lib/format/flow';
 
   let { lead, trail, onLongPress, children }: {
     lead?: SwipeAction;

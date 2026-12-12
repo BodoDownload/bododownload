@@ -1,14 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Dialog } from 'bits-ui';
-  import { IconBack as ArrowLeft, IconFolder as FolderOpen, IconClose as X, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from './icons';
-  import { lanError, probeOnDevice, sendToDevice, type Device, type Sent } from './lan';
-  import KindTile from './KindTile.svelte';
+  import { IconBack as ArrowLeft, IconFolder as FolderOpen, IconClose as X, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from '$lib/icons';
+  import { lanError, probeOnDevice, sendToDevice, type Device, type Sent } from '$lib/api/lan';
+  import KindTile from '$features/downloads/KindTile.svelte';
   import {
     acceptBrowserDownload, addDownload, chooseDirectory, defaultDirectory, probeLink, suggestedName, units,
     type AddRequest, type LinkProbe, type Download, type IncomingDownload, type RuntimePlatform,
-  } from './downloads';
-  import { readError } from './transfer-ui';
+  } from '$lib/api/downloads';
+  import { readError } from '$lib/format/transfer';
 
   let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], onSent, onAdded, onBrowserFallback }: {
     open: boolean;

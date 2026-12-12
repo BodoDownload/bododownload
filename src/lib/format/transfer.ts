@@ -1,4 +1,4 @@
-import { units, type DownloadState } from './downloads';
+import { units, type DownloadState } from '$lib/api/downloads';
 
 export const stateLabels: Record<DownloadState, string> = {
   queued: 'Queued',

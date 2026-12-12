@@ -1,11 +1,11 @@
 <script lang="ts">
-  import MidName from './MidName.svelte';
-  import { IconAlert, IconClose, IconGauge, IconLaptop } from './icons';
-  import KindTile from './KindTile.svelte';
-  import { kindOf } from './flow';
-  import { units } from './downloads';
-  import { rateLabel } from './transfer-ui';
-  import type { Sent } from './lan';
+  import MidName from '$features/downloads/MidName.svelte';
+  import { IconAlert, IconClose, IconGauge, IconLaptop } from '$lib/icons';
+  import KindTile from '$features/downloads/KindTile.svelte';
+  import { kindOf } from '$lib/format/flow';
+  import { units } from '$lib/api/downloads';
+  import { rateLabel } from '$lib/format/transfer';
+  import type { Sent } from '$lib/api/lan';
 
   let { item, compact, onDismiss }: { item: Sent; compact: boolean; onDismiss: () => void } = $props();
 

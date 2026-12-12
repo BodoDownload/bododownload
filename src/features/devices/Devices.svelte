@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { Dialog } from 'bits-ui';
-  import { IconBack, IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from './icons';
-  import PairQr from './PairQr.svelte';
-  import { chooseDirectory, units, type RuntimePlatform } from './downloads';
+  import { IconBack, IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
+  import PairQr from '$features/devices/PairQr.svelte';
+  import { chooseDirectory, units, type RuntimePlatform } from '$lib/api/downloads';
   import {
     INVITE_SECONDS, createInvite, deviceSpace, encodeInvite, forgetDevice, incomingPeers, lanError, listDevices, pairDevice,
     parseInvite, receiveStatus, revokePeer, setReceiving, type Device, type Peer, type ReceiveStatus,
-  } from './lan';
+  } from '$lib/api/lan';
 
   let { platform, mobile, notify, onDevices }: {
     platform: RuntimePlatform | undefined;

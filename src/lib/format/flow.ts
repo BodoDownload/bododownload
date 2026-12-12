@@ -1,7 +1,7 @@
 // Shared Flow logic: file kinds, sections, aggregate numbers and the wording rules
 // from design/README.md ("Words and numbers").
-import type { Download, DownloadState } from './downloads';
-import type { Kind } from './theme';
+import type { Download, DownloadState } from '$lib/api/downloads';
+import type { Kind } from '$lib/design/theme';
 
 const EXT: Record<string, Kind> = {};
 const add = (kind: Kind, list: string) => list.split(' ').forEach(ext => { EXT[ext] = kind; });

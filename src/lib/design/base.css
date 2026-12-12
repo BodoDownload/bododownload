@@ -1,0 +1,80 @@
+/*
+  Flow base styles: fonts, colour roles derived from the theme, element resets, focus, tooltip,
+  form fields and setting rows. Token values come from tokens.css, generated from design/tokens.json.
+  Component styles live in their .svelte files; app layout in app/shell.css.
+*/
+@import './tokens.css';
+
+@font-face { font-family: Geist; src: url('./fonts/geist.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Geist Mono'; src: url('./fonts/geist-mono.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+:root {
+  /* Values come from tokens.css (generated from design/tokens.json); theme.ts swaps the colour roles at runtime. */
+  --mark-filter: none; --glass-blur: none;
+
+  /* Derived roles */
+  --ink-2: color-mix(in srgb, var(--ink) 76%, var(--bg));
+  --line: color-mix(in srgb, var(--ink) 9%, transparent);
+  --fill: color-mix(in srgb, var(--ink) 6%, transparent);
+  --fill-2: color-mix(in srgb, var(--ink) 11%, transparent);
+  --danger-tint: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  --chrome: var(--ink); --on-chrome: var(--bg);
+  --on-danger: #fff;
+  /* Fixed roles over photos and dimmed backgrounds: the same in every theme. */
+  --scrim: color-mix(in srgb, #000 28%, transparent);
+  --veil: color-mix(in srgb, #000 50%, transparent);
+  --veil-strong: color-mix(in srgb, #000 55%, transparent);
+  --on-veil: #fff;
+
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--wall);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-mode='dark'] { --chrome: color-mix(in srgb, var(--ink) 14%, var(--bg)); --on-chrome: var(--ink); --e1: 0 0 0 1px var(--line); }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { overflow-x: clip; }
+body { background: var(--wall); background-attachment: fixed; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+button:disabled { cursor: default; opacity: .45; }
+.num { font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+h1, h2, h3, p { margin: 0; }
+
+/* ───────── Tooltip (title replacement on Mac) */
+[data-tip] { position: relative; }
+@media (hover: hover) and (pointer: fine) {
+  [data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%) scale(.97); opacity: 0; pointer-events: none; white-space: nowrap; padding: 5px 9px; border-radius: 8px; background: var(--chrome); color: var(--on-chrome); font: 600 12px var(--font); z-index: 90; transition: opacity 125ms var(--ease-out), transform 125ms var(--ease-out); transition-delay: 0ms; }
+  [data-tip]:hover::after { opacity: 1; transform: translateX(-50%) scale(1); transition-delay: 500ms; }
+}
+
+/* Skeleton */
+.shim { background: linear-gradient(90deg, var(--fill) 0, var(--fill-2) 50%, var(--fill) 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border-radius: 6px; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes fade { from { opacity: 0; } }
+
+/* Settings rows */
+.set { display: flex; flex-direction: column; gap: 12px; }
+.set h3 { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.srow { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.srow .sl { flex: 1; font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+.srow .sl small { display: block; font-weight: 500; font-size: 12.5px; color: var(--mute); }
+
+/* Fields */
+.field { display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.field small { font-weight: 500; color: var(--mute); }
+.input, .field input, .field select { height: 46px; padding: 0 14px; border-radius: 14px; border: 0; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 15px; font-weight: 500; color: var(--ink); width: 100%; min-width: 0; }
+.field input:focus, .field select:focus, .input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--ink); }
+.field input[aria-invalid='true'] { box-shadow: inset 0 0 0 2px var(--danger); }
+.form-fields { display: flex; flex-direction: column; gap: 16px; margin-top: 14px; }
+.form-error { color: var(--danger-ink); font-size: 13.5px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .shim { animation: none; }
+}
+
+/* Mono themes: accent and danger equal the ink, so on the dark bar they would vanish. */
+[data-group="mono"] { --on-danger: var(--bg); }

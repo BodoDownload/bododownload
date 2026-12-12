@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+// Fails when a component or stylesheet uses a raw colour or easing curve instead of a design token.
+// Values belong in design/tokens.json (or as a role in src/lib/design/base.css). A line that really
+// needs a literal (artwork, a QR code) ends with the comment `design-lint: allow <reason>`.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const SKIP = new Set(['src/lib/design/tokens.css', 'src/lib/design/tokens.ts', 'src/lib/design/base.css']);
+const RULES = [
+  [/#[0-9a-fA-F]{3,8}\b(?![\w-])/, 'raw colour: use a colour role (var(--ink), var(--on-veil)…)'],
+  [/\brgba?\(/, 'raw colour: use a colour role'],
+  [/cubic-bezier\(/, 'raw curve: use var(--ease-out), var(--ease-drawer)…'],
+];
+
+function* files(dir) {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) yield* files(path);
+    else if (/\.(svelte|css)$/.test(name)) yield path;
+  }
+}
+
+const problems = [];
+for (const path of files(join(ROOT, 'src'))) {
+  const rel = relative(ROOT, path).split(sep).join('/');
+  if (SKIP.has(rel)) continue;
+  let text = readFileSync(path, 'utf8');
+  // In Svelte files only the <style> block and style attributes are design; script logic is not.
+  const lines = text.split('\n');
+  let inScript = false;
+  lines.forEach((line, index) => {
+    if (/<script\b/.test(line)) inScript = true;
+    if (inScript) { if (/<\/script>/.test(line)) inScript = false; if (!/cubic-bezier\(/.test(line)) return; }
+    if (/design-lint: allow/.test(line)) return;
+    for (const [pattern, message] of RULES) {
+      if (pattern.test(line)) problems.push(`${rel}:${index + 1}  ${message}\n    ${line.trim().slice(0, 140)}`);
+    }
+  });
+}
+
+if (problems.length) {
+  console.error(`design lint: ${problems.length} problem(s)\n\n${problems.join('\n')}`);
+  process.exit(1);
+}

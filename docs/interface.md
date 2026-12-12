@@ -10,7 +10,7 @@ The IDM workflow reference is its single main list, a prominent way to add a URL
 
 ## Visual system
 
-The full spec lives in [design/README.md](../design/README.md), with values in [design/tokens.json](../design/tokens.json) and the 19 themes in [design/themes.json](../design/themes.json). The app reads them through `src/theme.ts` and `src/flow.css`.
+The full spec lives in [design/README.md](../design/README.md), with every value and the 19 themes in [design/tokens.json](../design/tokens.json). The app generates its tokens from that file and builds every control from the components in `src/lib/ui`; `/gallery.html` in `pnpm dev` shows them all.
 
 | Role | Direction |
 | --- | --- |

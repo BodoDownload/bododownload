@@ -1,15 +1,31 @@
 # BodoDownload — Flow design system
 
-Flow is BodoDownload's interface for desktop (macOS, Windows, Linux) and phones (Android now, iOS later). The prototype draws the phone as an iPhone; the same rules apply to Android. This folder is the source of truth for how it looks, moves and behaves. The interactive prototype and every board live on the team's design canvas.
+Flow is BodoDownload's interface for desktop (macOS, Windows, Linux) and phones (Android now, iOS later). The prototype draws the phone as an iPhone; the same rules apply to Android. This folder is the source of truth for how it looks, moves and behaves. The prototype lives on the team's design canvas; the components themselves live in code.
 
 | File | What it is |
 | --- | --- |
-| [`tokens.json`](tokens.json) | Every value the app uses: colour roles, file-kind colours, type, space, radius, easing, durations, gesture thresholds. Lime (light) values. |
-| [`themes.json`](themes.json) | The 19 themes. Each one supplies values for the colour roles and four kind hues. |
+| [`tokens.json`](tokens.json) | Every value the app uses: type, space, radius, elevation, easing, durations, gesture thresholds, and the 19 themes (colour roles and kind hues). |
 | [`brand/`](brand) | App icon (octopus on lime), one-colour icon, and the black template icon for the menu bar and tray. |
-| [`boards/`](boards) | Static copies of the four design-system boards. Open in a browser. |
 
-The app is Tauri: Rust engine, Svelte webview. `src/theme.ts` carries the themes and `src/flow.css` the tokens; keep them in step with `tokens.json` and `themes.json` rather than copying values into components.
+## In code
+
+The app is Tauri: Rust engine, Svelte webview. Nothing copies a value by hand:
+
+| Where | What |
+| --- | --- |
+| `scripts/design/tokens.mjs` | Generates `src/lib/design/tokens.css` (CSS custom properties) and `tokens.ts` (themes, durations, gestures) from `tokens.json`. `pnpm check` fails if they are stale. |
+| `src/lib/design/base.css` | Fonts, derived colour roles, resets, focus, tooltip, form fields, setting rows. Loads first. |
+| `src/lib/design/theme.ts` | Picks a theme (Auto/Light/Dark) and applies its roles at runtime. |
+| `src/lib/ui/` | The components: Button, IconButton, Checkbox, Switch, Segmented, Stepper, Chip, Stat, Modal, Panel, ActionSheet, Menu, Toast, FloatingBar. Import them from `$lib/ui`. |
+| `src/app/shell.css`, `src/features/*` | App layout and feature styles. A style with one owner lives in that component. |
+| `gallery.html` | Every component, its main states and the motion tokens, on any theme. Run `pnpm dev` and open `/gallery.html`. Not part of the app build. |
+
+Component rules:
+
+- Styles are scoped to the component and use tokens: no raw colours or easing curves. `pnpm check` enforces this with `scripts/design/lint.mjs`.
+- Variants and sizes are props rendered as `data-variant` / `data-size`, never classes, so page styles can't reach inside.
+- A `class` passed to a component is for layout around it (margin, flex, position), never its look.
+- Every icon-only control takes a `label`; it becomes the accessible name and the tooltip.
 
 ## Principles
 

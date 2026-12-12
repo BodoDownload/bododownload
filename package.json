@@ -7,8 +7,9 @@
   "packageManager": "pnpm@12.15.0",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "build": "node scripts/design/tokens.mjs --check && node scripts/design/lint.mjs && vite build",
+    "check": "node scripts/design/tokens.mjs --check && node scripts/design/lint.mjs && svelte-check --tsconfig ./tsconfig.json",
+    "tokens": "node scripts/design/tokens.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

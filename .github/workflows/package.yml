@@ -33,11 +33,15 @@ jobs:
         run: |
           node --test browser/chrome/test/handoff.test.mjs
           node scripts/design/tokens.mjs --check
-          scripts/package-extension.sh "$(node -p 'require("./src-tauri/tauri.conf.json").version')" "$RUNNER_TEMP/package/bododownload-browser-extension.zip"
+          scripts/package-extension.sh "$(node -p 'require("./src-tauri/tauri.conf.json").version')" "$RUNNER_TEMP/extension.zip"
+          # The artifact download is itself a zip: upload the files, so unzipping it once gives
+          # the folder Load unpacked wants, not a zip inside a zip.
+          python3 -m zipfile -e "$RUNNER_TEMP/extension.zip" "$RUNNER_TEMP/extension"
+          test -f "$RUNNER_TEMP/extension/manifest.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bododownload-browser-extension
-          path: ${{ runner.temp }}/package/*
+          path: ${{ runner.temp }}/extension/
           if-no-files-found: error
           retention-days: 2
           compression-level: 0

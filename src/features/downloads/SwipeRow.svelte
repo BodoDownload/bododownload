@@ -48,14 +48,16 @@
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (dragging) return; // ignore a second finger
     const row = content();
-    if (!row || (event.target as HTMLElement).closest('.actions, .cb')) return;
+    if (!row) return;
+    // A swipe may start on the row's buttons (that's where a thumb lands); a long-press there may not.
+    const onControl = !!(event.target as HTMLElement).closest('.actions, .cb');
     const width = row.offsetWidth;
     const start = { x: event.clientX, y: event.clientY, base: dx };
     let mode: 'pending' | 'swipe' | 'scroll' = 'pending';
     let lastX = event.clientX, lastT = performance.now(), velocity = 0;
     let held = false;
     const hold = setTimeout(() => {
-      if (mode !== 'pending') return;
+      if (mode !== 'pending' || onControl) return;
       held = true;
       navigator.vibrate?.(8);
       onLongPress();

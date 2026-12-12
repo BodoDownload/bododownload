@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bododownload_engine::{AddRequest, Download, DownloadState, Engine, QueueMove, Settings};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use tauri::Emitter;
 use tauri::{AppHandle, Manager, State};
 
 #[cfg(target_os = "android")]
@@ -336,15 +335,16 @@ pub fn run() {
         builder
             .manage(inbox)
             .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-                app.state::<incoming::desktop::Inbox>().receive(&args);
-                if args.iter().any(|arg| arg == "--browser-offer") {
-                    desktop::open_offer_window_soon(app);
-                } else if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
+                // On Windows this runs inside the second launch's cross-process message, even
+                // while the app is still building its windows: two downloads at a cold start
+                // left both windows blank. Handle the launch on the event loop instead.
+                let handle = app.clone();
+                if app
+                    .run_on_main_thread(move || desktop::second_launch(&handle, &args))
+                    .is_err()
+                {
+                    eprintln!("Could not take a download from the browser: the app is closing");
                 }
-                let _ = app.emit("browser-download-offer", ());
             }))
     };
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

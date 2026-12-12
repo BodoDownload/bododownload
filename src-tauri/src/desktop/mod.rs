@@ -3,8 +3,7 @@ mod notifications;
 #[cfg(target_os = "macos")]
 mod tray;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{App, AppHandle, Builder, Manager, Wry};
+use tauri::{App, AppHandle, Builder, Emitter, Manager, Wry};
 
 pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
     let builder = builder.plugin(tauri_plugin_notification::init());
@@ -28,19 +27,10 @@ pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
 /// The small window a browser download opens in, so the main window stays where it is.
 pub(crate) const OFFER_WINDOW: &str = "offer";
 
-/// Opens (or brings forward) the small window that asks about a browser download.
-///
-/// Always called through [`open_offer_window_soon`], on the running event loop: a window built
-/// there is registered at once, so the next offer finds it instead of building a second one.
-/// Building it inside the single-instance callback (Windows' cross-process message) left it blank.
+/// Opens (or brings forward) the small window that asks about a browser download. Called on
+/// the running event loop only, where a window built is registered at once, so the next offer
+/// finds it instead of building a second one.
 fn open_offer_window(app: &AppHandle) {
-    // On Windows, building a webview pumps messages while WebView2 starts, so the next offer's
-    // launch can arrive in the middle of this build, on this same thread. Building a second
-    // window then broke both. The window being built shows every queued offer once it loads.
-    static BUILDING: AtomicBool = AtomicBool::new(false);
-    if BUILDING.load(Ordering::Acquire) {
-        return;
-    }
     if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
         let _ = window.unminimize();
         let _ = window.show();
@@ -59,22 +49,33 @@ fn open_offer_window(app: &AppHandle) {
     .minimizable(false)
     .always_on_top(true)
     .center()
-    .focused(true);
-    BUILDING.store(true, Ordering::Release);
-    let built = built.build();
-    BUILDING.store(false, Ordering::Release);
+    .focused(true)
+    .build();
     if let Err(error) = built {
         eprintln!("Could not open the download window: {error}");
         open_main_window(app);
     }
 }
 
-/// Opens the offer window on the main thread once the current callback has returned.
-pub(crate) fn open_offer_window_soon(app: &AppHandle) {
+/// Opens the offer window once setup has returned and the event loop runs: a window built
+/// during setup is not visible to `get_webview_window` until then.
+fn open_offer_window_soon(app: &AppHandle) {
     let handle = app.clone();
     if app.run_on_main_thread(move || open_offer_window(&handle)).is_err() {
         eprintln!("Could not open the download window: the app is closing");
     }
+}
+
+/// Another launch of the app forwarded its arguments: a browser download, or the person
+/// opening the app again. Runs on the event loop.
+pub(crate) fn second_launch(app: &AppHandle, args: &[String]) {
+    app.state::<crate::incoming::desktop::Inbox>().receive(args);
+    if args.iter().any(|arg| arg == "--browser-offer") {
+        open_offer_window(app);
+    } else {
+        open_main_window(app);
+    }
+    let _ = app.emit("browser-download-offer", ());
 }
 
 /// The offer window is done. After a download starts, keep it visible in the taskbar; when

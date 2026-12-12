@@ -180,7 +180,14 @@ export function registerHandoff(chrome) {
   async function handOff(run) {
     const { hold, controller } = run;
     const { signal } = controller;
-    const settings = await chrome.storage.local.get([ENABLED_KEY, HOLD_KEY]);
+    let settings = await chrome.storage.local.get([ENABLED_KEY, HOLD_KEY]);
+    if (settings[HOLD_KEY]) {
+      // Only one download is handed off at a time (active), so a stored hold here was left by a
+      // worker that stopped mid-offer. Settle it, and never let it keep new downloads in Chrome.
+      await recover();
+      if ((await chrome.storage.local.get(HOLD_KEY))[HOLD_KEY]) await clearHold();
+      settings = await chrome.storage.local.get([ENABLED_KEY, HOLD_KEY]);
+    }
     // On unless the person turned it off: catching downloads is what the extension is for.
     if (settings[ENABLED_KEY] === false || settings[HOLD_KEY]
       || signal.aborted || !eligible(await currentItem(hold), false)) {

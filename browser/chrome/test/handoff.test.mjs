@@ -271,6 +271,20 @@ test('retries giving the download back to Chrome after a transient error', async
   assert.equal(run.saved.heldChromeDownload, undefined);
 });
 
+test('a hold left by a stopped worker never keeps new downloads in Chrome', async () => {
+  // The old download cannot be started again (Chrome refuses), so recovery alone would keep the marker.
+  const stale = { id: 4242, startTime: '2026-12-12T20:00:00.000Z', restart: 'https://example.com/old.zip' };
+  const run = fixture({ hold: stale, onDownload() { throw new Error('refused'); } });
+  await flush();
+  assert.deepEqual(run.saved.heldChromeDownload, stale);
+  run.create();
+  await flush();
+  await flush();
+  assert.deepEqual(run.calls.at(-1), { action: 'offer', url: item.url, fileName: 'release.zip', totalBytes: 998_171 });
+  assert.deepEqual(run.calls.filter(Array.isArray).slice(-3), [['pause', item.id], ['cancel', item.id], ['erase', item.id]]);
+  assert.equal(run.saved.heldChromeDownload.id, item.id);
+});
+
 test('hides Chrome\'s bubble while catching and shows it for downloads Chrome keeps', async () => {
   const run = fixture();
   await flush();

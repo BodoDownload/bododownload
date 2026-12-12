@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Stat from '$lib/ui/Stat.svelte';
   import Switch from '$lib/ui/Switch.svelte';
   import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
@@ -337,7 +338,7 @@
           {#if inviteText}<PairQr text={inviteText} />{:else}<span class="qr-shim shim"></span>{/if}
         </div>
         <div class="pair-meta">
-          <span class="chip read num" data-tip="A new code appears when this one runs out"><IconClock size={16} />{clock}</span>
+          <Stat tip="A new code appears when this one runs out"><IconClock size={16} />{clock}</Stat>
           <IconButton label="Copy code" variant="soft" disabled={!inviteText} onclick={copyInvite}><IconCopy size={17} /></IconButton>
         </div>
         <div class="srow">

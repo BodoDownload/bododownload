@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Chip from '$lib/ui/Chip.svelte';
+  import Stat from '$lib/ui/Stat.svelte';
   import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import MidName from '$features/downloads/MidName.svelte';
@@ -72,15 +74,14 @@
 
 {#if counts.length > 1}
   <div class="ready-tools" role="group" aria-label="Filter by kind">
-    <button type="button" class="chip all" aria-pressed={kinds.length === 0} onclick={() => (kinds = [])}>All {items.length}</button>
+    <Chip strong pressed={kinds.length === 0} onclick={() => (kinds = [])}>All {items.length}</Chip>
     {#each counts as [kind, count] (kind)}
       {@const Icon = KIND_ICON[kind]}
-      <button type="button" class="chip" aria-pressed={kinds.includes(kind)} aria-label={KIND_LABEL[kind] + ', ' + count}
-        data-tip={KIND_LABEL[kind]} onclick={() => toggleKind(kind)}>
+      <Chip pressed={kinds.includes(kind)} aria-label={KIND_LABEL[kind] + ', ' + count} tip={KIND_LABEL[kind]} onclick={() => toggleKind(kind)}>
         <span class="mini-tile" style:background={`var(--k-${kind})`}><Icon size={13} /></span>{count}
-      </button>
+      </Chip>
     {/each}
-    {#if kinds.length}<span class="chip read num">{rows.length} / {items.length}</span>{/if}
+    {#if kinds.length}<Stat>{rows.length} / {items.length}</Stat>{/if}
   </div>
 {/if}
 

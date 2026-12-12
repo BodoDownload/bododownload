@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Stat from '$lib/ui/Stat.svelte';
   import Stepper from '$lib/ui/Stepper.svelte';
   import Switch from '$lib/ui/Switch.svelte';
   import Checkbox from '$lib/ui/Checkbox.svelte';
@@ -716,10 +717,10 @@
     {/if}
     {#if stats.active || inProgress}
       <div class="facts-row">
-        {#if Number.isFinite(stats.seconds) && stats.active}<span class="chip read num" data-tip="Finishes at"><IconClock size={16} />{finishClock(stats.seconds)}</span>{/if}
-        {#if stats.speed}<span class="chip read num" data-tip="Speed"><IconGauge size={16} />{rateLabel(stats.speed)}</span>{/if}
-        {#if stats.left}<span class="chip read num" data-tip="Left to download"><IconDown size={16} />{units(stats.left)}</span>{/if}
-        <span class="chip read num" data-tip="In progress"><IconStack size={16} />{inProgress}</span>
+        {#if Number.isFinite(stats.seconds) && stats.active}<Stat tip="Finishes at"><IconClock size={16} />{finishClock(stats.seconds)}</Stat>{/if}
+        {#if stats.speed}<Stat tip="Speed"><IconGauge size={16} />{rateLabel(stats.speed)}</Stat>{/if}
+        {#if stats.left}<Stat tip="Left to download"><IconDown size={16} />{units(stats.left)}</Stat>{/if}
+        <Stat tip="In progress"><IconStack size={16} />{inProgress}</Stat>
       </div>
     {/if}
   </div>

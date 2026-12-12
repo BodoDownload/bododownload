@@ -50,15 +50,6 @@ h1, h2, h3, p { margin: 0; }
 }
 
 
-/* ───────── Stepper with a field */
-.step { display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 3px; border-radius: 17px; background: var(--fill); font-weight: 600; }
-.step button { width: 28px; height: 28px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
-.step input { width: 34px; border: 0; background: transparent; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0; }
-.step input:focus { outline: none; }
-.step:focus-within { box-shadow: inset 0 0 0 2px var(--ink); }
-.flash { animation: flash 420ms var(--ease-out); }
-@keyframes flash { 30% { box-shadow: inset 0 0 0 2px var(--danger); } }
-
 /* ───────── Chips */
 .chip { height: 34px; padding: 0 12px; border-radius: 17px; font-size: 13px; font-weight: 600; background: var(--fill); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none; transition: background-color 120ms ease, box-shadow 120ms ease; }
 .chip[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--ink); }
@@ -396,5 +387,4 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 .dialog { overflow-x: hidden; }
 .dialog-name { display: block; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; margin-bottom: 4px; }
 
-.step.at-once { margin-left: auto; height: 36px; border-radius: 18px; padding-left: 12px; }
-.step .stl { font-size: 13px; font-weight: 500; color: var(--ink-2); margin-right: 4px; }
+.step.at-once { margin-left: auto; }

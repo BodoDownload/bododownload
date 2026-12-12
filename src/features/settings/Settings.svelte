@@ -1,8 +1,9 @@
 <script lang="ts">
+  import Stepper from '$lib/ui/Stepper.svelte';
   import Segmented from '$lib/ui/Segmented.svelte';
   import Switch from '$lib/ui/Switch.svelte';
   import { onDestroy } from 'svelte';
-  import { IconCheck, IconDesktop, IconGauge, IconHold, IconInfinity, IconLayers, IconMinus, IconMoon, IconPlus, IconStreams, IconSun } from '$lib/icons';
+  import { IconCheck, IconDesktop, IconGauge, IconHold, IconInfinity, IconLayers, IconMoon, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
 
@@ -35,36 +36,10 @@
     onSpeedLimit(Math.round(mb * MB));
   }
 
-  let activeDraft = $state('');
-  let activeFlash = $state(false);
-  $effect(() => { activeDraft = String(engine?.maxActive ?? 3); });
-  function commitActive() {
-    const current = engine?.maxActive ?? 3;
-    const value = Number.parseInt(activeDraft, 10);
-    const clamped = Number.isFinite(value) ? Math.min(MAX_ACTIVE, Math.max(1, value)) : current;
-    if (clamped !== value) { activeFlash = false; requestAnimationFrame(() => (activeFlash = true)); }
-    activeDraft = String(clamped);
-    if (clamped !== current) onMaxActive(clamped);
-  }
-
   const MIN = 1, MAX = 16;
-  let draft = $state('');
-  let flash = $state(false);
-  $effect(() => { draft = String(connections); });
-
-  function commit() {
-    const value = Number.parseInt(draft, 10);
-    const clamped = Number.isFinite(value) ? Math.min(MAX, Math.max(MIN, value)) : connections;
-    if (clamped !== value) { flash = false; requestAnimationFrame(() => (flash = true)); }
-    connections = clamped;
-    draft = String(clamped);
-  }
-
-  // Numbers save on blur or Enter. Closing Settings with Escape, or a click that doesn't move
-  // focus (WebKit doesn't focus clicked buttons), skips blur, so save what was typed on close.
+  // Closing Settings with Escape, or a click that doesn't move focus (WebKit doesn't focus clicked
+  // buttons), skips blur, so save what was typed on close. Steppers do the same for themselves.
   onDestroy(() => {
-    if (activeDraft !== String(engine?.maxActive ?? 3)) commitActive();
-    if (draft !== String(connections)) commit();
     const other = Number.parseFloat(otherDraft.replace(',', '.'));
     if (otherOpen && Number.isFinite(other) && other > 0 && other !== limitMb) commitOther();
   });
@@ -101,12 +76,8 @@
     {@const active = engine.maxActive}
     <div class="srow">
       <span class="sl"><IconLayers size={18} /><span>Downloads at once<small>The rest wait in Up next.</small></span></span>
-      <span class="step" class:flash={activeFlash}>
-        <button type="button" aria-label="Fewer downloads at once" disabled={active <= 1} onclick={() => onMaxActive(active - 1)}><IconMinus size={16} /></button>
-        <input type="text" inputmode="numeric" aria-label="Downloads at once" bind:value={activeDraft}
-          onblur={commitActive} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitActive(); } }}>
-        <button type="button" aria-label="More downloads at once" disabled={active >= MAX_ACTIVE} onclick={() => onMaxActive(active + 1)}><IconPlus size={16} /></button>
-      </span>
+      <Stepper value={active} min={1} max={MAX_ACTIVE} onchange={onMaxActive}
+        label="Downloads at once" lessLabel="Fewer downloads at once" moreLabel="More downloads at once" />
     </div>
     <div class="srow" style="flex-wrap: wrap">
       <span class="sl"><IconGauge size={18} /><span>Speed limit<small>MB/s, shared by all downloads.</small></span></span>
@@ -134,12 +105,8 @@
   {/if}
   <div class="srow">
     <span class="sl"><IconStreams size={18} /><span>Connections per download<small>Applies to new downloads. Servers may allow fewer.</small></span></span>
-    <span class="step" class:flash>
-      <button type="button" aria-label="Fewer connections" disabled={connections <= MIN} onclick={() => (connections = Math.max(MIN, connections - 1))}><IconMinus size={16} /></button>
-      <input type="text" inputmode="numeric" aria-label="Connections per download" bind:value={draft}
-        onblur={commit} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit(); } }}>
-      <button type="button" aria-label="More connections" disabled={connections >= MAX} onclick={() => (connections = Math.min(MAX, connections + 1))}><IconPlus size={16} /></button>
-    </span>
+    <Stepper value={connections} min={MIN} max={MAX} onchange={(next) => (connections = next)}
+      label="Connections per download" lessLabel="Fewer connections" moreLabel="More connections" />
   </div>
 </section>
 

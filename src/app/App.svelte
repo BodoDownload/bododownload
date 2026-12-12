@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Stepper from '$lib/ui/Stepper.svelte';
   import Switch from '$lib/ui/Switch.svelte';
   import Checkbox from '$lib/ui/Checkbox.svelte';
   import Button from '$lib/ui/Button.svelte';
@@ -25,8 +26,8 @@
   import SwipeRow from '$features/downloads/SwipeRow.svelte';
   import {
     IconAlert, IconBack, IconCancel, IconCheck, IconCircleCheck, IconClock, IconClose, IconCopy, IconDots, IconDown, IconFolder,
-    IconGauge, IconInfo, IconLink, IconList, IconMinus, IconPause, IconPlay, IconRetry, IconSave,
-    IconPlus, IconSelectAll, IconSettings, IconStack, IconTrash, IconToFront, IconToBack, IconHold, IconLaptop,
+    IconGauge, IconInfo, IconLink, IconList, IconPause, IconPlay, IconRetry, IconSave,
+    IconSelectAll, IconSettings, IconStack, IconTrash, IconToFront, IconToBack, IconHold, IconLaptop,
   } from '$lib/icons';
   import {
     DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native,
@@ -780,14 +781,8 @@
     </h2>
     {#if section.key === 'active' && engineSettings}
       {@const max = engineSettings.maxActive}
-      <span class="step at-once" role="group" aria-label="Downloads at once">
-        <span class="stl">At once</span>
-        <button type="button" aria-label="Fewer downloads at once" disabled={max <= 1} onclick={() => applySettings(setMaxActive(max - 1))}><IconMinus size={16} /></button>
-        <input type="text" inputmode="numeric" aria-label="Downloads at once" value={max}
-          onchange={(event) => { const value = Math.round(Number(event.currentTarget.value)); if (Number.isFinite(value) && value !== max) void applySettings(setMaxActive(Math.min(MAX_ACTIVE, Math.max(1, value)))); else event.currentTarget.value = String(max); }}
-          onkeydown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}>
-        <button type="button" aria-label="More downloads at once" disabled={max >= MAX_ACTIVE} onclick={() => applySettings(setMaxActive(max + 1))}><IconPlus size={16} /></button>
-      </span>
+      <Stepper class="at-once" title="At once" value={max} min={1} max={MAX_ACTIVE} onchange={(next) => applySettings(setMaxActive(next))}
+        label="Downloads at once" lessLabel="Fewer downloads at once" moreLabel="More downloads at once" />
     {/if}
     {#if section.key === 'queued' && engineSettings}
       {#if engineSettings.queueHeld}<span class="held-chip"><IconHold size={13} /> Held</span>{/if}

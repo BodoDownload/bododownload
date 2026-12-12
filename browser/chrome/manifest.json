@@ -8,6 +8,7 @@
   "incognito": "not_allowed",
   "permissions": [
     "downloads",
+    "downloads.ui",
     "nativeMessaging",
     "storage",
     "alarms",

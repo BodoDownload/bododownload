@@ -117,6 +117,20 @@ export async function probeHost(chrome, signal) {
 export function registerHandoff(chrome) {
   let active;
   let recovery;
+  // Downloads Chrome keeps (handed back, or ones the extension leaves alone). While catching is on
+  // and there are none, Chrome's download bubble stays hidden, so a caught download never flashes.
+  const shown = new Set();
+  let catching = true;
+
+  function syncBubble() {
+    const enabled = !catching || shown.size > 0;
+    return Promise.resolve(chrome.downloads.setUiOptions?.({ enabled })).catch(() => {});
+  }
+
+  async function showInChrome(id) {
+    if (id !== undefined) shown.add(id);
+    await syncBubble();
+  }
 
   async function currentItem(hold) {
     const [current] = await chrome.downloads.search({ id: hold.id });
@@ -131,7 +145,14 @@ export function registerHandoff(chrome) {
   /** Give the download back to Chrome: resume its paused item, or start it again once removed. */
   async function restoreHold(hold, relinquished = false) {
     if (hold.restart) {
-      await chrome.downloads.download({ url: hold.restart });
+      shown.add('restart');
+      await syncBubble();
+      try {
+        shown.add(await chrome.downloads.download({ url: hold.restart }));
+      } finally {
+        shown.delete('restart');
+        await syncBubble();
+      }
     } else {
       const current = relinquished ? undefined : await currentItem(hold);
       if (current?.state === 'in_progress' && current.paused && current.canResume) {
@@ -161,8 +182,11 @@ export function registerHandoff(chrome) {
     const { signal } = controller;
     const settings = await chrome.storage.local.get([ENABLED_KEY, HOLD_KEY]);
     // On unless the person turned it off: catching downloads is what the extension is for.
-    if (settings[ENABLED_KEY] === false || settings[HOLD_KEY]) return;
-    if (signal.aborted || !eligible(await currentItem(hold), false)) return;
+    if (settings[ENABLED_KEY] === false || settings[HOLD_KEY]
+      || signal.aborted || !eligible(await currentItem(hold), false)) {
+      await showInChrome(hold.id);
+      return;
+    }
 
     await chrome.alarms.create(HOLD_ALARM, { when: Date.now() + HOLD_TIMEOUT });
     // Keep only Chrome's identifier and creation time so even a browser restart can release a stale pause.
@@ -191,6 +215,7 @@ export function registerHandoff(chrome) {
       }
     } finally {
       if (!run.removed && !given) {
+        await showInChrome(hold.id);
         try {
           await restoreHold(hold, run.relinquished);
         } catch {
@@ -201,7 +226,11 @@ export function registerHandoff(chrome) {
   }
 
   chrome.downloads.onCreated.addListener(item => {
-    if (active || !item.startTime || !eligible(item, false)) return;
+    if (!catching || item.byExtensionId) return;
+    if (active || !item.startTime || !eligible(item, false)) {
+      void showInChrome(item.id);
+      return;
+    }
     const run = {
       hold: { id: item.id, startTime: item.startTime },
       controller: new AbortController(),
@@ -216,6 +245,10 @@ export function registerHandoff(chrome) {
   });
 
   chrome.downloads.onChanged.addListener(change => {
+    if (shown.has(change.id) && change.state && change.state.current !== 'in_progress') {
+      shown.delete(change.id);
+      void syncBubble();
+    }
     // Once the extension removes Chrome's copy, its events no longer mean anything.
     if (change.id !== active?.hold.id || active.removed) return;
     if (active.ownsPause && change.paused?.current === false) active.relinquished = true;
@@ -224,8 +257,10 @@ export function registerHandoff(chrome) {
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[ENABLED_KEY] && changes[ENABLED_KEY].newValue === false) {
-      active?.controller.abort();
+    if (area === 'local' && changes[ENABLED_KEY]) {
+      catching = changes[ENABLED_KEY].newValue !== false;
+      if (!catching) active?.controller.abort();
+      void syncBubble();
     }
   });
 
@@ -235,5 +270,9 @@ export function registerHandoff(chrome) {
     else void recover();
   });
 
+  void chrome.storage.local.get(ENABLED_KEY).then(settings => {
+    catching = settings[ENABLED_KEY] !== false;
+    return syncBubble();
+  });
   void recover();
 }

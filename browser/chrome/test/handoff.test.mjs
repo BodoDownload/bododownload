@@ -29,6 +29,7 @@ function event() {
 
 function fixture({ enabled = true, hold, fields, onProbe, onPause, onResume, onDownload } = {}) {
   const calls = [];
+  const ui = [];
   const saved = { ...(enabled === null ? {} : { [ENABLED_KEY]: enabled }), ...(hold ? { heldChromeDownload: hold } : {}) };
   const current = { ...item, ...fields };
   const onChanged = event();
@@ -82,6 +83,7 @@ function fixture({ enabled = true, hold, fields, onProbe, onPause, onResume, onD
         onChanged.emit({ id, state: { current: 'interrupted' } });
       },
       async erase(query) { calls.push(['erase', query.id]); },
+      setUiOptions(options) { ui.push(options.enabled); },
       async download(options) {
         calls.push(['download', options.url]);
         onDownload?.();
@@ -106,7 +108,7 @@ function fixture({ enabled = true, hold, fields, onProbe, onPause, onResume, onD
   };
   registerHandoff(chrome);
   return {
-    native, calls, saved, current, onChanged, alarms, chrome,
+    native, calls, ui, saved, current, onChanged, alarms, chrome,
     create() { onCreated.emit({ ...current }); },
     reply(status) { native.offer.onMessage.emit({ status }); },
     disable() {
@@ -121,7 +123,7 @@ test('pins the identifier used in the native host allowlist', async () => {
   const hash = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex');
   const id = [...hash.slice(0, 32)].map(digit => String.fromCharCode(97 + Number.parseInt(digit, 16))).join('');
   assert.equal(id, 'gjjjikammdocmkfdbahglcnoidlbfbbb');
-  assert.deepEqual(manifest.permissions, ['downloads', 'nativeMessaging', 'storage', 'alarms', 'contextMenus']);
+  assert.deepEqual(manifest.permissions, ['downloads', 'downloads.ui', 'nativeMessaging', 'storage', 'alarms', 'contextMenus']);
   assert.equal(manifest.host_permissions, undefined);
 });
 
@@ -267,6 +269,25 @@ test('retries giving the download back to Chrome after a transient error', async
   await flush();
   assert.equal(attempts, 2);
   assert.equal(run.saved.heldChromeDownload, undefined);
+});
+
+test('hides Chrome\'s bubble while catching and shows it for downloads Chrome keeps', async () => {
+  const run = fixture();
+  await flush();
+  assert.deepEqual(run.ui, [false]);
+  run.create();
+  await flush();
+  run.reply('declined');
+  await flush();
+  // Keep in Chrome: the bubble shows for the restarted download until it ends.
+  assert.equal(run.ui.at(-1), true);
+  run.onChanged.emit({ id: 99, state: { current: 'complete' } });
+  await flush();
+  assert.equal(run.ui.at(-1), false);
+
+  const off = fixture({ enabled: false });
+  await flush();
+  assert.deepEqual(off.ui, [true]);
 });
 
 function menuFixture({ reply = 'accepted', host = true } = {}) {

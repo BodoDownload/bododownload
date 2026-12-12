@@ -49,21 +49,6 @@ h1, h2, h3, p { margin: 0; }
   [data-tip]:hover::after { opacity: 1; transform: translateX(-50%) scale(1); transition-delay: 500ms; }
 }
 
-/* ───────── Checkbox (always round, three states) */
-.cb { width: 18px; height: 18px; border-radius: 9px; flex: none; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--ink) 45%, transparent); color: var(--on-accent); transition: background-color 120ms ease, box-shadow 120ms ease; }
-.cb.on, .cb.mix { background: var(--accent); box-shadow: none; }
-.on-dark .cb:not(.on, .mix) { box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--on-chrome) 55%, transparent); }
-
-/* ───────── Switch */
-.switch { position: relative; width: 44px; height: 26px; border-radius: 13px; flex: none; background: var(--fill-2); transition: background-color 160ms ease; }
-.switch[aria-checked='true'] { background: var(--ink); }
-.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 10px; background: var(--bg); box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform 160ms var(--ease-out); }
-.switch[aria-checked='true']::after { transform: translateX(18px); }
-
-/* ───────── Segmented */
-.seg { display: flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: var(--fill); }
-.seg > button, .seg > label { flex: 1 1 0; min-width: 0; height: 32px; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); transition: background-color 120ms ease, color 120ms ease; }
-.seg > [aria-pressed='true'], .seg > [aria-checked='true'], .seg > [data-on='true'] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px color-mix(in srgb, #000 14%, transparent); }
 
 /* ───────── Stepper with a field */
 .step { display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 3px; border-radius: 17px; background: var(--fill); font-weight: 600; }
@@ -84,7 +69,7 @@ h1, h2, h3, p { margin: 0; }
 /* ───────── File tile */
 .tile { position: relative; width: 44px; height: 44px; border-radius: var(--r-md); flex: none; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
 .tile.on-fill { background: color-mix(in srgb, var(--surface) 62%, transparent); }
-.tile .cb { position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; border-radius: 11px; opacity: 0; transition: opacity 120ms ease; }
+.tile .cb { position: absolute; inset: 0; margin: auto; opacity: 0; transition: opacity 120ms ease; }
 .tile .kind-icon { transition: opacity 120ms ease; }
 .row.selecting .tile .cb, .row.selected .tile .cb { opacity: 1; }
 .row.selecting .tile .kind-icon, .row.selected .tile .kind-icon { opacity: 0; }
@@ -391,10 +376,6 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 .probe-main small span { display: inline-flex; align-items: center; gap: 4px; }
 .probe .ok { color: var(--ink-2); }
 .probe .warn { color: var(--danger-ink); }
-.seg.limit { width: 100%; }
-.seg .segin input { width: 100%; height: 100%; border: 0; background: transparent; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0 6px; }
-.seg .segin input:focus { outline: none; }
-.seg .segin:focus-within { box-shadow: inset 0 0 0 2px var(--ink); }
 .held-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--fill); color: var(--ink-2); font-size: 11.5px; font-weight: 600; }
 
 /* ───────── Phone header (Flow-iPhone board) */

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { KIND_ICON, IconCheck, IconMinus } from '$lib/icons';
+  import { KIND_ICON } from '$lib/icons';
+  import Checkbox from '$lib/ui/Checkbox.svelte';
   import { kindOf } from '$lib/format/flow';
 
   let { fileName, onFill = false, size = 22, checked, onToggle }: {
@@ -18,10 +19,6 @@
 <span class="tile" class:on-fill={onFill} style:background={onFill || checked === true ? undefined : `var(--k-${kind})`}>
   <span class="kind-icon"><Icon size={size} stroke={1.8} /></span>
   {#if checked !== undefined}
-    <button type="button" class="cb" class:on={checked === true} class:mix={checked === 'mixed'}
-      role="checkbox" aria-checked={checked} aria-label={'Select ' + fileName}
-      onclick={(event) => { event.stopPropagation(); onToggle?.(event); }}>
-      {#if checked === true}<IconCheck size={14} stroke={3} />{:else if checked === 'mixed'}<IconMinus size={14} stroke={3} />{/if}
-    </button>
+    <Checkbox {checked} size="md" label={'Select ' + fileName} onToggle={(event) => onToggle?.(event)} />
   {/if}
 </span>

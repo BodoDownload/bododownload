@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Segmented from '$lib/ui/Segmented.svelte';
+  import Switch from '$lib/ui/Switch.svelte';
   import { onDestroy } from 'svelte';
   import { IconCheck, IconDesktop, IconGauge, IconHold, IconInfinity, IconLayers, IconMinus, IconMoon, IconPlus, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';
@@ -74,11 +76,8 @@
 
 <section class="set" aria-labelledby="set-appearance">
   <h3 id="set-appearance">Appearance</h3>
-  <div class="seg" role="radiogroup" aria-label="Light or dark">
-    {#each MODES as [value, label, Icon]}
-      <button type="button" role="radio" aria-checked={appearance === value} onclick={() => (appearance = value)}><Icon size={16} />{label}</button>
-    {/each}
-  </div>
+  <Segmented label="Light or dark" value={appearance} onchange={(next) => (appearance = next)}
+    options={MODES.map(([value, label, icon]) => ({ value, label, icon }))} />
   <div class="srow"><span class="sl">Theme</span><span class="swatch-name">{shown?.name}</span></div>
   {#each GROUPS as [group, label]}
     <span class="swatch-group" aria-hidden="true">{label}</span>
@@ -111,28 +110,26 @@
     </div>
     <div class="srow" style="flex-wrap: wrap">
       <span class="sl"><IconGauge size={18} /><span>Speed limit<small>MB/s, shared by all downloads.</small></span></span>
-      <div class="seg limit" role="radiogroup" aria-label="Speed limit">
-        <button type="button" role="radio" aria-checked={limitMb === null && !otherOpen} aria-label="No limit"
-          onclick={() => { otherOpen = false; onSpeedLimit(null); }}><IconInfinity size={17} /></button>
-        {#each PRESETS as preset}
-          <button type="button" role="radio" aria-checked={limitMb === preset && !otherOpen}
-            onclick={() => { otherOpen = false; onSpeedLimit(preset * MB); }}>{preset}</button>
-        {/each}
-        {#if custom}
-          <label class="segin" data-on="true">
-            <input type="text" inputmode="decimal" aria-label="Custom speed limit in MB/s" placeholder="MB/s"
-              bind:this={otherInput} bind:value={otherDraft} onblur={commitOther}
-              onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitOther(); otherInput?.blur(); } }}>
-          </label>
-        {:else}
-          <button type="button" role="radio" aria-checked="false"
-            onclick={async () => { otherOpen = true; otherDraft = ''; await Promise.resolve(); otherInput?.focus(); }}>Other</button>
-        {/if}
-      </div>
+      <Segmented class="limit" label="Speed limit" iconSize={17} value={otherOpen ? undefined : (limitMb ?? 0)}
+        onchange={(next) => { otherOpen = false; onSpeedLimit(next ? next * MB : null); }}
+        options={[{ value: 0, icon: IconInfinity, ariaLabel: 'No limit' }, ...PRESETS.map(preset => ({ value: preset, label: String(preset) }))]}>
+        {#snippet after()}
+          {#if custom}
+            <label class="segin" data-on="true">
+              <input type="text" inputmode="decimal" aria-label="Custom speed limit in MB/s" placeholder="MB/s"
+                bind:this={otherInput} bind:value={otherDraft} onblur={commitOther}
+                onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitOther(); otherInput?.blur(); } }}>
+            </label>
+          {:else}
+            <button type="button" role="radio" aria-checked="false" tabindex="-1"
+              onclick={async () => { otherOpen = true; otherDraft = ''; await Promise.resolve(); otherInput?.focus(); }}><span>Other</span></button>
+          {/if}
+        {/snippet}
+      </Segmented>
     </div>
     <div class="srow">
       <span class="sl" id="hold-label"><IconHold size={18} /><span>Hold the queue<small>{engine.queueHeld ? 'Up next waits until you release it.' : 'Up next starts as soon as there is room.'}</small></span></span>
-      <button type="button" class="switch" role="switch" aria-checked={engine.queueHeld} aria-labelledby="hold-label" onclick={() => onHold(!engine?.queueHeld)}></button>
+      <Switch checked={engine.queueHeld} labelledby="hold-label" onchange={(next) => onHold(next)} />
     </div>
   {/if}
   <div class="srow">
@@ -145,3 +142,10 @@
     </span>
   </div>
 </section>
+
+<style>
+  :global(.seg.limit) { width: 100%; }
+  .segin input { width: 100%; height: 100%; border: 0; background: transparent; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0 6px; }
+  .segin input:focus { outline: none; }
+  .segin:focus-within { box-shadow: inset 0 0 0 2px var(--ink); }
+</style>

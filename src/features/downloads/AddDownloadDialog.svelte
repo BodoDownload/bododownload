@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Segmented from '$lib/ui/Segmented.svelte';
   import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { untrack } from 'svelte';
@@ -329,16 +330,9 @@
           {#if devices.length && !incoming?.offerId}
             <div class="field">
               <span id="download-on">Download on</span>
-              <div class="seg on-device" role="radiogroup" aria-labelledby="download-on">
-                <button type="button" role="radio" aria-checked={target === ''} onclick={() => (target = '')}>
-                  {#if platform === 'android'}<IconPhone size={17} />{:else}<IconDesktop size={17} />{/if}<span>This {platform === 'android' ? 'phone' : 'computer'}</span>
-                </button>
-                {#each devices as device (device.id)}
-                  <button type="button" role="radio" aria-checked={target === device.id} title={device.deviceName} onclick={() => (target = device.id)}>
-                    <IconLaptop size={17} /><span>{device.deviceName}</span>
-                  </button>
-                {/each}
-              </div>
+              <Segmented class="on-device" labelledby="download-on" iconSize={17} value={target} onchange={(next) => (target = next)}
+                options={[{ value: '', icon: platform === 'android' ? IconPhone : IconDesktop, label: 'This ' + (platform === 'android' ? 'phone' : 'computer') },
+                  ...devices.map(device => ({ value: device.id, icon: IconLaptop, label: device.deviceName, title: device.deviceName }))]} />
               {#if targetDevice}<small>{targetDevice.deviceName} downloads it into its own folder. You can follow it here.</small>{/if}
             </div>
           {/if}
@@ -402,9 +396,7 @@
 
   .link-controls :global(.paste-link) { flex: none; align-self: center; }
 
-  .on-device { flex-wrap: wrap; }
-  .on-device button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
-  .on-device button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.seg.on-device) { flex-wrap: wrap; }
 
   .paste-feedback:not(:empty) {
     display: block;

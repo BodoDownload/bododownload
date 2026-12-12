@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Switch from '$lib/ui/Switch.svelte';
+  import Checkbox from '$lib/ui/Checkbox.svelte';
   import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { onMount, tick } from 'svelte';
@@ -772,7 +774,7 @@
       <button type="button" class="sh-icon" aria-label={(all ? 'Deselect ' : 'Select ') + section.label.toLowerCase()}
         onclick={() => toggleGroup(section.items)}>
         <section.icon size={16} />
-        <span class="cb" class:on={all} class:mix={some && !all}>{#if all}<IconCheck size={12} stroke={3} />{:else if some}<IconMinus size={12} stroke={3} />{/if}</span>
+        <Checkbox checked={all ? true : some ? 'mixed' : false} />
       </button>
       {section.label} <em>{section.key === 'done' ? completed.length : section.items.length}</em>
     </h2>
@@ -869,9 +871,7 @@
     <div class="bulk on-dark" role="toolbar" aria-label="Selected downloads">
       <button type="button" class="bb" aria-label="Clear selection" data-tip="Clear (Esc)" onclick={clearSelection}><IconClose size={19} /></button>
       <button type="button" class="count" aria-label={allState === true ? 'Select none' : 'Select all'} onclick={selectAll}>
-        <span class="cb" class:on={allState === true} class:mix={allState === 'mixed'}>
-          {#if allState === true}<IconCheck size={12} stroke={3} />{:else if allState === 'mixed'}<IconMinus size={12} stroke={3} />{/if}
-        </span>{selectedIds.size}
+        <Checkbox checked={allState} />{selectedIds.size}
       </button>
       {#if canPauseSel}<button type="button" class="bb" aria-label="Pause selected" data-tip="Pause" onclick={() => bulk('pause', selection)}><IconPause size={19} /></button>{/if}
       {#if canResumeSel}<button type="button" class="bb" aria-label="Resume selected" data-tip="Resume" onclick={() => bulk('resume', selection)}><IconPlay size={19} /></button>{/if}
@@ -1049,7 +1049,7 @@
       {:else}
         <div class="srow delete-files">
           <span class="sl" id="delete-files-label">Also delete the files<small>{deleteFiles ? 'Files go to the Trash.' : 'Files stay where they are.'}</small></span>
-          <button type="button" class="switch" role="switch" aria-checked={deleteFiles} aria-labelledby="delete-files-label" onclick={() => (deleteFiles = !deleteFiles)}></button>
+          <Switch checked={deleteFiles} labelledby="delete-files-label" onchange={(next) => (deleteFiles = next)} />
         </div>
       {/if}
       <div class="dialog-foot">

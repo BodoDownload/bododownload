@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Switch from '$lib/ui/Switch.svelte';
   import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { onDestroy, onMount } from 'svelte';
@@ -267,8 +268,7 @@
     <div class="srow">
       <span class="sl" id="receive-label"><IconLaptop size={18} /><span>Let my devices send downloads here
         <small>{receive?.running ? `${receive.deviceName} downloads what your phone sends.` : receive?.enabled ? 'Waiting for a local network.' : 'Off. Nothing on the network can reach BodoDownload.'}</small></span></span>
-      <button type="button" class="switch" role="switch" aria-checked={receive?.enabled ?? false} aria-labelledby="receive-label"
-        disabled={!receive || switching} onclick={toggleReceiving}></button>
+      <Switch checked={receive?.enabled ?? false} labelledby="receive-label" disabled={!receive || switching} onchange={() => toggleReceiving()} />
     </div>
     {#if receive?.enabled}
       <div class="srow">
@@ -342,8 +342,7 @@
         </div>
         <div class="srow">
           <span class="sl" id="copy-label"><IconFile size={18} /><span>Let it reuse files already here<small>A phone can take a finished file instead of downloading it again.</small></span></span>
-          <button type="button" class="switch" role="switch" aria-checked={allowCopy} aria-labelledby="copy-label"
-            onclick={() => { allowCopy = !allowCopy; void newInvite(); }}></button>
+          <Switch checked={allowCopy} labelledby="copy-label" onchange={(next) => { allowCopy = next; void newInvite(); }} />
         </div>
         {#if inviteError}<p class="form-error" role="alert">{inviteError}</p>{/if}
       {/if}

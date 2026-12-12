@@ -70,18 +70,23 @@
     let unlisten: (() => void) | undefined;
     if (native) void listen('browser-download-offer', () => { void next(); }).then(stop => { unlisten = stop; });
     void next();
-    // Fit the window to the card, so it stays small until More options opens.
-    let fit: ResizeObserver | undefined;
+    // Fit the window to the card, so it stays small until More options opens. Each offer gets a
+    // new card, so follow whichever card is shown: watching only the first one left the window
+    // shrunk to the brand when the next offer opened.
+    let card: HTMLElement | undefined;
+    const fit = new ResizeObserver(() => {
+      if (!card?.isConnected) return;
+      const height = Math.ceil(64 + card.scrollHeight);
+      if (native) void getCurrentWindow().setSize(new LogicalSize(420, Math.min(height, screen.availHeight - 80))).catch(() => {});
+    });
     const watch = setInterval(() => {
-      const card = document.querySelector<HTMLElement>('.modal');
-      if (!card || fit) return;
-      fit = new ResizeObserver(() => {
-        const height = Math.ceil(64 + card.scrollHeight);
-        if (native) void getCurrentWindow().setSize(new LogicalSize(420, Math.min(height, screen.availHeight - 80))).catch(() => {});
-      });
+      const shown = document.querySelector<HTMLElement>('.modal') ?? undefined;
+      if (!shown || shown === card) return;
+      if (card) fit.unobserve(card);
+      card = shown;
       fit.observe(card);
     }, 100);
-    return () => { unlisten?.(); clearInterval(watch); fit?.disconnect(); };
+    return () => { unlisten?.(); clearInterval(watch); fit.disconnect(); };
   });
 </script>
 

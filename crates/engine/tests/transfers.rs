@@ -1344,3 +1344,42 @@ async fn second_download_from_one_site_gets_a_fair_share_without_thrashing() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn third_download_from_one_site_starts_while_two_others_share_it() {
+    // Ranges of 8 MiB at about 210 KiB/s each never finish during this test. Both earlier
+    // downloads keep range requests queued for the site, so the third one starts only if a
+    // slot given up for it reaches it rather than the request queued first.
+    let fixture = fixture(64 * MIB, true, Duration::from_millis(300)).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let first = engine
+        .add(request(&fixture, destination.path(), 8))
+        .await
+        .unwrap();
+    observe(&engine, &first.id, |item| item.connections == 8).await;
+    let second = engine
+        .add(request(&fixture, destination.path(), 8))
+        .await
+        .unwrap();
+    observe(&engine, &second.id, |item| item.connections >= 3).await;
+
+    let added = std::time::Instant::now();
+    let third = engine
+        .add(request(&fixture, destination.path(), 8))
+        .await
+        .unwrap();
+    observe(&engine, &third.id, |item| item.bytes_written > 0).await;
+    assert!(
+        added.elapsed() < Duration::from_secs(6),
+        "{:?}",
+        added.elapsed()
+    );
+    observe(&engine, &third.id, |item| item.connections >= 2).await;
+    for id in [&first.id, &second.id, &third.id] {
+        let item = engine.download(id).unwrap();
+        assert_eq!(item.state, DownloadState::Downloading);
+        assert!(item.connections >= 2, "{} connections", item.connections);
+    }
+}

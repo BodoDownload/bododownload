@@ -16,7 +16,7 @@ use model::{now_ms, segments_for, tail_split_counts, Record, RemoteAdmission, Va
 use queue::{Control, Queue, Run};
 use rate_limit::RateLimit;
 use reqwest::{redirect, Client, Url};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -28,7 +28,7 @@ use store::{
     sync_directory_async, Store,
 };
 use tokio::runtime::Handle;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -1149,9 +1149,24 @@ fn invalid_missing_stage(error: Error) -> Error {
 
 /// A connection limit that knows which download holds and waits for each slot. One download
 /// holding every connection to a site would otherwise keep the next one from even checking its link.
+///
+/// A freed slot goes to a chosen waiter, not the one that queued first: downloads that already
+/// hold connections keep range requests queued, and a slot given up for a newcomer must reach it.
 pub(crate) struct Pool {
-    semaphore: Arc<Semaphore>,
-    shares: Mutex<HashMap<String, Share>>,
+    state: Mutex<PoolState>,
+}
+
+struct PoolState {
+    free: usize,
+    shares: HashMap<String, Share>,
+    waiters: VecDeque<Waiter>,
+    next_ticket: u64,
+}
+
+struct Waiter {
+    ticket: u64,
+    key: String,
+    grant: oneshot::Sender<Slot>,
 }
 
 #[derive(Default)]
@@ -1164,71 +1179,129 @@ struct Share {
     promised: usize,
 }
 
+impl PoolState {
+    /// Forget a key that neither holds nor waits for a slot.
+    fn tidy(&mut self, key: &str) {
+        if self
+            .shares
+            .get(key)
+            .is_some_and(|share| share.held == 0 && share.waiting == 0)
+        {
+            self.shares.remove(key);
+        }
+    }
+
+    /// The waiter a freed slot goes to: one a slot was promised to first, then the one whose
+    /// download holds the fewest slots, the earliest on a tie.
+    fn next_waiter(&self) -> Option<usize> {
+        self.waiters
+            .iter()
+            .enumerate()
+            .min_by_key(|(index, waiter)| {
+                let share = &self.shares[&waiter.key];
+                (share.promised == 0, share.held, *index)
+            })
+            .map(|(index, _)| index)
+    }
+}
+
 impl Pool {
     fn new(size: usize) -> Arc<Self> {
         Arc::new(Self {
-            semaphore: Arc::new(Semaphore::new(size)),
-            shares: Mutex::new(HashMap::new()),
+            state: Mutex::new(PoolState {
+                free: size,
+                shares: HashMap::new(),
+                waiters: VecDeque::new(),
+                next_ticket: 0,
+            }),
         })
     }
 
-    fn shares(&self) -> MutexGuard<'_, HashMap<String, Share>> {
-        self.shares.lock().expect("pool poisoned")
+    fn state(&self) -> MutexGuard<'_, PoolState> {
+        self.state.lock().expect("pool poisoned")
+    }
+
+    fn slot(self: &Arc<Self>, key: String) -> Slot {
+        Slot {
+            pool: Arc::clone(self),
+            key,
+            releasing: std::sync::atomic::AtomicBool::new(false),
+        }
     }
 
     /// Requests without a download (link checks) share one key and hold nothing for long.
     async fn acquire(self: &Arc<Self>, key: &str, stop: &CancellationToken) -> Result<Slot> {
-        struct Waiting<'a>(&'a Pool, &'a str);
-        impl Drop for Waiting<'_> {
+        /// Leaves the queue when the wait ends without a slot.
+        struct Queued<'a>(&'a Pool, u64);
+        impl Drop for Queued<'_> {
             fn drop(&mut self) {
-                let mut shares = self.0.shares();
-                let share = shares.entry(self.1.to_owned()).or_default();
+                let mut state = self.0.state();
+                let Some(index) = state
+                    .waiters
+                    .iter()
+                    .position(|waiter| waiter.ticket == self.1)
+                else {
+                    return;
+                };
+                let waiter = state.waiters.remove(index).expect("queued waiter");
+                let share = state.shares.get_mut(&waiter.key).expect("waiting share");
                 share.waiting -= 1;
                 share.promised = share.promised.min(share.waiting);
+                state.tidy(&waiter.key);
             }
         }
-        let permit = match self.semaphore.clone().try_acquire_owned() {
-            Ok(permit) => permit,
-            Err(_) => {
-                self.shares().entry(key.to_owned()).or_default().waiting += 1;
-                let waiting = Waiting(self, key);
-                let permit = acquire(self.semaphore.clone(), stop).await?;
-                {
-                    let mut shares = self.shares();
-                    let share = shares.entry(key.to_owned()).or_default();
-                    share.promised = share.promised.saturating_sub(1);
-                }
-                drop(waiting);
-                permit
+
+        let (mut granted, ticket) = {
+            let mut guard = self.state();
+            let state = &mut *guard;
+            let share = state.shares.entry(key.to_owned()).or_default();
+            if state.free > 0 {
+                share.held += 1;
+                state.free -= 1;
+                return Ok(self.slot(key.to_owned()));
             }
+            share.waiting += 1;
+            let (grant, granted) = oneshot::channel();
+            let ticket = state.next_ticket;
+            state.next_ticket += 1;
+            state.waiters.push_back(Waiter {
+                ticket,
+                key: key.to_owned(),
+                grant,
+            });
+            (granted, ticket)
         };
-        self.shares().entry(key.to_owned()).or_default().held += 1;
-        Ok(Slot {
-            pool: Arc::clone(self),
-            key: key.to_owned(),
-            releasing: std::sync::atomic::AtomicBool::new(false),
-            _permit: permit,
-        })
+        // Declared after the receiver, so it leaves the queue before a slot sent too late is
+        // dropped with the receiver and handed on.
+        let _queued = Queued(self, ticket);
+        tokio::select! {
+            biased;
+            _ = stop.cancelled() => Err(Error::Stopped),
+            slot = &mut granted => slot.map_err(|_| Error::Worker),
+        }
     }
 
     /// Promise this slot to a waiting download that holds at least two fewer slots than `key`.
     /// The gap of two stops two downloads from trading the same slot back and forth.
     fn yield_from(&self, slot: &Slot) -> bool {
         let key = slot.key.as_str();
-        let mut shares = self.shares();
-        let mine = shares
+        let mut state = self.state();
+        let mine = state
+            .shares
             .get(key)
             .map_or(0, |share| share.held - share.releasing);
-        let Some(other) = shares
+        let Some(other) = state
+            .shares
             .iter_mut()
             .filter(|(other, share)| other.as_str() != key && share.waiting > share.promised)
             .map(|(_, share)| share)
-            .find(|share| share.held + share.promised + 2 <= mine)
+            .filter(|share| share.held + share.promised + 2 <= mine)
+            .min_by_key(|share| share.held + share.promised)
         else {
             return false;
         };
         other.promised += 1;
-        drop(shares);
+        drop(state);
         self.release(slot);
         true
     }
@@ -1239,33 +1312,42 @@ impl Pool {
             .releasing
             .swap(true, std::sync::atomic::Ordering::Relaxed)
         {
-            if let Some(share) = self.shares().get_mut(&slot.key) {
+            if let Some(share) = self.state().shares.get_mut(&slot.key) {
                 share.releasing += 1;
             }
         }
     }
 }
 
-/// One held slot of a pool; giving it back updates the pool's accounting.
+/// One held slot of a pool; giving it back hands it to the next waiter.
 pub(crate) struct Slot {
     pool: Arc<Pool>,
     key: String,
     releasing: std::sync::atomic::AtomicBool,
-    _permit: OwnedSemaphorePermit,
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        let mut shares = self.pool.shares();
-        if let Some(share) = shares.get_mut(&self.key) {
+        let mut state = self.pool.state();
+        if let Some(share) = state.shares.get_mut(&self.key) {
             share.held -= 1;
             if *self.releasing.get_mut() {
                 share.releasing -= 1;
             }
-            if share.held == 0 && share.waiting == 0 {
-                shares.remove(&self.key);
-            }
         }
+        state.tidy(&self.key);
+        let Some(index) = state.next_waiter() else {
+            state.free += 1;
+            return;
+        };
+        let waiter = state.waiters.remove(index).expect("chosen waiter");
+        let share = state.shares.get_mut(&waiter.key).expect("waiting share");
+        share.waiting -= 1;
+        share.promised = share.promised.saturating_sub(1);
+        share.held += 1;
+        drop(state);
+        // A waiter that stopped in between drops this slot, which hands it on again.
+        let _ = waiter.grant.send(self.pool.slot(waiter.key));
     }
 }
 
@@ -1291,14 +1373,6 @@ impl Permits {
         } else {
             false
         }
-    }
-}
-
-async fn acquire(pool: Arc<Semaphore>, stop: &CancellationToken) -> Result<OwnedSemaphorePermit> {
-    tokio::select! {
-        biased;
-        _ = stop.cancelled() => Err(Error::Stopped),
-        permit = pool.acquire_owned() => permit.map_err(|_| Error::Worker),
     }
 }
 
@@ -1377,4 +1451,55 @@ fn available_name(
         }
     }
     Err(Error::NameCollision)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn slot_given_up_for_a_newcomer_skips_requests_queued_before_it() {
+        let pool = Pool::new(8);
+        let stop = CancellationToken::new();
+        let mut first = Vec::new();
+        for _ in 0..3 {
+            first.push(pool.acquire("first", &stop).await.unwrap());
+        }
+        let mut second = Vec::new();
+        for _ in 0..5 {
+            second.push(pool.acquire("second", &stop).await.unwrap());
+        }
+        let wait = |key: &'static str| {
+            let pool = Arc::clone(&pool);
+            let stop = stop.clone();
+            tokio::spawn(async move { pool.acquire(key, &stop).await })
+        };
+        // Both holders queue range requests before the newcomer checks its link.
+        let queued = [wait("first"), wait("first"), wait("second")];
+        tokio::task::yield_now().await;
+        let newcomer = wait("");
+        tokio::task::yield_now().await;
+
+        let slot = second.pop().unwrap();
+        assert!(pool.yield_from(&slot));
+        drop(slot);
+        let granted = tokio::time::timeout(Duration::from_secs(1), newcomer)
+            .await
+            .expect("the newcomer did not get the slot")
+            .unwrap()
+            .unwrap();
+        assert_eq!(granted.key, "");
+        assert!(queued.iter().all(|task| !task.is_finished()));
+
+        // No other download is now two or more slots behind, so nothing more is given up.
+        assert!(!pool.yield_from(&second[0]));
+        stop.cancel();
+        for task in queued {
+            assert!(matches!(task.await.unwrap(), Err(Error::Stopped)));
+        }
+        drop((first, second, granted));
+        let state = pool.state();
+        assert_eq!(state.free, 8);
+        assert!(state.shares.is_empty() && state.waiters.is_empty());
+    }
 }

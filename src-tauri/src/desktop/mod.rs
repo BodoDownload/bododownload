@@ -3,6 +3,7 @@ mod notifications;
 #[cfg(target_os = "macos")]
 mod tray;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{App, AppHandle, Builder, Manager, Wry};
 
 pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
@@ -33,6 +34,13 @@ pub(crate) const OFFER_WINDOW: &str = "offer";
 /// there is registered at once, so the next offer finds it instead of building a second one.
 /// Building it inside the single-instance callback (Windows' cross-process message) left it blank.
 fn open_offer_window(app: &AppHandle) {
+    // On Windows, building a webview pumps messages while WebView2 starts, so the next offer's
+    // launch can arrive in the middle of this build, on this same thread. Building a second
+    // window then broke both. The window being built shows every queued offer once it loads.
+    static BUILDING: AtomicBool = AtomicBool::new(false);
+    if BUILDING.load(Ordering::Acquire) {
+        return;
+    }
     if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
         let _ = window.unminimize();
         let _ = window.show();
@@ -51,8 +59,10 @@ fn open_offer_window(app: &AppHandle) {
     .minimizable(false)
     .always_on_top(true)
     .center()
-    .focused(true)
-    .build();
+    .focused(true);
+    BUILDING.store(true, Ordering::Release);
+    let built = built.build();
+    BUILDING.store(false, Ordering::Release);
     if let Err(error) = built {
         eprintln!("Could not open the download window: {error}");
         open_main_window(app);

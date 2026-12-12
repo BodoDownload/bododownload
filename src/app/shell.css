@@ -70,7 +70,7 @@
 .pbar > span { position: relative; overflow: hidden; flex: 1 1 0; background: var(--fill); }
 .pbar i { position: absolute; inset: 0; background: var(--seg); transition: clip-path 1000ms linear; }
 .pbar i.paused { background: repeating-linear-gradient(135deg, var(--seg) 0 4px, transparent 4px 7px); }
-.pbar i.failed { background: var(--danger, #e5484d); }
+.pbar i.failed { background: var(--danger); }
 @media (prefers-reduced-motion: reduce) {
   .pbar i { transition: none; }
 }

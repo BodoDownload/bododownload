@@ -45,7 +45,7 @@
   [data-variant='on-chrome'], [data-variant='on-chrome-danger'] { color: inherit; }
   [data-variant='on-chrome-danger'] { color: color-mix(in srgb, var(--danger) 80%, var(--on-chrome)); }
   :global([data-group='mono']) [data-variant='on-chrome-danger'] { color: var(--on-chrome); }
-  [data-variant='overlay'] { background: color-mix(in srgb, #000 50%, transparent); color: #fff; }
+  [data-variant='overlay'] { background: var(--veil); color: var(--on-veil); }
   @media (hover: hover) and (pointer: fine) {
     [data-variant='plain']:hover:not(:disabled), [data-variant='soft']:hover:not(:disabled) { background: var(--fill-2); }
     [data-variant^='on-chrome']:hover:not(:disabled) { background: color-mix(in srgb, var(--on-chrome) 12%, transparent); }

@@ -37,9 +37,9 @@
 .row .meta svg { flex: none; }
 .row .pct { font-size: 22px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; flex: none; }
 .row .actions { display: flex; gap: 6px; flex: none; }
-.row.landed { animation: landed 1.4s var(--ease-out); }
+.row.landed { animation: landed var(--dur-finished-flash) var(--ease-out); }
 @keyframes landed { 0% { background: var(--accent); } 100% { background: var(--surface); } }
-.row.entering { animation: enter 240ms var(--ease-out); }
+.row.entering { animation: enter var(--dur-row-enter) var(--ease-out); }
 @keyframes enter { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 
 /* ───────── Section header */
@@ -68,7 +68,7 @@
 .swipe .under .act i { display: flex; transition: transform 160ms var(--ease-out); }
 .swipe .under .act.armed i { transform: scale(1.12); }
 .swipe .under .lead { background: var(--chrome); color: var(--on-chrome); }
-.swipe .under .trail { margin-left: auto; background: var(--danger); color: #fff; }
+.swipe .under .trail { margin-left: auto; background: var(--danger); color: var(--on-danger); }
 .swipe > .row { touch-action: pan-y; will-change: transform; }
 
 /* ───────── Reduced motion: movement becomes a short fade */

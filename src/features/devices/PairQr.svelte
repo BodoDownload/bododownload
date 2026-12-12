@@ -10,11 +10,11 @@
 
 <span class="qr" style:width={size + 'px'} style:height={size + 'px'}>
   <svg viewBox={`0 0 ${qr.size} ${qr.size}`} shape-rendering="crispEdges" role="img" aria-label="Pairing code">
-    <path d={path} fill="#111110" />
+    <path d={path} fill="#111110" /> <!-- design-lint: allow QR codes scan best as black on white -->
   </svg>
 </span>
 
 <style>
-  .qr { display: block; padding: 14px; border-radius: 22px; background: #fff; box-shadow: var(--e1); flex: none; }
+  .qr { display: block; padding: 14px; border-radius: 22px; background: #fff; box-shadow: var(--e1); flex: none; } /* design-lint: allow QR codes scan best as black on white */
   svg { display: block; width: 100%; height: 100%; }
 </style>

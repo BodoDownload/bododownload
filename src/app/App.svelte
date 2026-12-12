@@ -1,5 +1,6 @@
 <script lang="ts">
   import './shell.css';
+  import { DURATION } from '$lib/design/tokens';
   import '$features/downloads/downloads.css';
   import ActionSheet from '$lib/ui/ActionSheet.svelte';
   import SheetAction from '$lib/ui/SheetAction.svelte';
@@ -227,7 +228,7 @@
     }
     if (arrived.length) {
       landed = new Set([...landed, ...arrived]);
-      setTimeout(() => { landed = new Set([...landed].filter(id => !arrived.includes(id))); }, 1500);
+      setTimeout(() => { landed = new Set([...landed].filter(id => !arrived.includes(id))); }, DURATION.finished_flash + 100);
     }
     const ids = new Set(snapshot.map(item => item.id));
     if ([...selectedIds].some(id => !ids.has(id))) selectedIds = new Set([...selectedIds].filter(id => ids.has(id)));

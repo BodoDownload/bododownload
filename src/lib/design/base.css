@@ -19,6 +19,11 @@
   --danger-tint: color-mix(in srgb, var(--danger) 14%, var(--surface));
   --chrome: var(--ink); --on-chrome: var(--bg);
   --on-danger: #fff;
+  /* Fixed roles over photos and dimmed backgrounds: the same in every theme. */
+  --scrim: color-mix(in srgb, #000 28%, transparent);
+  --veil: color-mix(in srgb, #000 50%, transparent);
+  --veil-strong: color-mix(in srgb, #000 55%, transparent);
+  --on-veil: #fff;
 
   font-family: var(--font);
   color: var(--ink);

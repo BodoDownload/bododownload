@@ -77,6 +77,8 @@
   --e4: 0 24px 64px color-mix(in srgb, #000 25%, transparent), 0 0 0 1px var(--line);
   --e-knob: 0 1px 3px rgba(0, 0, 0, .25);
   --e-segment: 0 1px 2px color-mix(in srgb, #000 14%, transparent);
+  --e-drawer: -1px 0 0 var(--line), -24px 0 48px color-mix(in srgb, #000 14%, transparent);
+  --e-sheet: 0 -12px 40px color-mix(in srgb, #000 16%, transparent);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);

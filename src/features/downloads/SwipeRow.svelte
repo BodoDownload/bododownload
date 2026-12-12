@@ -10,6 +10,7 @@
   // Long-press (500 ms) opens the action sheet. Vertical drags scroll.
   import type { Snippet } from 'svelte';
   import { prefersReducedMotion } from '$lib/format/flow';
+  import { DURATION, GESTURE } from '$lib/design/tokens';
 
   let { lead, trail, onLongPress, children }: {
     lead?: SwipeAction;
@@ -18,7 +19,9 @@
     children: Snippet;
   } = $props();
 
-  const OPEN = 84, FULL = 0.55, FLING = 0.6, FLING_MIN = 0.3, SLOP = 8, HOLD = 500;
+  const OPEN = GESTURE.swipe_open_px, FULL = GESTURE.swipe_full_ratio, FLING = GESTURE.swipe_fling_px_per_ms;
+  const FLING_MIN = GESTURE.swipe_fling_min_ratio, HOLD = GESTURE.long_press_ms;
+  const SLOP = 8; // px a finger may wander before a press becomes a drag
   let box = $state<HTMLDivElement>();
   let dx = $state(0);
   let dragging = $state(false);
@@ -31,14 +34,14 @@
     const row = content();
     if (!row) return;
     dx = value;
-    row.style.transition = animate ? `transform ${prefersReducedMotion() ? 150 : 300}ms cubic-bezier(0.32,0.72,0,1)` : 'none';
+    row.style.transition = animate ? `transform ${prefersReducedMotion() ? 150 : DURATION.row_move}ms var(--ease-drawer)` : 'none';
     row.style.transform = value ? `translateX(${value}px)` : '';
   }
 
   function damp(value: number, limit: number) {
     // Rubber-band past the available action: movement slows the further you pull.
     const sign = Math.sign(value), abs = Math.abs(value);
-    return abs <= limit ? value : sign * (limit + Math.pow(abs - limit, 0.7));
+    return abs <= limit ? value : sign * (limit + Math.pow(abs - limit, GESTURE.overdrag_exponent));
   }
 
   function down(event: PointerEvent) {

@@ -371,10 +371,10 @@
   :global(html.scanning body *) { visibility: hidden; }
   :global(html.scanning .scan-layer), :global(html.scanning .scan-layer *) { visibility: visible; }
   .scan-layer { position: fixed; inset: 0; z-index: 200; pointer-events: auto; display: grid; place-items: center; }
-  .scan-frame { width: min(68vw, 280px); aspect-ratio: 1; border-radius: 28px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .55); outline: 3px solid #fff; outline-offset: -3px; }
-  .scan-hint { position: absolute; top: calc(50% + min(34vw, 140px) + 24px); left: 24px; right: 24px; margin: 0; text-align: center; color: #fff; font-size: 15px; line-height: 21px; font-weight: 500; }
+  .scan-frame { width: min(68vw, 280px); aspect-ratio: 1; border-radius: 28px; box-shadow: 0 0 0 100vmax var(--veil-strong); outline: 3px solid var(--on-veil); outline-offset: -3px; }
+  .scan-hint { position: absolute; top: calc(50% + min(34vw, 140px) + 24px); left: 24px; right: 24px; margin: 0; text-align: center; color: var(--on-veil); font-size: 15px; line-height: 21px; font-weight: 500; }
   .scan-layer :global(.scan-close) { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px); right: 16px; }
-  @media (prefers-reduced-motion: no-preference) { .scan-frame { transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1); @starting-style { opacity: 0; } } }
+  @media (prefers-reduced-motion: no-preference) { .scan-frame { transition: opacity 200ms var(--ease-out); @starting-style { opacity: 0; } } }
 
   .dev { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 8px 8px 10px; border-radius: var(--r-l, 16px); background: var(--surface); box-shadow: var(--e1); }
   .dev.off .dtile { opacity: .5; }

@@ -30,8 +30,8 @@
 {/if}
 
 <style>
-  .scrim { position: fixed; inset: 0; z-index: 70; background: color-mix(in srgb, #000 28%, transparent); animation: fade 200ms ease; }
-  .drawer { position: fixed; z-index: 71; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--sheet); box-shadow: -1px 0 0 var(--line), -24px 0 48px color-mix(in srgb, #000 14%, transparent); display: flex; flex-direction: column; animation: drawer-in var(--dur-drawer) var(--ease-drawer); }
+  .scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); animation: fade 200ms ease; }
+  .drawer { position: fixed; z-index: 71; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--sheet); box-shadow: var(--e-drawer); display: flex; flex-direction: column; animation: drawer-in var(--dur-drawer) var(--ease-drawer); }
   .drawer .head { display: flex; align-items: center; gap: var(--space-3); padding: 18px 18px 10px var(--space-6); }
   .drawer h2 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; flex: 1; }
   .body { display: flex; flex-direction: column; gap: 26px; }

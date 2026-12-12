@@ -56,7 +56,7 @@
 </Dialog.Root>
 
 <style>
-  .overlay { position: fixed; inset: 0; z-index: 70; background: color-mix(in srgb, #000 28%, transparent); }
+  .overlay { position: fixed; inset: 0; z-index: 70; background: var(--scrim); }
   .modal { position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; overflow-x: hidden; border-radius: 22px; background: var(--sheet); box-shadow: var(--e4); padding: var(--space-6); animation: modal-in 200ms var(--ease-out); }
   [data-size='sm'] { width: min(400px, calc(100vw - 32px)); }
   [data-size='lg'] { width: min(520px, calc(100vw - 32px)); }

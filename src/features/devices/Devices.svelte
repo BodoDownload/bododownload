@@ -1,10 +1,5 @@
 <script lang="ts">
-  import Modal from '$lib/ui/Modal.svelte';
-  import ModalFooter from '$lib/ui/ModalFooter.svelte';
-  import Stat from '$lib/ui/Stat.svelte';
-  import Switch from '$lib/ui/Switch.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import IconButton from '$lib/ui/IconButton.svelte';
+  import { Button, IconButton, Modal, ModalFooter, Stat, Switch } from '$lib/ui';
   import { onDestroy, onMount } from 'svelte';
   import { Dialog } from 'bits-ui';
   import { IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';

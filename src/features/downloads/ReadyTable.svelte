@@ -1,8 +1,5 @@
 <script lang="ts">
-  import Chip from '$lib/ui/Chip.svelte';
-  import Stat from '$lib/ui/Stat.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import IconButton from '$lib/ui/IconButton.svelte';
+  import { Button, Chip, IconButton, Stat } from '$lib/ui';
   import MidName from '$features/downloads/MidName.svelte';
   import KindTile from '$features/downloads/KindTile.svelte';
   import { IconFolder, IconSave, IconSearch, IconSortDown, IconSortUp, IconClose, KIND_ICON } from '$lib/icons';

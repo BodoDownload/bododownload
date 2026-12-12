@@ -1,6 +1,6 @@
 <script lang="ts">
   import { KIND_ICON } from '$lib/icons';
-  import Checkbox from '$lib/ui/Checkbox.svelte';
+  import { Checkbox } from '$lib/ui';
   import { kindOf } from '$lib/format/flow';
 
   let { fileName, onFill = false, size = 22, checked, onToggle }: {

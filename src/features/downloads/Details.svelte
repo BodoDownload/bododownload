@@ -1,6 +1,5 @@
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import IconButton from '$lib/ui/IconButton.svelte';
+  import { Button, IconButton } from '$lib/ui';
   import KindTile from '$features/downloads/KindTile.svelte';
   import { IconCopy, IconFolder, IconLink, IconPause, IconPlay, IconRetry, IconSave, IconTrash } from '$lib/icons';
   import { KIND_LABEL, kindOf, secondsLeft, timeLeft } from '$lib/format/flow';

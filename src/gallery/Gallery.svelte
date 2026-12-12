@@ -1,11 +1,12 @@
 <!--
-  Every Flow component in every state, on any theme. This replaces static design boards: it renders
+  Every Flow component, its main states, and the motion tokens, on any theme. This replaces static design boards: it renders
   the real components with the real tokens, so it can't drift from the app.
 -->
 <script lang="ts">
   import tokens from '../../design/tokens.json';
   import { THEMES, applyTheme, themeById } from '$lib/design/theme';
-  import { Button, Checkbox, Chip, IconButton, Menu, Modal, ModalFooter, ModalText, Segmented, SheetAction, Stat, Stepper, Switch, Toast } from '$lib/ui';
+  import { ActionSheet, Button, Checkbox, Chip, FloatingBar, IconButton, Menu, Modal, ModalFooter, ModalText, Panel, Segmented, SheetAction, Stat, Stepper, Switch, Toast } from '$lib/ui';
+  import { DURATION } from '$lib/design/tokens';
   import { IconClock, IconClose, IconCopy, IconDesktop, IconDown, IconFolder, IconGauge, IconInfo, IconMoon, IconPause, IconPlay, IconSettings, IconSun, IconTrash, KIND_ICON } from '$lib/icons';
   import Octopus from '$lib/brand/Octopus.svelte';
 
@@ -21,6 +22,10 @@
   let modalOpen = $state(false);
   let menuAt = $state<{ x: number; y: number }>();
   let toastShown = $state(false);
+  let panelOpen = $state(false);
+  let sheetOpen = $state(false);
+  let barShown = $state(false);
+  let played = $state(0);
 
   const ROLES = ['bg', 'surface', 'sheet', 'ink', 'ink-2', 'mute', 'line', 'fill', 'fill-2', 'accent', 'on-accent', 'danger', 'danger-ink', 'danger-tint', 'chrome', 'on-chrome'];
   const KINDS = Object.keys(KIND_ICON) as (keyof typeof KIND_ICON)[];
@@ -129,10 +134,27 @@
       <Button onclick={() => (modalOpen = true)}>Open modal</Button>
       <Button onclick={(event) => (menuAt = { x: event.clientX, y: event.clientY })}>Open menu</Button>
       <Button onclick={() => { toastShown = true; setTimeout(() => (toastShown = false), 4000); }}>Show toast</Button>
+      <Button onclick={() => (panelOpen = true)}>Open panel</Button>
+      <Button onclick={() => (sheetOpen = true)}>Open action sheet</Button>
+      <Button onclick={() => (barShown = !barShown)}>{barShown ? 'Hide' : 'Show'} selection bar</Button>
     </div>
     <div class="sheet-preview">
       <SheetAction label="Pause" icon={IconPause} onclick={() => {}} /><SheetAction label="Link" icon={IconCopy} onclick={() => {}} />
       <SheetAction label="Details" icon={IconInfo} onclick={() => {}} /><SheetAction label="Delete" icon={IconTrash} danger onclick={() => {}} />
+    </div>
+  </section>
+
+  <section>
+    <h2>Motion</h2>
+    <p class="note">Press Play to run each curve over its token duration.</p>
+    <div class="row"><Button size="sm" onclick={() => played++}>Play</Button></div>
+    {#each Object.keys(tokens.ease) as ease (ease)}
+      <div class="track"><code>--ease-{ease}</code>
+        {#key played}<i style:animation={`gallery-slide var(--dur-drawer) var(--ease-${ease}) both`}></i>{/key}
+      </div>
+    {/each}
+    <div class="durations">
+      {#each Object.entries(DURATION) as [name, ms] (name)}<code>{name.replaceAll('_', '-')}</code><span>{ms} ms</span>{/each}
     </div>
   </section>
 </main>
@@ -147,6 +169,23 @@
 {#if menuAt}
   <Menu title="design-assets.zip" x={menuAt.x} y={menuAt.y} onClose={() => (menuAt = undefined)}
     items={[{ label: 'Pause', icon: IconPause, run: () => {} }, { label: 'Settings', icon: IconSettings, run: () => {}, kbd: '⌘,' }, 'separator', { label: 'Delete…', icon: IconTrash, danger: true, run: () => {} }]} />
+{/if}
+{#if panelOpen}
+  <Panel title="Download details" onClose={() => (panelOpen = false)}><p>Panel content: Details and Settings use this on desktop.</p></Panel>
+{/if}
+{#if sheetOpen}
+  <ActionSheet title="design-assets.zip" onClose={() => (sheetOpen = false)}>
+    <SheetAction label="Pause" icon={IconPause} onclick={() => (sheetOpen = false)} />
+    <SheetAction label="Link" icon={IconCopy} onclick={() => (sheetOpen = false)} />
+    <SheetAction label="Delete" icon={IconTrash} danger onclick={() => (sheetOpen = false)} />
+  </ActionSheet>
+{/if}
+{#if barShown}
+  <FloatingBar label="Selection">
+    <IconButton label="Clear selection" variant="on-chrome" size="lg" onclick={() => (barShown = false)}><IconClose size={19} /></IconButton>
+    <IconButton label="Pause" variant="on-chrome" size="lg"><IconPause size={19} /></IconButton>
+    <IconButton label="Delete" variant="on-chrome-danger" size="lg"><IconTrash size={19} /></IconButton>
+  </FloatingBar>
 {/if}
 {#if toastShown}<Toast message="Deleted 2 downloads." action={{ label: 'Undo', run: () => (toastShown = false) }} />{/if}
 
@@ -176,5 +215,12 @@
   .radius { box-shadow: inset 0 0 0 1px var(--line); }
   .elev { border-radius: var(--r-md); }
   .segs > :global(*) { width: 300px; }
+  .note { color: var(--ink-2); font-size: 14px; }
+  .track { position: relative; height: 32px; display: flex; align-items: center; border-radius: var(--r-md); background: var(--fill); padding-left: var(--space-3); }
+  .track i { position: absolute; left: 4px; top: 4px; width: 24px; height: 24px; border-radius: var(--r-sm); background: var(--accent); }
+  .track code { position: relative; z-index: 1; margin-left: 40px; }
+  @keyframes -global-gallery-slide { from { transform: translateX(0); } to { transform: translateX(min(600px, 60vw)); } }
+  .durations { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-4); font-size: 13px; }
+  .durations span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
   .sheet-preview { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-3); max-width: 360px; font-size: 11px; font-weight: 600; text-align: center; }
 </style>

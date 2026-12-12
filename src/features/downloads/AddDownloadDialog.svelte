@@ -1,9 +1,5 @@
 <script lang="ts">
-  import Modal from '$lib/ui/Modal.svelte';
-  import ModalFooter from '$lib/ui/ModalFooter.svelte';
-  import Segmented from '$lib/ui/Segmented.svelte';
-  import Button from '$lib/ui/Button.svelte';
-  import IconButton from '$lib/ui/IconButton.svelte';
+  import { Button, IconButton, Modal, ModalFooter, Segmented } from '$lib/ui';
   import { untrack } from 'svelte';
   import { Dialog } from 'bits-ui';
   import { IconFolder as FolderOpen, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from '$lib/icons';

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import IconButton from '$lib/ui/IconButton.svelte';
+  import { IconButton } from '$lib/ui';
   import MidName from '$features/downloads/MidName.svelte';
   import { IconAlert, IconClose, IconGauge, IconLaptop } from '$lib/icons';
   import KindTile from '$features/downloads/KindTile.svelte';

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fails when a component or stylesheet uses a raw colour, curve or duration instead of a design token.
+// Fails when a component or stylesheet uses a raw colour or easing curve instead of a design token.
 // Values belong in design/tokens.json (or as a role in src/lib/design/base.css). A line that really
 // needs a literal (artwork, a QR code) ends with the comment `design-lint: allow <reason>`.
 import { readdirSync, readFileSync, statSync } from 'node:fs';

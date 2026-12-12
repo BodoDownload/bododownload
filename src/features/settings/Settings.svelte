@@ -1,7 +1,5 @@
 <script lang="ts">
-  import Stepper from '$lib/ui/Stepper.svelte';
-  import Segmented from '$lib/ui/Segmented.svelte';
-  import Switch from '$lib/ui/Switch.svelte';
+  import { Segmented, Stepper, Switch } from '$lib/ui';
   import { onDestroy } from 'svelte';
   import { IconCheck, IconDesktop, IconGauge, IconHold, IconInfinity, IconLayers, IconMoon, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';

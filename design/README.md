@@ -18,11 +18,11 @@ The app is Tauri: Rust engine, Svelte webview. Nothing copies a value by hand:
 | `src/lib/design/theme.ts` | Picks a theme (Auto/Light/Dark) and applies its roles at runtime. |
 | `src/lib/ui/` | The components: Button, IconButton, Checkbox, Switch, Segmented, Stepper, Chip, Stat, Modal, Panel, ActionSheet, Menu, Toast, FloatingBar. Import them from `$lib/ui`. |
 | `src/app/shell.css`, `src/features/*` | App layout and feature styles. A style with one owner lives in that component. |
-| `gallery.html` | Every component on every theme. Run `pnpm dev` and open `/gallery.html`. Not part of the app build. |
+| `gallery.html` | Every component, its main states and the motion tokens, on any theme. Run `pnpm dev` and open `/gallery.html`. Not part of the app build. |
 
 Component rules:
 
-- Styles are scoped to the component and read only tokens: no raw colours, curves or durations.
+- Styles are scoped to the component and use tokens: no raw colours or easing curves. `pnpm check` enforces this with `scripts/design/lint.mjs`.
 - Variants and sizes are props rendered as `data-variant` / `data-size`, never classes, so page styles can't reach inside.
 - A `class` passed to a component is for layout around it (margin, flex, position), never its look.
 - Every icon-only control takes a `label`; it becomes the accessible name and the tooltip.

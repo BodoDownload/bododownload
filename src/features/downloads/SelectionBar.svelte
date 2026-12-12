@@ -1,8 +1,6 @@
 <!-- Actions for the selected downloads. The count doubles as select all / none. -->
 <script lang="ts">
-  import Checkbox from '$lib/ui/Checkbox.svelte';
-  import FloatingBar from '$lib/ui/FloatingBar.svelte';
-  import IconButton from '$lib/ui/IconButton.svelte';
+  import { Checkbox, FloatingBar, IconButton } from '$lib/ui';
   import { IconClose, IconPause, IconPlay, IconTrash } from '$lib/icons';
 
   let { count, allState, onClear, onSelectAll, onPause, onResume, onDelete }: {

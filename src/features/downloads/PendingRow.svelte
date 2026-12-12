@@ -1,6 +1,5 @@
 <script lang="ts">
-  import Button from '$lib/ui/Button.svelte';
-  import IconButton from '$lib/ui/IconButton.svelte';
+  import { Button, IconButton } from '$lib/ui';
   import { IconClose, IconLinkOff } from '$lib/icons';
   import { sourceHost } from '$lib/api/downloads';
 

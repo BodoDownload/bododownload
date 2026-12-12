@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use bododownload_engine::{AddRequest, Download, DownloadState, Engine, QueueMove, Settings};
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::{AppHandle, Manager, State};
 
 #[cfg(target_os = "android")]

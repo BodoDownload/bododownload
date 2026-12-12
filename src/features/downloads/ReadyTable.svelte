@@ -132,3 +132,57 @@
     </div>
   {/each}
 </div>
+
+<style>
+  .mini-tile { width: 20px; height: 20px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: color-mix(in srgb, var(--ink) 88%, transparent); }
+
+  /* Ready table */
+  .ready-head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .ready-head h1 { font-size: 40px; font-weight: 600; letter-spacing: -.04em; }
+  .ready-head p { color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .ready-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 20px; background: var(--surface); box-shadow: var(--e1); min-width: 240px; color: var(--mute); }
+  .search input { border: 0; background: transparent; flex: 1; min-width: 0; height: 100%; padding: 0; color: var(--ink); }
+  .search input:focus { outline: none; }
+  .search:focus-within { box-shadow: 0 0 0 2px var(--ink); }
+  .table { border-radius: var(--r-xl); background: var(--surface); box-shadow: var(--e1); overflow: hidden; }
+  .table { container-type: inline-size; }
+  .thead, .trow { display: grid; grid-template-columns: minmax(0, 1fr) 110px 90px 170px 130px 92px; align-items: center; gap: 12px; padding: 0 14px 0 18px; }
+
+  /* The kind tile already shows the kind. Give the name room before squeezing it. */
+  @container (max-width: 960px) {
+    .thead, .trow { grid-template-columns: minmax(0, 1fr) 110px 90px 130px 92px; }
+    .thead > :nth-child(4), .trow > :nth-child(4) { display: none; }
+  }
+  @container (max-width: 780px) {
+    .thead, .trow { grid-template-columns: minmax(0, 1fr) 90px 130px 92px; }
+    .thead > :nth-child(2), .trow > :nth-child(2) { display: none; }
+  }
+  .thead { height: 44px; border-bottom: 1px solid var(--line); }
+  .thead button { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--mute); height: 30px; }
+  .thead button[data-sorted] { color: var(--ink); }
+  .trow { min-height: 64px; border-bottom: 1px solid var(--line); user-select: none; }
+  .trow:last-child { border-bottom: 0; }
+  .trow.selected { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .trow .tname { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .trow .tname :global(.tile) { width: 38px; height: 38px; border-radius: 10px; }
+  .trow .tname b { display: block; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trow .tname small { display: block; font-size: 12px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trow .cell { font-size: 13.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .trow .actions { display: flex; gap: 6px; justify-content: flex-end; }
+
+  /* ───────── Ready table on phones: name, size, action; kind shows in the tile, site in the meta line */
+  /* In the phone layout the name cell follows the phone row: a 40 px tile and a 12 px gap. */
+  :global(.phone) .trow .tname { gap: var(--space-3); }
+  :global(.phone) .trow .tname :global(.tile) { width: 40px; height: 40px; }
+  @media (max-width: 839px) {
+    .ready-head { flex-direction: column; align-items: stretch; gap: 12px; }
+    .search { min-width: 0; height: 44px; }
+    .ready-tools { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+    .thead, .trow { grid-template-columns: minmax(0, 1fr) 72px 44px; gap: 8px; padding: 0 10px 0 12px; }
+    .thead > :nth-child(2), .thead > :nth-child(4), .thead > :nth-child(5),
+    .trow > .cell:nth-child(2), .trow > .cell:nth-child(4), .trow > .cell:nth-child(5) { display: none; }
+    .trow .cell { text-align: right; }
+    .thead > :nth-child(3) { text-align: right; }
+  }
+</style>

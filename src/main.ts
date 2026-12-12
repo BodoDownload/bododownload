@@ -1,6 +1,7 @@
+// Base styles first: app and component styles build on them and may override them.
+import '$lib/design/base.css';
 import { mount } from 'svelte';
 import App from './app/App.svelte';
-import '$lib/design/flow.css';
 
 const target = document.getElementById('app');
 if (target) {

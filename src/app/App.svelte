@@ -1,4 +1,6 @@
 <script lang="ts">
+  import './shell.css';
+  import '$features/downloads/downloads.css';
   import ActionSheet from '$lib/ui/ActionSheet.svelte';
   import SheetAction from '$lib/ui/SheetAction.svelte';
   import Panel from '$lib/ui/Panel.svelte';

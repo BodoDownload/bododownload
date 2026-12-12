@@ -111,6 +111,13 @@
 </section>
 
 <style>
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 10px; }
+  .swatch { position: relative; aspect-ratio: 1; border-radius: 14px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent); overflow: hidden; }
+  .swatch-group { display: block; margin: 12px 0 8px; font-size: 12px; font-weight: 600; color: var(--mute); }
+  .swatch i { position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; border-radius: 6px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.9); }
+  .swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+  .swatch-name { font-size: 13px; color: var(--ink-2); }
+
   :global(.speed-limit) { width: 100%; }
   .segin input { width: 100%; height: 100%; border: 0; background: transparent; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0 6px; }
   .segin input:focus { outline: none; }

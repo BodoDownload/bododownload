@@ -92,3 +92,26 @@
     <dt>Saved to</dt><dd>{platform === 'android' ? 'App storage' : item.directory}</dd>
   </dl>
 </section>
+
+<style>
+  /* Details */
+  .dsec { display: flex; flex-direction: column; gap: 10px; }
+  .dsec h3 { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+  .dfile { display: flex; align-items: center; gap: 14px; }
+  .dfile b { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .state-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: 600; background: var(--fill); margin-top: 6px; }
+  .state-pill.failed { background: var(--danger-tint); color: var(--danger-ink); }
+  .state-pill.completed { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .byte-grid { display: grid; grid-template-columns: repeat(42, minmax(0, 1fr)); gap: 2px; }
+  .byte-grid span { height: 12px; border-radius: 2px; background: var(--fill-2); }
+  .byte-grid .received { background: var(--ink); }
+  .byte-grid .writing { background: var(--accent); }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--mute); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; background: var(--fill-2); vertical-align: -1px; }
+  .legend .received { background: var(--ink); }
+  .legend .writing { background: var(--accent); }
+  dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; font-size: 13.5px; }
+  dl.facts dt { color: var(--mute); }
+  dl.facts dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .daction { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>

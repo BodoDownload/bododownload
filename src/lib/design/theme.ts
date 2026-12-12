@@ -1,5 +1,5 @@
 // Runtime theming. Theme values live in design/tokens.json; scripts/design/tokens.mjs turns them
-// into tokens.ts (data) and tokens.css (defaults). flow.css derives the remaining roles
+// into tokens.ts (data) and tokens.css (defaults). base.css derives the remaining roles
 // (ink-2, line, fill, danger tint) with color-mix, so every theme stays consistent.
 import { GLASS_BLUR, THEMES, THEME_PAIRS, type Kind, type Theme } from './tokens';
 

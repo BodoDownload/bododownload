@@ -364,6 +364,25 @@
 </Modal>
 
 <style>
+  details.advanced summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 6px 0; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+  details.advanced summary::-webkit-details-marker { display: none; }
+  details.advanced summary :global(svg) { transition: transform 160ms var(--ease-out); }
+  details.advanced[open] summary :global(svg) { transform: rotate(90deg); }
+  details.advanced[open] { display: flex; flex-direction: column; gap: 14px; }
+
+  /* ───────── Add dialog (shared with browser hand-off) */
+  .folder-field { display: flex; gap: 8px; }
+  .folder-field input { flex: 1; }
+  .storage-target { font-size: 15px; font-weight: 600; color: var(--ink); }
+  .paste-feedback { font-weight: 500; color: var(--mute); }
+  .probe { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: var(--fill); min-height: 52px; }
+  .probe-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+  .probe-main b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .probe-main small { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--mute); font-weight: 500; }
+  .probe-main small span { display: inline-flex; align-items: center; gap: 4px; }
+  .probe .ok { color: var(--ink-2); }
+  .probe .warn { color: var(--danger-ink); }
+
   .link-controls {
     display: flex;
     flex-wrap: wrap;

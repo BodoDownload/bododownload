@@ -1,8 +1,8 @@
 name: Set up BodoDownload toolchains
 description: >-
-  Node, pnpm and Rust for a job on montana's runners (BodoVPN/ci: montana-mac, montana-linux,
-  montana-windows). Rust goes into the job's RUNNER_TEMP and is deleted with it: montana keeps no
-  toolchain copies between jobs, and its 8 Gbps line fetches one in seconds.
+  Node, pnpm and Rust for a job on montana (the team's Mac mini) or a GitHub-hosted runner. Rust
+  goes into the job's RUNNER_TEMP and is deleted with it, so montana keeps no toolchain copies
+  between jobs.
 inputs:
   linux-desktop:
     description: Install the native Linux dependencies for Tauri desktop builds.
@@ -21,7 +21,7 @@ runs:
         if dpkg -s "${packages[@]}" >/dev/null 2>&1; then
           echo 'Linux desktop packages already present.'
         else
-          # Every montana-linux slot shares client-linux's apt: take turns, and wait out other repos' runs.
+          # montana's Linux runners share one apt: take turns, and wait out other repos' runs.
           apt() {
             local i
             for i in $(seq 1 60); do
@@ -41,7 +41,7 @@ runs:
         node-version: '26.12.1'
         package-manager-cache: false
 
-    # Into the job's own RUNNER_TEMP: montana's slots share a HOME, and two jobs installing pnpm
+    # Into the job's own RUNNER_TEMP: montana's runners share a HOME, and two jobs installing pnpm
     # into ~/setup-pnpm at once break each other.
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:

@@ -13,33 +13,37 @@ concurrency:
   group: package-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Test installers for every pull request, built on montana's runners (BodoVPN/ci). Each job brings
-# its own Rust into RUNNER_TEMP and deletes its build when done; the packages stay two days as
-# workflow artifacts.
+# Test installers for every pull request, built on GitHub's hosted runners; a run by hand on `main`
+# uses montana, the team's Mac mini, whose runner group admits these workflow files from `main`
+# alone. Each job brings its own Rust and deletes its build when done; the packages stay two days
+# as workflow artifacts.
 jobs:
   desktop:
     name: Package ${{ matrix.package }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && matrix.montana || matrix.hosted }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
           - package: macOS Apple Silicon DMG
-            runner: montana-mac
+            montana: montana-mac
+            hosted: macos-15
             target: aarch64-apple-darwin
             bundle: dmg
             extension: dmg
             artifact: bododownload-macos-arm64
-          # The ARM64 Windows VM builds the x64 installer with Visual Studio's x64 compilers.
+          # montana's ARM64 Windows VM builds the x64 installer with Visual Studio's x64 compilers.
           - package: Windows x64 NSIS
-            runner: montana-windows
+            montana: montana-windows
+            hosted: windows-2025
             target: x86_64-pc-windows-msvc
             bundle: nsis
             extension: exe
             artifact: bododownload-windows-x64
           - package: Linux ARM64 DEB
-            runner: montana-linux
+            montana: montana-linux
+            hosted: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             bundle: deb
             extension: deb
@@ -96,7 +100,9 @@ jobs:
 
   android:
     name: Package and launch Android ARM64
-    runs-on: montana-mac
+    # GitHub's Apple Silicon runners can't run the emulator, so pull requests build and check the
+    # APK there and montana's runs on `main` also launch it.
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-mac' || 'macos-15' }}
     timeout-minutes: 60
     env:
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -112,10 +118,20 @@ jobs:
       - uses: ./.github/actions/ci-toolchain
         with:
           targets: aarch64-linux-android
-      # The Mac mini's JDK and Android SDK (JAVA_HOME and ANDROID_HOME, from the runner's .env).
-      - name: Use the Mac mini's Java and Android SDK
+      # montana keeps a JDK and Android SDK (JAVA_HOME and ANDROID_HOME, from the runner's .env);
+      # GitHub's image has both, and gets the NDK, platform and build tools it lacks.
+      - name: Use Java and the Android SDK
         shell: bash
+        env:
+          HOSTED: ${{ runner.environment == 'github-hosted' }}
         run: |
+          if [ "$HOSTED" = true ]; then
+            [ -x "${JAVA_HOME:-}/bin/javac" ] || JAVA_HOME="${JAVA_HOME_21_arm64:-${JAVA_HOME_17_arm64:-}}"
+            { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ANDROID_NDK_VERSION" \
+              "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" > "$RUNNER_TEMP/sdkmanager.log" \
+              || { tail -40 "$RUNNER_TEMP/sdkmanager.log"; exit 1; }
+            echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          fi
           [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "::error::JAVA_HOME (${JAVA_HOME:-unset}) holds no JDK on this runner"; exit 1; }
           [ -d "${ANDROID_HOME:-}" ] || { echo "::error::ANDROID_HOME (${ANDROID_HOME:-unset}) is not an Android SDK on this runner"; exit 1; }
           ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
@@ -145,6 +161,7 @@ jobs:
       # An ARM64 emulator of this job's own: its SDK, AVD, adb server and console port live in
       # RUNNER_TEMP and the slot's number, so the Mac's other slots never share one.
       - name: Boot an Android 15 emulator
+        if: runner.environment == 'self-hosted'
         shell: bash
         run: |
           set -euo pipefail
@@ -206,6 +223,7 @@ jobs:
           echo "::error::The emulator did not finish booting in 6 minutes."
           exit 1
       - name: Install and launch BodoDownload
+        if: runner.environment == 'self-hosted'
         shell: bash
         run: bash scripts/smoke-android-launch.sh "$RUNNER_TEMP/package/bododownload-android-arm64-debug.apk"
       - name: Stop the emulator and delete this job's toolchain and build

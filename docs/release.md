@@ -1,8 +1,8 @@
 # Releases
 
-`.github/workflows/release.yml` builds, signs and publishes BodoDownload on montana's runners
-(BodoVPN/ci), the same way BodoVPN's client releases. Its signing steps are ported from
-bodovpn-client: `docs/release-signing.md` there explains the Azure, Apple and Play accounts behind them.
+`.github/workflows/release.yml` builds, signs and publishes BodoDownload. Releases run on `main`
+on montana, the team's own Mac mini; pull requests that touch the release get a dry run on
+GitHub's hosted runners.
 
 | Platform | File | Signing |
 | --- | --- | --- |
@@ -14,17 +14,22 @@ bodovpn-client: `docs/release-signing.md` there explains the Azure, Apple and Pl
 ## Cutting a release
 
 1. Merge to `main` with every CI job green.
-2. Tag the commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
-3. The workflow names the release from the tag, builds every platform into a draft release, and
+2. Actions → Release → Run workflow on `main`, with `tag` set to the new version (`v0.2.0`) and
+   `dry_run` off: `gh workflow run release.yml --ref main -f tag=v0.2.0 -f dry_run=false`.
+3. The workflow tags the commit it builds, builds every platform into a draft release, and
    publishes it once every file is attached. Google Play gets the AAB on the `PLAY_TRACK` track.
+
+Releases start only this way. A pushed tag starts nothing: montana builds only workflow files from
+`main`, and a tag's run would not be one.
 
 `vX.Y.Z` becomes the version of every package. Android's versionCode is Tauri's
 `X*1000000 + Y*1000 + Z`, so each new tag uploads a higher build to Play; a tag is never reused.
 Nothing commits a version bump: the build stamps the tag's version into its own config.
 
-A run by hand (Actions → Release → Run workflow) with `tag` and `dry_run` builds and signs any
-branch and publishes nothing; its files stay two days as the run's artifacts. Turn `dry_run` off to
-rebuild an existing tag's release. A pull request that changes the release files gets a dry run too.
+A run with `dry_run` on builds any branch and publishes nothing; its files stay two days as the
+run's artifacts. Re-running a release whose tag already names this commit finishes it; a tag that
+names another commit stops the run. A pull request that changes the release files gets a dry run
+too.
 
 Signing turns on per platform as its secrets are set. A real release fails on a platform whose
 signing is missing, so nothing ships half signed; a dry run builds it unsigned and warns.
@@ -44,7 +49,7 @@ passes through anything else.
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | secrets | BodoDownload's upload key (below) |
 | `PLAY_SERVICE_ACCOUNT_JSON` | secret | A Play Console service account allowed to release `com.bybodo.bododownload` |
 | `PLAY_TRACK` | variable | `internal` (default), `alpha`, `beta` or `production` |
-| `RELEASES_REPO`, `RELEASES_TOKEN` | variable, secret | Optional: publish to another repository (this one is private, so its releases need a GitHub login) |
+| `RELEASES_REPO`, `RELEASES_TOKEN` | variable, secret | Publish to another repository: `BodoDownload/releases`, with a token that may write to it |
 
 ### The Android upload key
 
@@ -63,7 +68,7 @@ Play takes the AAB only. The first one goes up by hand: create the app in the Pl
 the first release's AAB to internal testing, and enroll in Play App Signing (Google holds the app
 signing key; the keystore above becomes the upload key). Then give the service account release
 rights on the app and set `PLAY_SERVICE_ACCOUNT_JSON`. From then on each release uploads its AAB
-through `scripts/play-upload.sh`, which leaves through montana's SOCKS exit like BodoVPN's.
+through `scripts/play-upload.sh`.
 
 ### App Store
 

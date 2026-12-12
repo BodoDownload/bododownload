@@ -42,11 +42,11 @@ For isolated development, set `BODODOWNLOAD_DEV_DATA_DIR` to a separate director
 
 ## Continuous integration
 
-The [Verify workflow](.github/workflows/verify.yml) runs on pull requests to `main`, pushes to `main`, and manual dispatches. It installs the locked dependencies, checks the Svelte frontend and Chrome handoff, then builds the frontend and tests the Rust workspace on Linux, macOS, and Windows.
-
-The [package workflow](.github/workflows/package.yml) builds a Windows x64 NSIS installer, Apple Silicon macOS DMG, Linux x64 DEB, and Android ARM64 debug APK. Run it manually or change package configuration in a pull request. The smoke builds verify package output on temporary runners. Release signing and downloads through R2 belong in a separate release workflow.
-
-BodoDownload uses GitHub-hosted runners. For Montana onboarding, see [the shared CI setup](https://github.com/BodoVPN/ci#adding-an-org) for the GitHub App, restricted runner group, and host configuration steps.
+Pull requests run the [Verify](.github/workflows/verify.yml) and [Package](.github/workflows/package.yml)
+workflows on GitHub-hosted Linux, macOS and Windows runners: they check the frontend and the Chrome
+handoff, test the Rust workspace, and build a test installer for every platform plus an Android APK.
+Pushes to `main` run on the team's own Mac mini, which also launches the APK in an emulator.
+Releases are described in [docs/release.md](docs/release.md).
 
 ## Design and performance
 
@@ -59,3 +59,10 @@ BodoDownload uses GitHub-hosted runners. For Montana onboarding, see [the shared
 cargo build --locked -p bododownload-engine --release --example transfer_probe
 python3 scripts/bench-loopback.py target/release/examples/transfer_probe
 ```
+
+## License
+
+Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free to use, change
+and share for any noncommercial purpose. Commercial use is reserved to ByBodo Inc. The BodoDownload
+name and octopus mascot are not licensed for use by forks. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for how contributions are licensed.

@@ -25,9 +25,9 @@
 </script>
 
 {#if as === 'span'}
-  <span class={['ib', variant, size, className]} aria-hidden="true">{@render children()}</span>
+  <span class={['ib', className]} data-variant={variant} data-size={size} aria-hidden="true">{@render children()}</span>
 {:else}
-  <button type="button" {...rest} class={['ib', variant, size, className]} aria-label={label} data-tip={tip === false ? undefined : (tip ?? label)}>
+  <button type="button" {...rest} class={['ib', className]} data-variant={variant} data-size={size} aria-label={label} data-tip={tip === false ? undefined : (tip ?? label)}>
     {@render children()}
   </button>
 {/if}
@@ -36,14 +36,14 @@
   .ib { width: 36px; height: 36px; border-radius: var(--r-full); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--ink); transition: background-color var(--dur-press) ease, transform var(--dur-press) var(--ease-out); }
   span.ib { pointer-events: none; }
   .ib:active:not(:disabled) { transform: scale(0.95); }
-  .lg { width: 44px; height: 44px; }
-  .xl { width: 48px; height: 48px; }
-  .soft { background: var(--fill); }
-  .chrome { background: var(--chrome); color: var(--on-chrome); }
-  .accent { background: var(--accent); color: var(--on-accent); }
-  .danger { background: var(--danger-tint); color: var(--danger-ink); }
-  .overlay { background: color-mix(in srgb, #000 50%, transparent); color: #fff; }
+  [data-size='lg'] { width: 44px; height: 44px; }
+  [data-size='xl'] { width: 48px; height: 48px; }
+  [data-variant='soft'] { background: var(--fill); }
+  [data-variant='chrome'] { background: var(--chrome); color: var(--on-chrome); }
+  [data-variant='accent'] { background: var(--accent); color: var(--on-accent); }
+  [data-variant='danger'] { background: var(--danger-tint); color: var(--danger-ink); }
+  [data-variant='overlay'] { background: color-mix(in srgb, #000 50%, transparent); color: #fff; }
   @media (hover: hover) and (pointer: fine) {
-    .plain:hover:not(:disabled), .soft:hover:not(:disabled) { background: var(--fill-2); }
+    [data-variant='plain']:hover:not(:disabled), [data-variant='soft']:hover:not(:disabled) { background: var(--fill-2); }
   }
 </style>

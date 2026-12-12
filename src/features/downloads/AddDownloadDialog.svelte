@@ -1,10 +1,12 @@
 <script lang="ts">
+  import Modal from '$lib/ui/Modal.svelte';
+  import ModalFooter from '$lib/ui/ModalFooter.svelte';
   import Segmented from '$lib/ui/Segmented.svelte';
   import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { untrack } from 'svelte';
   import { Dialog } from 'bits-ui';
-  import { IconBack as ArrowLeft, IconFolder as FolderOpen, IconClose as X, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from '$lib/icons';
+  import { IconFolder as FolderOpen, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from '$lib/icons';
   import { lanError, probeOnDevice, sendToDevice, type Device, type Sent } from '$lib/api/lan';
   import KindTile from '$features/downloads/KindTile.svelte';
   import {
@@ -125,10 +127,6 @@
 
   export function dismissFromBack() {
     if (!adding && !choosingFolder) open = false;
-  }
-
-  function keepOpenWhileBusy(event: Event) {
-    if (adding || choosingFolder) event.preventDefault();
   }
 
   function downloadAddress(value: string): URL | undefined {
@@ -266,26 +264,9 @@
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class={mobile ? "dialog phone-page phone-add-page" : "dialog dialog-add"}
-      onOpenAutoFocus={initialFocus}
-      onCloseAutoFocus={restoreFocus}
-      onEscapeKeydown={keepOpenWhileBusy}
-      onInteractOutside={keepOpenWhileBusy}>
+<Modal bind:open title="New download" page={mobile} size="lg" busy={adding || choosingFolder}
+  onOpenAutoFocus={initialFocus} onCloseAutoFocus={restoreFocus}>
       <form onsubmit={submit} novalidate>
-        {#if mobile}
-          <div class="phone-page-head">
-            <Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<IconButton {...props} label="Back" tip={false} variant="soft" size="lg"><ArrowLeft size={22} /></IconButton>{/snippet}</Dialog.Close>
-            <Dialog.Title>New download</Dialog.Title>
-          </div>
-        {:else}
-          <div class="dialog-head">
-            <Dialog.Title>New download</Dialog.Title>
-            <Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<IconButton {...props} label="Close" tip={false} variant="soft"><X size={18} /></IconButton>{/snippet}</Dialog.Close>
-          </div>
-        {/if}
         <div class="form-fields">
           <div class="field">
             <label for="download-address">Download URL</label>
@@ -373,17 +354,14 @@
           {#if formError}<p id="add-error" class="form-error" role="alert">{formError}</p>{/if}
         </div>
 
-        <div class="dialog-foot">
-          {#if platform === 'preview' && !mobile}<span class="dialog-note">Simulated transfer</span>{/if}
+        <ModalFooter note={platform === 'preview' && !mobile ? 'Simulated transfer' : undefined}>
           {#if !mobile}<Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<Button {...props}>
             {incoming?.offerId ? 'Keep in Chrome' : 'Cancel'}
           </Button>{/snippet}</Dialog.Close>{/if}
           <Button variant="primary" size={mobile ? 'xl' : 'md'} wide={mobile} type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? (targetDevice ? 'Sending…' : 'Adding…') : targetDevice ? `Download on ${targetDevice.deviceName}` : 'Start download'}</Button>
-        </div>
+        </ModalFooter>
       </form>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Modal>
 
 <style>
   .link-controls {

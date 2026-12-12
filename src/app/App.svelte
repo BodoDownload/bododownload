@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Modal from '$lib/ui/Modal.svelte';
+  import ModalText from '$lib/ui/ModalText.svelte';
+  import ModalFooter from '$lib/ui/ModalFooter.svelte';
   import Stat from '$lib/ui/Stat.svelte';
   import Stepper from '$lib/ui/Stepper.svelte';
   import Switch from '$lib/ui/Switch.svelte';
@@ -1006,55 +1009,42 @@
 <AddDownloadDialog bind:this={addDialog} bind:open={addOpen} {platform} {mobile} defaultConnections={connections}
   prefill={addPrefill} incoming={incomingDownload} devices={pairedDevices} onSent={sentAdded} onAdded={added} onBrowserFallback={() => notify('Chrome will continue the download.')} />
 
-<Dialog.Root bind:open={freshOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class="dialog">
-      <div class="dialog-head"><Dialog.Title>Use a fresh link</Dialog.Title></div>
-      <Dialog.Description class="dialog-copy">
-        {freshTarget?.fileName} keeps {freshTarget ? units(freshTarget.bytesWritten) : ''} already saved. BodoDownload checks the new link points to the same file, then fetches only what's missing.
-      </Dialog.Description>
-      <form class="form-fields" novalidate onsubmit={(event) => { event.preventDefault(); void submitFreshLink(); }}>
-        <label class="field">New link
-          <input type="url" bind:value={freshValue} placeholder="https://…" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-        </label>
-        {#if freshError}<p class="form-error" role="alert">{freshError}</p>{/if}
-        <div class="dialog-foot">
-          <Dialog.Close>{#snippet child({ props })}<Button {...props}>Not now</Button>{/snippet}</Dialog.Close>
-          <Button variant="primary" type="submit" disabled={freshBusy || !freshValue.trim()}>{freshBusy ? 'Checking…' : 'Resume'}</Button>
-        </div>
-      </form>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+<Modal bind:open={freshOpen} title="Use a fresh link" closable={false}>
+  <ModalText description>
+    {freshTarget?.fileName} keeps {freshTarget ? units(freshTarget.bytesWritten) : ''} already saved. BodoDownload checks the new link points to the same file, then fetches only what's missing.
+  </ModalText>
+  <form class="form-fields" novalidate onsubmit={(event) => { event.preventDefault(); void submitFreshLink(); }}>
+    <label class="field">New link
+      <input type="url" bind:value={freshValue} placeholder="https://…" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+    </label>
+    {#if freshError}<p class="form-error" role="alert">{freshError}</p>{/if}
+    <ModalFooter>
+      <Dialog.Close>{#snippet child({ props })}<Button {...props}>Not now</Button>{/snippet}</Dialog.Close>
+      <Button variant="primary" type="submit" disabled={freshBusy || !freshValue.trim()}>{freshBusy ? 'Checking…' : 'Resume'}</Button>
+    </ModalFooter>
+  </form>
+</Modal>
 
-<Dialog.Root bind:open={cancelOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class="dialog">
-      <div class="dialog-head">
-        <Dialog.Title>{cancelTargets.length === 1 ? 'Delete this download?' : `Delete ${cancelTargets.length} downloads?`}</Dialog.Title>
-      </div>
-      <Dialog.Description class="dialog-copy">
-        {#if cancelTargets.length === 1}<b class="dialog-name">{cancelTargets[0]?.fileName}</b>{/if}
-        {cancelTargets.length === 1 ? 'It leaves' : 'They leave'} the list.
-        {#if cancelTargets.some(item => ['preparing', 'downloading', 'retrying', 'verifying', 'finalizing'].includes(item.state))} {cancelTargets.length === 1 ? 'It stops downloading.' : 'Any still downloading stop.'}{/if}
-      </Dialog.Description>
-      {#if phoneStorage}
-        <p class="dialog-copy">The file is deleted from this phone too. Copies you saved stay.</p>
-      {:else}
-        <div class="srow delete-files">
-          <span class="sl" id="delete-files-label">Also delete the files<small>{deleteFiles ? 'Files go to the Trash.' : 'Files stay where they are.'}</small></span>
-          <Switch checked={deleteFiles} labelledby="delete-files-label" onchange={(next) => (deleteFiles = next)} />
-        </div>
-      {/if}
-      <div class="dialog-foot">
-        <Dialog.Close>{#snippet child({ props })}<Button {...props}>Keep</Button>{/snippet}</Dialog.Close>
-        <Button variant="danger" onclick={confirmCancel}>Delete</Button>
-      </div>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+<Modal bind:open={cancelOpen} closable={false}
+  title={cancelTargets.length === 1 ? 'Delete this download?' : `Delete ${cancelTargets.length} downloads?`}>
+  <ModalText description>
+    {#if cancelTargets.length === 1}<b class="dialog-name">{cancelTargets[0]?.fileName}</b>{/if}
+    {cancelTargets.length === 1 ? 'It leaves' : 'They leave'} the list.
+    {#if cancelTargets.some(item => ['preparing', 'downloading', 'retrying', 'verifying', 'finalizing'].includes(item.state))} {cancelTargets.length === 1 ? 'It stops downloading.' : 'Any still downloading stop.'}{/if}
+  </ModalText>
+  {#if phoneStorage}
+    <ModalText>The file is deleted from this phone too. Copies you saved stay.</ModalText>
+  {:else}
+    <div class="srow delete-files">
+      <span class="sl" id="delete-files-label">Also delete the files<small>{deleteFiles ? 'Files go to the Trash.' : 'Files stay where they are.'}</small></span>
+      <Switch checked={deleteFiles} labelledby="delete-files-label" onchange={(next) => (deleteFiles = next)} />
+    </div>
+  {/if}
+  <ModalFooter>
+    <Dialog.Close>{#snippet child({ props })}<Button {...props}>Keep</Button>{/snippet}</Dialog.Close>
+    <Button variant="danger" onclick={confirmCancel}>Delete</Button>
+  </ModalFooter>
+</Modal>
 
 {#if toast}
   <div class="toast" class:error={toast.kind === 'error'} role="status" style:bottom={mobile ? 'calc(92px + env(safe-area-inset-bottom))' : selecting ? '96px' : undefined}>

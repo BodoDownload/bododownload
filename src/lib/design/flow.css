@@ -135,7 +135,7 @@ h1, h2, h3, p { margin: 0; }
 .toast .t-msg { flex: 1; min-width: 0; padding-right: 8px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .has-bulk .toast { bottom: 96px; }
 
-/* ───────── Overlay surfaces: drawer, sheet, dialog */
+/* ───────── Overlay surfaces: drawer and sheet (dialogs are lib/ui/Modal) */
 .scrim { position: fixed; inset: 0; z-index: 70; background: color-mix(in srgb, #000 28%, transparent); animation: fade 200ms ease; }
 @keyframes fade { from { opacity: 0; } }
 .drawer { position: fixed; z-index: 71; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--sheet); box-shadow: -1px 0 0 var(--line), -24px 0 48px color-mix(in srgb, #000 14%, transparent); display: flex; flex-direction: column; animation: drawer-in 320ms var(--ease-drawer); }
@@ -147,14 +147,6 @@ h1, h2, h3, p { margin: 0; }
 @keyframes sheet-in { from { transform: translateY(100%); } }
 .sheet .grab { display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--fill-2); margin: 2px auto 14px; }
 .sheet-scroll { touch-action: pan-y; }
-.dialog-overlay { position: fixed; inset: 0; z-index: 70; background: color-mix(in srgb, #000 28%, transparent); }
-.dialog { position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; border-radius: 22px; background: var(--sheet); box-shadow: var(--e4); padding: 24px; animation: dialog-in 200ms var(--ease-out); }
-@keyframes dialog-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.97); } }
-.dialog-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-.dialog-head > :first-child { flex: 1; font-size: 20px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
-.dialog-copy { color: var(--ink-2); font-size: 14px; line-height: 1.5; margin: 6px 0 16px; }
-.dialog-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 20px; }
-.dialog-note { margin-right: auto; font-size: 12.5px; color: var(--mute); }
 
 /* Settings rows */
 .set { display: flex; flex-direction: column; gap: 12px; }
@@ -316,7 +308,7 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 
 /* ───────── Reduced motion: movement becomes a short fade */
 @media (prefers-reduced-motion: reduce) {
-  .row.entering, .menu, .dialog, .drawer, .page-full { animation: fade 150ms ease; }
+  .row.entering, .menu, .drawer, .page-full { animation: fade 150ms ease; }
   .sheet { animation: sheet-in 380ms var(--ease-drawer); }
   .shim { animation: none; }
   .row .fill { transition: none; }
@@ -324,15 +316,10 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 }
 
 /* ───────── Add dialog (shared with browser hand-off) */
-.dialog-add { width: min(520px, calc(100vw - 32px)); }
 .folder-field { display: flex; gap: 8px; }
 .folder-field input { flex: 1; }
 .storage-target { font-size: 15px; font-weight: 600; color: var(--ink); }
 .paste-feedback { font-weight: 500; color: var(--mute); }
-.dialog.phone-page { inset: 0; left: 0; top: 0; transform: none; width: auto; max-height: none; height: auto; overscroll-behavior: contain; border-radius: 0; padding: calc(env(safe-area-inset-top) + 12px) 16px calc(24px + var(--keyboard-inset, 0px)); background: var(--bg); box-shadow: none; animation: page-in 320ms var(--ease-drawer); }
-.phone-page-head { display: flex; align-items: center; gap: 10px; }
-.phone-page-head h2, .phone-page-head [data-dialog-title] { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
-@media (prefers-reduced-motion: reduce) { .dialog.phone-page { animation: fade 150ms ease; } }
 
 /* ───────── Ready table on phones: name, size, action; kind shows in the tile, site in the meta line */
 @media (max-width: 839px) {
@@ -377,7 +364,6 @@ dl.facts dt { color: var(--mute); } dl.facts dd { margin: 0; text-align: right; 
 .pbar i.paused { background: repeating-linear-gradient(135deg, var(--seg) 0 4px, transparent 4px 7px); }
 .pbar i.failed { background: var(--danger, #e5484d); }
 @media (prefers-reduced-motion: reduce) { .pbar i { transition: none; } }
-.dialog { overflow-x: hidden; }
 .dialog-name { display: block; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; margin-bottom: 4px; }
 
 .at-once { margin-left: auto; }

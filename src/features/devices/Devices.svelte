@@ -1,11 +1,13 @@
 <script lang="ts">
+  import Modal from '$lib/ui/Modal.svelte';
+  import ModalFooter from '$lib/ui/ModalFooter.svelte';
   import Stat from '$lib/ui/Stat.svelte';
   import Switch from '$lib/ui/Switch.svelte';
   import Button from '$lib/ui/Button.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { Dialog } from 'bits-ui';
-  import { IconBack, IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
+  import { IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
   import PairQr from '$features/devices/PairQr.svelte';
   import { chooseDirectory, units, type RuntimePlatform } from '$lib/api/downloads';
   import {
@@ -310,21 +312,7 @@
   <Button class="devices-add" onclick={openAdd}>{#if platform === 'android'}<IconScan size={18} />{:else}<IconPlus size={18} />{/if} Add a computer</Button>
 </section>
 
-<Dialog.Root bind:open={inviteOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay pair-layer" />
-    <Dialog.Content class={mobile ? 'dialog phone-page pair-layer' : 'dialog pair-dialog pair-layer'}>
-      {#if mobile}
-        <div class="phone-page-head">
-          <Dialog.Close>{#snippet child({ props })}<IconButton {...props} label="Back" tip={false} variant="soft" size="lg"><IconBack size={22} /></IconButton>{/snippet}</Dialog.Close>
-          <Dialog.Title>Add a device</Dialog.Title>
-        </div>
-      {:else}
-        <div class="dialog-head">
-          <Dialog.Title>Add a device</Dialog.Title>
-          <Dialog.Close>{#snippet child({ props })}<IconButton {...props} label="Close" tip={false} variant="soft"><IconClose size={18} /></IconButton>{/snippet}</Dialog.Close>
-        </div>
-      {/if}
+<Modal bind:open={inviteOpen} title="Add a device" page={mobile} size="sm" raised>
       {#if paired}
         <div class="paired" role="status">
           <span class="ok"><IconCheck size={30} stroke={2.6} /></span>
@@ -347,27 +335,10 @@
         </div>
         {#if inviteError}<p class="form-error" role="alert">{inviteError}</p>{/if}
       {/if}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Modal>
 
-<Dialog.Root bind:open={addOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay pair-layer" />
-    <Dialog.Content class={mobile ? 'dialog phone-page pair-layer' : 'dialog pair-dialog pair-layer'}
-      onEscapeKeydown={(event) => { if (adding) event.preventDefault(); }} onInteractOutside={(event) => { if (adding) event.preventDefault(); }}>
+<Modal bind:open={addOpen} title="Add a computer" page={mobile} size="sm" raised busy={adding}>
       <form novalidate onsubmit={(event) => { event.preventDefault(); void pair(); }}>
-        {#if mobile}
-          <div class="phone-page-head">
-            <Dialog.Close disabled={adding}>{#snippet child({ props })}<IconButton {...props} label="Back" tip={false} variant="soft" size="lg"><IconBack size={22} /></IconButton>{/snippet}</Dialog.Close>
-            <Dialog.Title>Add a computer</Dialog.Title>
-          </div>
-        {:else}
-          <div class="dialog-head">
-            <Dialog.Title>Add a computer</Dialog.Title>
-            <Dialog.Close disabled={adding}>{#snippet child({ props })}<IconButton {...props} label="Close" tip={false} variant="soft"><IconClose size={18} /></IconButton>{/snippet}</Dialog.Close>
-          </div>
-        {/if}
         <Dialog.Description class="pair-lead">On the computer, open BodoDownload › Settings › Add a device. Both need the same Wi-Fi.</Dialog.Description>
         {#if platform === 'android'}
           <Button variant="primary" size="xl" wide disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</Button>
@@ -381,13 +352,11 @@
           </div>
         </div>
         {#if addError}<p class="form-error" role="alert">{addError}</p>{/if}
-        <div class="dialog-foot">
+        <ModalFooter>
           <Button variant="primary" size={mobile ? 'xl' : 'md'} wide={mobile} type="submit" disabled={adding || !code.trim()}>{adding ? 'Pairing…' : 'Pair'}</Button>
-        </div>
+        </ModalFooter>
       </form>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Modal>
 
 {#if scanning}
   <div class="scan-layer" role="dialog" aria-label="Scan the pairing code">
@@ -417,9 +386,6 @@
   .hint { font-size: 13px; color: var(--mute); line-height: 1.45; }
   :global(.pair-lead) { font-size: 14px; color: var(--mute); line-height: 1.45; margin-bottom: 18px; }
   /* Above Settings, which is itself a layer over the list. */
-  :global(.dialog-overlay.pair-layer) { z-index: 80; }
-  :global(.dialog.pair-layer) { z-index: 81; }
-  :global(.pair-dialog) { width: min(400px, calc(100vw - 32px)); }
   .qr-wrap { display: flex; justify-content: center; }
   .qr-shim { display: block; width: 232px; height: 232px; border-radius: 22px; }
   .pair-meta { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 14px 0 18px; }

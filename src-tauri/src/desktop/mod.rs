@@ -24,7 +24,65 @@ pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
     builder
 }
 
+/// The small window a browser download opens in, so the main window stays where it is.
+pub(crate) const OFFER_WINDOW: &str = "offer";
+
+pub(crate) fn open_offer_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let built = tauri::WebviewWindowBuilder::new(
+        app,
+        OFFER_WINDOW,
+        tauri::WebviewUrl::App("index.html#offer".into()),
+    )
+    .title("BodoDownload")
+    .inner_size(480.0, 540.0)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .always_on_top(true)
+    .center()
+    .focused(true)
+    .build();
+    if let Err(error) = built {
+        eprintln!("Could not open the download window: {error}");
+        open_main_window(app);
+    }
+}
+
+/// The offer window is done. After a download starts, keep it visible in the taskbar; when
+/// the app was opened only for this offer and the person kept it in the browser, quit.
+#[tauri::command]
+pub(crate) fn offer_window_done(app: AppHandle, accepted: bool) {
+    if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
+        let _ = window.close();
+    }
+    let Some(main) = app.get_webview_window("main") else {
+        return;
+    };
+    if main.is_visible().unwrap_or(true) {
+        return;
+    }
+    if accepted {
+        let _ = main.show();
+        let _ = main.minimize();
+    } else if cfg!(not(target_os = "macos")) {
+        app.exit(0);
+    }
+}
+
 pub(crate) fn setup(app: &App) {
+    // Started by the browser for one download: show only the download window.
+    if std::env::args().any(|arg| arg == "--browser-offer") {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.hide();
+        }
+        open_offer_window(app.handle());
+    }
     std::thread::spawn(|| {
         if let Err(error) = browsers::register() {
             eprintln!("Could not connect BodoDownload to browsers: {error}");

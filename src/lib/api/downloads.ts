@@ -170,8 +170,14 @@ export async function addDownload(request: AddRequest): Promise<Download> {
   return item;
 }
 
-export function takeIncomingDownload(): Promise<IncomingDownload | null> {
-  return invoke('take_incoming_download');
+let previewOfferShown = false;
+
+export async function takeIncomingDownload(): Promise<IncomingDownload | null> {
+  if (native) return invoke('take_incoming_download');
+  // Preview only: index.html#offer shows one sample browser download.
+  if (location.hash !== '#offer' || previewOfferShown) return null;
+  previewOfferShown = true;
+  return { url: 'https://releases.example.com/BodoDownload_0.1.0_x64-setup.exe', fileName: 'BodoDownload_0.1.0_x64-setup.exe', totalBytes: 4_622_886, offerId: 'preview', expiresAtMs: null };
 }
 
 export function acceptBrowserDownload(offerId: string, request: AddRequest): Promise<Download | null> {

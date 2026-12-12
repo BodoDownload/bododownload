@@ -113,6 +113,7 @@ async fn add_download(
 #[tauri::command]
 async fn take_incoming_download(
     app: AppHandle,
+    window: tauri::Window,
 ) -> Result<Option<incoming::IncomingDownload>, String> {
     #[cfg(target_os = "android")]
     {
@@ -126,8 +127,13 @@ async fn take_incoming_download(
             })
         });
     }
+    // On a computer, browser downloads open in their own small window, not the main one.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return Ok(app.state::<incoming::desktop::Inbox>().next());
+    return Ok((window.label() == desktop::OFFER_WINDOW)
+        .then(|| app.state::<incoming::desktop::Inbox>().next())
+        .flatten());
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = window;
     #[cfg(target_os = "ios")]
     {
         let _ = app;
@@ -331,7 +337,9 @@ pub fn run() {
             .manage(inbox)
             .plugin(tauri_plugin_single_instance::init(|app, args, _| {
                 app.state::<incoming::desktop::Inbox>().receive(&args);
-                if let Some(window) = app.get_webview_window("main") {
+                if args.iter().any(|arg| arg == "--browser-offer") {
+                    desktop::open_offer_window(app);
+                } else if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.unminimize();
                     let _ = window.set_focus();
@@ -396,6 +404,8 @@ pub fn run() {
             desktop::browser_connector,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             desktop::open_browser_extension_page,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            desktop::offer_window_done,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             accept_browser_download,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

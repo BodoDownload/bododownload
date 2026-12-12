@@ -118,10 +118,10 @@
 
   function initialFocus(event: Event) {
     if (document.activeElement instanceof HTMLElement) opener = document.activeElement;
-    if (!matchMedia('(pointer: coarse)').matches && addressInput) {
-      event.preventDefault();
-      addressInput.focus({ preventScroll: true });
-    }
+    if (matchMedia('(pointer: coarse)').matches) return;
+    event.preventDefault();
+    if (incoming?.offerId) (event.target as HTMLElement | null)?.querySelector<HTMLElement>('button[type="submit"]')?.focus({ preventScroll: true });
+    else addressInput?.focus({ preventScroll: true });
   }
 
   function restoreFocus(event: Event) {

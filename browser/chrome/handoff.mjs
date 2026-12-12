@@ -153,7 +153,8 @@ export function registerHandoff(chrome) {
     const { hold, controller } = run;
     const { signal } = controller;
     const settings = await chrome.storage.local.get([ENABLED_KEY, HOLD_KEY]);
-    if (settings[ENABLED_KEY] !== true || settings[HOLD_KEY] || !(await probeHost(chrome, signal))) return;
+    // On unless the person turned it off: catching downloads is what the extension is for.
+    if (settings[ENABLED_KEY] === false || settings[HOLD_KEY] || !(await probeHost(chrome, signal))) return;
     if (signal.aborted || !eligible(await currentItem(hold), false)) return;
 
     await chrome.alarms.create(HOLD_ALARM, { when: Date.now() + HOLD_TIMEOUT });

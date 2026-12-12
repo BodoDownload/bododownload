@@ -120,6 +120,7 @@ async fn take_incoming_download(
             url.map(|url| incoming::IncomingDownload {
                 url,
                 file_name: None,
+                total_bytes: None,
                 offer_id: None,
                 expires_at_ms: None,
             })

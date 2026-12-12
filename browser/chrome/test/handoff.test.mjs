@@ -29,7 +29,7 @@ function event() {
 
 function fixture({ enabled = true, hold, fields, onProbe, onPause, onResume } = {}) {
   const calls = [];
-  const saved = { [ENABLED_KEY]: enabled, ...(hold ? { heldChromeDownload: hold } : {}) };
+  const saved = { ...(enabled === null ? {} : { [ENABLED_KEY]: enabled }), ...(hold ? { heldChromeDownload: hold } : {}) };
   const current = { ...item, ...fields };
   const onChanged = event();
   const onCreated = event();
@@ -133,6 +133,13 @@ test('offers a paused download with only its original URL, basename and known si
   assert.deepEqual(run.calls.at(-1), ['cancel', item.id]);
   assert.equal(run.saved.heldChromeDownload, undefined);
   assert.equal(run.chrome.alarms.pending, undefined);
+});
+
+test('catches downloads by default, before the person has touched the switch', async () => {
+  const run = fixture({ enabled: null });
+  run.create();
+  await flush();
+  assert.deepEqual(run.calls.slice(0, 2), [{ action: 'probe' }, ['pause', item.id]]);
 });
 
 test('does not interfere until enabled or with nonstandard and flagged downloads', async () => {

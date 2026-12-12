@@ -11,7 +11,7 @@ function setChecked(value) {
 }
 
 chrome.storage.local.get(ENABLED_KEY).then(settings => {
-  setChecked(settings[ENABLED_KEY] === true);
+  setChecked(settings[ENABLED_KEY] !== false);
   enabled.disabled = false;
 }).catch(() => {
   statusText.textContent = 'Could not load your setting';

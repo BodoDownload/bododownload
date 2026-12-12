@@ -41,6 +41,7 @@ export type AddRequest = {
 export type IncomingDownload = {
   url: string;
   fileName: string | null;
+  totalBytes: number | null;
   offerId: string | null;
   expiresAtMs: number | null;
 };

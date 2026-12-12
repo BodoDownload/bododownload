@@ -40,7 +40,7 @@
   let pasting = $state(false);
   let pasteMessage = $state('');
   let pasteAttempt = 0;
-  let probe = $state.raw<{ url: string; result?: LinkProbe; error?: string; remote?: boolean }>();
+  let probe = $state.raw<{ url: string; result?: LinkProbe; error?: string; remote?: boolean; browser?: boolean }>();
   /** The link check runs where the download will: here, or on the chosen device. */
   let probeKey = $derived(target + ' ' + address.trim());
   let namePlaceholder = $derived((probe?.url === probeKey ? probe.result?.fileName : undefined)
@@ -51,7 +51,18 @@
     const value = address.trim();
     const key = probeKey;
     const device = targetDevice;
-    if (!open || incoming?.offerId || !downloadAddress(value)) { untrack(() => { probe = undefined; }); return; }
+    if (open && incoming?.offerId) {
+      // Chrome already knows the name and size, so show them without asking the server again.
+      const offer = incoming;
+      untrack(() => {
+        probe = {
+          url: key, browser: true,
+          result: { fileName: offer.fileName || suggestedName(value) || 'download', totalBytes: offer.totalBytes, resumable: false, finalUrl: value },
+        };
+      });
+      return;
+    }
+    if (!open || !downloadAddress(value)) { untrack(() => { probe = undefined; }); return; }
     if (untrack(() => probe?.url) === key) return;
     untrack(() => { probe = { url: key, remote: Boolean(device) }; });
     const timer = setTimeout(async () => {
@@ -288,7 +299,8 @@
                       <b title={probe.result.fileName}>{probe.result.fileName}</b>
                       <small>
                         {probe.result.totalBytes ? units(probe.result.totalBytes) : 'Size unknown'}
-                        {#if probe.remote}<span>Checked by {targetDevice?.deviceName}</span>
+                        {#if probe.browser}<span>From Chrome</span>
+                        {:else if probe.remote}<span>Checked by {targetDevice?.deviceName}</span>
                         {:else if probe.result.resumable}<span class="ok"><IconResume size={14} /> Can resume</span>
                         {:else}<span class="warn"><IconNoResume size={14} /> Restarts if paused</span>{/if}
                       </small>

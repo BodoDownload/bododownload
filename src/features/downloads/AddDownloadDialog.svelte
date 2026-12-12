@@ -286,7 +286,7 @@
   }
 </script>
 
-<Modal bind:open title="New download" page={mobile} size={compact ? 'sm' : 'lg'} busy={adding || choosingFolder}
+<Modal bind:open title="New download" page={mobile} size={compact ? 'sm' : 'lg'} dismissOutside={!incoming?.offerId} busy={adding || choosingFolder}
   onOpenAutoFocus={initialFocus} onCloseAutoFocus={restoreFocus}>
       <form onsubmit={submit} novalidate>
         <div class="form-fields" class:folded>

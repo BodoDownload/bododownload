@@ -29,7 +29,7 @@
     IconSelectAll, IconSettings, IconStack, IconTrash, IconToFront, IconToBack, IconHold, IconLaptop,
   } from '$lib/icons';
   import {
-    DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native,
+    DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native, probeLink,
     getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units,
     type Download, type DownloadCommand, type IncomingDownload, type RuntimePlatform,
   } from '$lib/api/downloads';
@@ -551,8 +551,13 @@
     tab = tab === 'ready' ? 'all' : tab;
     pending = [{ key, url: url.href }, ...pending.filter(entry => entry.key !== key)];
     try {
-      const directory = defaultDir || await defaultDirectory();
-      const item = await addDownload({ url: url.href, directory, connections });
+      // Ask the server for the name, like New download does: signed storage links end in a
+      // hash, and the real name is in Content-Disposition or the redirect.
+      const [directory, fileName] = await Promise.all([
+        defaultDir || defaultDirectory(),
+        probeLink(url.href).then(result => result.fileName, () => undefined),
+      ]);
+      const item = await addDownload({ url: url.href, directory, connections, fileName });
       pending = pending.filter(entry => entry.key !== key);
       mergeDownload(item);
     } catch (error) {

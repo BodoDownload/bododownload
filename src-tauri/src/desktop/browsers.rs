@@ -73,11 +73,17 @@ const BROWSERS: &[Browser] = &[
     browser("Edge", r"Microsoft\Edge"),
     browser("Brave", r"BraveSoftware\Brave-Browser"),
     browser("Vivaldi", r"Vivaldi"),
-    // Opera and Opera GX read Chrome's registration on Windows.
+    // Opera and Opera GX read Chrome's registration on Windows. They share a registry key,
+    // so tell them apart by their profile folders in %APPDATA%.
     Browser {
         name: "Opera",
         location: r"Google\Chrome",
-        detect: Some(r"Opera Software"),
+        detect: Some(r"%APPDATA%\Opera Software\Opera Stable"),
+    },
+    Browser {
+        name: "Opera GX",
+        location: r"Google\Chrome",
+        detect: Some(r"%APPDATA%\Opera Software\Opera GX Stable"),
     },
 ];
 
@@ -184,7 +190,12 @@ mod platform {
         for browser in BROWSERS {
             // Only browsers that have run at least once; the next start picks up new ones.
             let detect = browser.detect.unwrap_or(browser.location);
-            if user.open_subkey(format!(r"Software\{detect}")).is_err() {
+            let installed = match detect.strip_prefix(r"%APPDATA%\") {
+                Some(folder) => std::env::var_os("APPDATA")
+                    .is_some_and(|appdata| PathBuf::from(appdata).join(folder).is_dir()),
+                None => user.open_subkey(format!(r"Software\{detect}")).is_ok(),
+            };
+            if !installed {
                 continue;
             }
             let key = format!(

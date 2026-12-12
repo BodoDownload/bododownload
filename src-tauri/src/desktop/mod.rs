@@ -29,10 +29,10 @@ pub(crate) const OFFER_WINDOW: &str = "offer";
 
 /// Opens (or brings forward) the small window that asks about a browser download.
 ///
-/// Runs on the main thread only, so two offers never race to build it. Callers inside the
-/// single-instance callback use [`open_offer_window_soon`]: building a webview there, inside
-/// Windows' cross-process message, left it blank.
-pub(crate) fn open_offer_window(app: &AppHandle) {
+/// Always called through [`open_offer_window_soon`], on the running event loop: a window built
+/// there is registered at once, so the next offer finds it instead of building a second one.
+/// Building it inside the single-instance callback (Windows' cross-process message) left it blank.
+fn open_offer_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
         let _ = window.unminimize();
         let _ = window.show();
@@ -94,7 +94,10 @@ pub(crate) fn setup(app: &App) {
         if let Some(main) = app.get_webview_window("main") {
             let _ = main.hide();
         }
-        open_offer_window(app.handle());
+        // Built once the event loop runs, like every other offer: a window built here is not
+        // visible to `get_webview_window` until then, so a second offer arriving meanwhile
+        // would try to build it again.
+        open_offer_window_soon(app.handle());
     }
     std::thread::spawn(|| {
         if let Err(error) = browsers::register() {

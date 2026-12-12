@@ -1,4 +1,9 @@
 <script lang="ts">
+  import ActionSheet from '$lib/ui/ActionSheet.svelte';
+  import SheetAction from '$lib/ui/SheetAction.svelte';
+  import Panel from '$lib/ui/Panel.svelte';
+  import Toast from '$lib/ui/Toast.svelte';
+  import SelectionBar from '$features/downloads/SelectionBar.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import ModalText from '$lib/ui/ModalText.svelte';
   import ModalFooter from '$lib/ui/ModalFooter.svelte';
@@ -29,7 +34,7 @@
   import { listDevices, loadSent, remoteDownload, saveSent, lanError, type Device, type Sent } from '$lib/api/lan';
   import SwipeRow from '$features/downloads/SwipeRow.svelte';
   import {
-    IconAlert, IconBack, IconCancel, IconCheck, IconCircleCheck, IconClock, IconClose, IconCopy, IconDots, IconDown, IconFolder,
+    IconAlert, IconCancel, IconCheck, IconCircleCheck, IconClock, IconCopy, IconDots, IconDown, IconFolder,
     IconGauge, IconInfo, IconLink, IconList, IconPause, IconPlay, IconRetry, IconSave,
     IconSelectAll, IconSettings, IconStack, IconTrash, IconToFront, IconToBack, IconHold, IconLaptop,
   } from '$lib/icons';
@@ -867,21 +872,16 @@
 
 {#snippet selectionBar()}
   {#if selecting}
-    <div class="bulk on-dark" role="toolbar" aria-label="Selected downloads">
-      <button type="button" class="bb" aria-label="Clear selection" data-tip="Clear (Esc)" onclick={clearSelection}><IconClose size={19} /></button>
-      <button type="button" class="count" aria-label={allState === true ? 'Select none' : 'Select all'} onclick={selectAll}>
-        <Checkbox checked={allState} />{selectedIds.size}
-      </button>
-      {#if canPauseSel}<button type="button" class="bb" aria-label="Pause selected" data-tip="Pause" onclick={() => bulk('pause', selection)}><IconPause size={19} /></button>{/if}
-      {#if canResumeSel}<button type="button" class="bb" aria-label="Resume selected" data-tip="Resume" onclick={() => bulk('resume', selection)}><IconPlay size={19} /></button>{/if}
-      {#if canCancelSel}<button type="button" class="bb del" aria-label="Delete selected" data-tip="Delete (⌫)" onclick={() => askCancel(selection)}><IconTrash size={19} /></button>{/if}
-    </div>
+    <SelectionBar count={selectedIds.size} {allState} onClear={clearSelection} onSelectAll={selectAll}
+      onPause={canPauseSel ? () => bulk('pause', selection) : undefined}
+      onResume={canResumeSel ? () => bulk('resume', selection) : undefined}
+      onDelete={canCancelSel ? () => askCancel(selection) : undefined} />
   {/if}
 {/snippet}
 
 <!-- ───────── Layouts -->
 {#if mobile}
-  <main class="phone" class:has-bulk={selecting}>
+  <main class="phone">
     {#if tab === 'ready'}
       <ReadyTable items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
         onToggle={toggle} onActivate={activate} onReveal={reveal} onMenu={openMenu} />
@@ -904,7 +904,7 @@
     </nav>
   {/if}
 {:else}
-  <div class="app" class:has-bulk={selecting}>
+  <div class="app">
     <header class="topbar">
       <nav class="tabs" aria-label="Show">
         <button type="button" aria-pressed={tab === 'all'} onclick={() => (tab = 'all')} data-tip="Everything"><IconList size={17} />{downloads.length}</button>
@@ -940,70 +940,36 @@
 
 {#if sheetItem}
   {@const item = sheetItem}
-  <div class="scrim" role="presentation" onclick={() => (sheetItem = undefined)}></div>
-  <div class="sheet" role="dialog" aria-label={item.fileName}>
-    <span class="grab"></span>
-    <p class="sheet-title">{item.fileName}</p>
-    <div class="actions-grid">
-      <button type="button" onclick={() => sheetDo((target) => toggle(target))}><IconButton as="span" variant="soft" size="lg"><IconCircleCheck size={20} /></IconButton>Select</button>
-      {#if pausableStates.has(item.state)}
-        <button type="button" onclick={() => sheetDo((target) => runCommand('pause', target))}><IconButton as="span" variant="soft" size="lg"><IconPause size={20} /></IconButton>Pause</button>
-      {:else if linkExpired(item)}
-        <button type="button" onclick={() => sheetDo((target) => askFreshLink(target))}><IconButton as="span" variant="soft" size="lg"><IconLink size={20} /></IconButton>Fresh link</button>
-      {:else if item.state === 'paused' || item.state === 'failed'}
-        <button type="button" onclick={() => sheetDo((target) => runCommand('resume', target))}><IconButton as="span" variant="soft" size="lg">{#if item.state === 'failed'}<IconRetry size={20} />{:else}<IconPlay size={20} />{/if}</IconButton>{item.state === 'failed' ? 'Retry' : 'Resume'}</button>
-      {:else if item.state === 'completed'}
-        <button type="button" onclick={() => sheetDo((target) => reveal(target))}><IconButton as="span" variant="soft" size="lg">{#if platform === 'android'}<IconSave size={20} />{:else}<IconFolder size={20} />{/if}</IconButton>{platform === 'android' ? 'Save' : 'Folder'}</button>
-      {/if}
-      <button type="button" onclick={() => sheetDo((target) => copyLink(target))}><IconButton as="span" variant="soft" size="lg"><IconCopy size={20} /></IconButton>Link</button>
-      <button type="button" onclick={() => sheetDo((target) => { detailsId = target.id; })}><IconButton as="span" variant="soft" size="lg"><IconInfo size={20} /></IconButton>Details</button>
-      <button type="button" onclick={() => sheetDo((target) => askCancel([target]))}><IconButton as="span" variant="danger" size="lg"><IconTrash size={20} /></IconButton>Delete</button>
-    </div>
-  </div>
+  <ActionSheet title={item.fileName} onClose={() => (sheetItem = undefined)}>
+    <SheetAction label="Select" icon={IconCircleCheck} onclick={() => sheetDo((target) => toggle(target))} />
+    {#if pausableStates.has(item.state)}
+      <SheetAction label="Pause" icon={IconPause} onclick={() => sheetDo((target) => runCommand('pause', target))} />
+    {:else if linkExpired(item)}
+      <SheetAction label="Fresh link" icon={IconLink} onclick={() => sheetDo((target) => askFreshLink(target))} />
+    {:else if item.state === 'paused' || item.state === 'failed'}
+      <SheetAction label={item.state === 'failed' ? 'Retry' : 'Resume'} icon={item.state === 'failed' ? IconRetry : IconPlay} onclick={() => sheetDo((target) => runCommand('resume', target))} />
+    {:else if item.state === 'completed'}
+      <SheetAction label={platform === 'android' ? 'Save' : 'Folder'} icon={platform === 'android' ? IconSave : IconFolder} onclick={() => sheetDo((target) => reveal(target))} />
+    {/if}
+    <SheetAction label="Link" icon={IconCopy} onclick={() => sheetDo((target) => copyLink(target))} />
+    <SheetAction label="Details" icon={IconInfo} onclick={() => sheetDo((target) => { detailsId = target.id; })} />
+    <SheetAction label="Delete" icon={IconTrash} danger onclick={() => sheetDo((target) => askCancel([target]))} />
+  </ActionSheet>
 {/if}
 
 {#if details}
-  {#if mobile}
-    <div class="page-full" role="dialog" aria-label="Download details">
-      <div class="phead"><IconButton label="Back" tip={false} variant="soft" size="lg" onclick={() => (detailsId = '')}><IconBack size={20} /></IconButton><h2>Details</h2></div>
-      <div class="drawer-body" style="padding: 0">
-        <Details item={details} busy={commandIds.has(details.id)} {platform} onCommand={(command, target) => runCommand(command, target)}
-          onReveal={reveal} onCopy={copyLink} onCancel={(target) => askCancel([target])} onFreshLink={askFreshLink} />
-      </div>
-    </div>
-  {:else}
-    <div class="scrim" role="presentation" transition:fade={{ duration: 150 }} onclick={() => (detailsId = '')}></div>
-    <aside class="drawer" aria-label="Download details">
-      <div class="drawer-head"><h2>Details</h2><IconButton label="Close" tip={false} variant="soft" onclick={() => (detailsId = '')}><IconClose size={18} /></IconButton></div>
-      <div class="drawer-body">
-        <Details item={details} busy={commandIds.has(details.id)} {platform} onCommand={(command, target) => runCommand(command, target)}
-          onReveal={reveal} onCopy={copyLink} onCancel={(target) => askCancel([target])} onFreshLink={askFreshLink} />
-      </div>
-    </aside>
-  {/if}
+  <Panel title="Details" page={mobile} onClose={() => (detailsId = '')}>
+    <Details item={details} busy={commandIds.has(details.id)} {platform} onCommand={(command, target) => runCommand(command, target)}
+      onReveal={reveal} onCopy={copyLink} onCancel={(target) => askCancel([target])} onFreshLink={askFreshLink} />
+  </Panel>
 {/if}
 
 {#if settingsOpen}
-  {#if mobile}
-    <div class="page-full" role="dialog" aria-label="Settings">
-      <div class="phead"><IconButton label="Back" tip={false} variant="soft" size="lg" onclick={() => (settingsOpen = false)}><IconBack size={20} /></IconButton><h2>Settings</h2></div>
-      <div class="drawer-body" style="padding: 0">
-        <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} engine={engineSettings}
-          onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />
-        <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
-      </div>
-    </div>
-  {:else}
-    <div class="scrim" role="presentation" onclick={() => (settingsOpen = false)}></div>
-    <aside class="drawer" aria-label="Settings">
-      <div class="drawer-head"><h2>Settings</h2><IconButton label="Close" tip={false} variant="soft" onclick={() => (settingsOpen = false)}><IconClose size={18} /></IconButton></div>
-      <div class="drawer-body">
-        <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} engine={engineSettings}
-          onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />
-        <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
-      </div>
-    </aside>
-  {/if}
+  <Panel title="Settings" page={mobile} onClose={() => (settingsOpen = false)}>
+    <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} engine={engineSettings}
+      onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />
+    <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
+  </Panel>
 {/if}
 
 <AddDownloadDialog bind:this={addDialog} bind:open={addOpen} {platform} {mobile} defaultConnections={connections}
@@ -1047,9 +1013,6 @@
 </Modal>
 
 {#if toast}
-  <div class="toast" class:error={toast.kind === 'error'} role="status" style:bottom={mobile ? 'calc(92px + env(safe-area-inset-bottom))' : selecting ? '96px' : undefined}>
-    <span class="ti">{#if toast.kind === 'error'}<IconAlert size={18} />{:else}<IconCheck size={18} />{/if}</span>
-    <span class="t-msg">{toast.message}</span>
-    {#if toast.action}<Button variant="on-chrome" size="sm" onclick={toast.action.run}>{toast.action.label}</Button>{/if}
-  </div>
+  <Toast message={toast.message} kind={toast.kind} action={toast.action}
+    bottom={mobile ? 'calc(92px + env(safe-area-inset-bottom))' : selecting ? '96px' : undefined} />
 {/if}

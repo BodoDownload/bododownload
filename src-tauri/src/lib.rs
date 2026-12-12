@@ -338,7 +338,7 @@ pub fn run() {
             .plugin(tauri_plugin_single_instance::init(|app, args, _| {
                 app.state::<incoming::desktop::Inbox>().receive(&args);
                 if args.iter().any(|arg| arg == "--browser-offer") {
-                    desktop::open_offer_window(app);
+                    desktop::open_offer_window_soon(app);
                 } else if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.unminimize();

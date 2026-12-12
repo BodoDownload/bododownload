@@ -27,7 +27,15 @@ pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
 /// The small window a browser download opens in, so the main window stays where it is.
 pub(crate) const OFFER_WINDOW: &str = "offer";
 
+/// Opens (or brings forward) the small window that asks about a browser download.
+///
+/// Callers on the event loop (the single-instance callback) must use [`open_offer_window_soon`]:
+/// building a webview there freezes it on Windows, which showed as a blank window.
 pub(crate) fn open_offer_window(app: &AppHandle) {
+    // Several downloads can arrive at once: one checks and builds at a time, so the second
+    // finds the first's window instead of building a duplicate.
+    static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _opening = OPENING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
         let _ = window.unminimize();
         let _ = window.show();
@@ -52,6 +60,12 @@ pub(crate) fn open_offer_window(app: &AppHandle) {
         eprintln!("Could not open the download window: {error}");
         open_main_window(app);
     }
+}
+
+/// Opens the offer window from a worker thread, for callers running on the event loop.
+pub(crate) fn open_offer_window_soon(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || open_offer_window(&app));
 }
 
 /// The offer window is done. After a download starts, keep it visible in the taskbar; when

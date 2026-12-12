@@ -19,6 +19,11 @@ const item = {
   totalBytes: 998_171,
 };
 
+/** The hold the extension keeps for download id, if any. */
+function held(run, id = item.id) {
+  return run.saved.heldChromeDownloads?.[id];
+}
+
 function event() {
   const listeners = [];
   return {
@@ -27,10 +32,10 @@ function event() {
   };
 }
 
-function fixture({ enabled = true, hold, fields, onProbe, onPause, onResume, onDownload } = {}) {
+function fixture({ enabled = true, hold, legacyHold, fields, onProbe, onPause, onResume, onDownload } = {}) {
   const calls = [];
   const ui = [];
-  const saved = { ...(enabled === null ? {} : { [ENABLED_KEY]: enabled }), ...(hold ? { heldChromeDownload: hold } : {}) };
+  const saved = { ...(enabled === null ? {} : { [ENABLED_KEY]: enabled }), ...(hold ? { heldChromeDownloads: { [hold.id]: hold } } : {}), ...(legacyHold ? { heldChromeDownload: legacyHold } : {}) };
   const current = { ...item, ...fields };
   const onChanged = event();
   const onCreated = event();
@@ -136,11 +141,11 @@ test('takes the download off Chrome\'s list, then offers its original URL, basen
     { action: 'offer', url: item.url, fileName: 'release.zip', totalBytes: 998_171 },
   ]);
   // Until the app answers, recovery would start it in Chrome again.
-  assert.deepEqual(run.saved.heldChromeDownload, { id: item.id, startTime: item.startTime, restart: item.url });
+  assert.deepEqual(held(run), { id: item.id, startTime: item.startTime, restart: item.url });
   run.reply('accepted');
   await flush();
   assert.equal(run.calls.at(-1).action, 'offer');
-  assert.equal(run.saved.heldChromeDownload, undefined);
+  assert.equal(held(run), undefined);
   assert.equal(run.chrome.alarms.pending, undefined);
 });
 
@@ -178,7 +183,7 @@ test('lets Chrome continue when the app is missing or the download already finis
   missing.create();
   await flush();
   assert.deepEqual(missing.calls, [['pause', item.id], { action: 'probe' }, ['resume', item.id]]);
-  assert.equal(missing.saved.heldChromeDownload, undefined);
+  assert.equal(held(missing), undefined);
 
   const fast = fixture({ onProbe(current) { current.state = 'complete'; } });
   fast.create();
@@ -215,7 +220,7 @@ test('starts it in Chrome again on Keep in Chrome, no app, a bad reply, disconne
     await flush();
     assert.deepEqual(run.calls.at(-1), ['download', item.url]);
     assert.equal(run.calls.filter(call => call[0] === 'download').length, 1);
-    assert.equal(run.saved.heldChromeDownload, undefined);
+    assert.equal(held(run), undefined);
   }
 });
 
@@ -242,7 +247,7 @@ test('leaves a download to Chrome when the person resumes it while the app is as
   run.create();
   await flush();
   assert.deepEqual(run.calls, [['pause', item.id], { action: 'probe' }]);
-  assert.equal(run.saved.heldChromeDownload, undefined);
+  assert.equal(held(run), undefined);
 });
 
 test('recovers a stale pause or removal and leaves a mismatched download alone', async () => {
@@ -254,7 +259,7 @@ test('recovers a stale pause or removal and leaves a mismatched download alone',
   assert.deepEqual(restored.calls, [['resume', item.id]]);
   assert.deepEqual(removed.calls, [['download', item.url]]);
   assert.deepEqual(mismatch.calls, []);
-  for (const run of [restored, removed, mismatch]) assert.equal(run.saved.heldChromeDownload, undefined);
+  for (const run of [restored, removed, mismatch]) assert.equal(held(run), undefined);
 });
 
 test('retries giving the download back to Chrome after a transient error', async () => {
@@ -264,25 +269,43 @@ test('retries giving the download back to Chrome after a transient error', async
   await flush();
   run.reply('declined');
   await flush();
-  assert.ok(run.saved.heldChromeDownload);
+  assert.equal(held(run).tries, 1);
   run.alarms.emit({ name: 'restoreChromeDownload' });
   await flush();
   assert.equal(attempts, 2);
-  assert.equal(run.saved.heldChromeDownload, undefined);
+  assert.equal(held(run), undefined);
 });
 
 test('a hold left by a stopped worker never keeps new downloads in Chrome', async () => {
-  // The old download cannot be started again (Chrome refuses), so recovery alone would keep the marker.
+  // Kept by an older version under its single key, and Chrome refuses to start it again.
   const stale = { id: 4242, startTime: '2026-12-12T20:00:00.000Z', restart: 'https://example.com/old.zip' };
-  const run = fixture({ hold: stale, onDownload() { throw new Error('refused'); } });
+  const run = fixture({ legacyHold: stale, onDownload() { throw new Error('refused'); } });
   await flush();
-  assert.deepEqual(run.saved.heldChromeDownload, stale);
   run.create();
   await flush();
   await flush();
   assert.deepEqual(run.calls.at(-1), { action: 'offer', url: item.url, fileName: 'release.zip', totalBytes: 998_171 });
   assert.deepEqual(run.calls.filter(Array.isArray).slice(-3), [['pause', item.id], ['cancel', item.id], ['erase', item.id]]);
-  assert.equal(run.saved.heldChromeDownload.id, item.id);
+  assert.equal(run.saved.heldChromeDownload, undefined);
+  assert.equal(held(run).restart, item.url);
+});
+
+test('offers a second download while the first offer is still open', async () => {
+  const run = fixture();
+  run.create();
+  await flush();
+  const first = run.native.offer;
+  run.current.id = 13;
+  run.current.state = 'in_progress';
+  run.current.paused = false;
+  run.create();
+  await flush();
+  const offers = run.calls.filter(call => call.action === 'offer');
+  assert.equal(offers.length, 2);
+  assert.notEqual(run.native.offer, first);
+  assert.deepEqual(run.calls.filter(Array.isArray).map(([what, id]) => what + id), [
+    'pause12', 'cancel12', 'erase12', 'pause13', 'cancel13', 'erase13',
+  ]);
 });
 
 test('hides Chrome\'s bubble while catching and shows it for downloads Chrome keeps', async () => {

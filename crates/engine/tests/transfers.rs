@@ -40,9 +40,12 @@ enum Timing {
     UnknownLength,
     BrokenSequential(Arc<AtomicUsize>),
     IgnoreConditionalRanges(Arc<AtomicUsize>),
+    /// The range `0..original_end` sends `prefix` bytes and then nothing until the client drops
+    /// it. Every other range waits for that prefix, then arrives at full speed.
     LateTail {
         original_end: usize,
-        peer_delay: Duration,
+        prefix: usize,
+        prefix_sent: CancellationToken,
     },
     EarlyRefresh {
         original_end: usize,
@@ -211,6 +214,23 @@ impl Server {
             }
         };
         stream.write_all(headers.as_bytes()).await?;
+        if let Timing::LateTail {
+            original_end,
+            prefix,
+            prefix_sent,
+        } = &self.timing
+        {
+            if has_validator {
+                if (start, end) == (0, *original_end) {
+                    stream.write_all(&self.data[..*prefix]).await?;
+                    prefix_sent.cancel();
+                    // Hold the rest until the client gives up on this request.
+                    let _ = stream.read_u8().await;
+                    return Ok(());
+                }
+                prefix_sent.cancelled().await;
+            }
+        }
         for (index, chunk) in self.data[start..end].chunks(64 * 1024).enumerate() {
             if let Timing::HoldAfterPrefix(release) = &self.timing {
                 if has_validator && index == 16 {
@@ -227,23 +247,8 @@ impl Server {
                 | Timing::BrokenSequential(_)
                 | Timing::IgnoreConditionalRanges(_)
                 | Timing::HoldAfterPrefix(_)
+                | Timing::LateTail { .. }
                 | Timing::StallRanges(_) => Duration::ZERO,
-                Timing::LateTail {
-                    original_end,
-                    peer_delay,
-                } => {
-                    if start == 0 && end == *original_end {
-                        // A fast first 4 MiB keeps the slow range out of early refresh: its
-                        // peers never reach four times its bytes before they finish.
-                        if index < 64 {
-                            Duration::ZERO
-                        } else {
-                            Duration::from_millis(35)
-                        }
-                    } else {
-                        *peer_delay
-                    }
-                }
                 Timing::EarlyRefresh {
                     original_end,
                     replacement_sent,
@@ -571,19 +576,21 @@ async fn resumed_single_range_is_split_before_starting_a_stalled_request() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn slow_range_is_split_without_requesting_its_written_prefix_again() {
-    // Big enough that the slow range keeps well over the 8 MiB a tail split needs when its peers
-    // finish, even on Windows, whose 15.6 ms timer stretches every delay below.
+    // Driven by events, not delays: the first range stalls after 12 MiB and leaves 20 MiB, over
+    // the 16 MiB a tail split needs while a peer still runs. Its peers start only after that
+    // prefix, and a peer range of 32 MiB never reaches the four times 12 MiB that would make the
+    // stalled range an outlier to restart instead of split.
     const SIZE: usize = 128 * MIB;
     const TAIL_END: usize = SIZE / 4;
+    const PREFIX: usize = 12 * MIB;
 
     let fixture = fixture_with_timing(
         SIZE,
         true,
         Timing::LateTail {
             original_end: TAIL_END,
-            // An uncapped peer would qualify the slow worker for early refresh.
-            // The peers stay below the early refresh threshold during the initial check.
-            peer_delay: Duration::from_millis(6),
+            prefix: PREFIX,
+            prefix_sent: CancellationToken::new(),
         },
     )
     .await;

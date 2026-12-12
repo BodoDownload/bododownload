@@ -14,6 +14,7 @@
   import { listen } from '@tauri-apps/api/event';
   import AddDownloadDialog from '$features/downloads/AddDownloadDialog.svelte';
   import Details from '$features/downloads/Details.svelte';
+  import { inkEdge } from '$lib/brand/inkEdge';
   import Octopus from '$lib/brand/Octopus.svelte';
   import PendingRow from '$features/downloads/PendingRow.svelte';
   import ReadyTable from '$features/downloads/ReadyTable.svelte';
@@ -167,6 +168,10 @@
   let canResumeSel = $derived(selection.some(item => item.state === 'paused' || item.state === 'failed'));
   let canCancelSel = $derived(selection.length > 0);
   let allState = $derived<boolean | 'mixed'>(ordered.length && ordered.every(item => selectedIds.has(item.id)) ? true : selecting ? 'mixed' : false);
+
+  // Width of each headline word at 1 em in Geist SemiBold (measured), so a long word can shrink to fit.
+  const HEADLINE_EM: Record<string, number> = { 'Needs you': 4.63, 'All here': 3.28, 'Up next': 3.37, Paused: 3.28, Ready: 2.79, Held: 2.03 };
+  const headlineEm = (value: string) => String(HEADLINE_EM[value] ?? value.length * 0.6);
 
   let hero = $derived.by(() => {
     if (stats.active && Number.isFinite(stats.seconds)) return { ...bigTime(stats.seconds), label: 'until everything is here' };
@@ -711,7 +716,7 @@
     <Octopus size={size} label="BodoDownload" />
     <div class="stack">
       <span class="wordmark" aria-hidden="true"><b>Bodo</b><span>Download</span></span>
-      <h1 class="bignum" class:word={!hero.unit && hero.value.length > 2} aria-label={hero.unit ? `${hero.value} ${hero.unit} ${hero.label}` : hero.value}>
+      <h1 class="bignum" class:word={!hero.unit && hero.value.length > 2} style:--em={headlineEm(hero.value)} use:inkEdge={[".wordmark b", hero.value]} aria-label={hero.unit ? `${hero.value} ${hero.unit} ${hero.label}` : hero.value}>
         {hero.value}{#if hero.unit}<small>{hero.unit}</small>{/if}
       </h1>
     </div>
@@ -732,10 +737,10 @@
 {#snippet phoneHero()}
   <header class="phero">
     <div class="phero-top">
-      <Octopus size={86} label="BodoDownload" />
+      <Octopus size={72} label="BodoDownload" />
       <div class="stack">
         <span class="wordmark" aria-hidden="true"><b>Bodo</b><span>Download</span></span>
-        <h1 class="bignum" class:word={!hero.unit && hero.value.length > 2} aria-label={hero.unit ? `${hero.value} ${hero.unit} ${hero.label}` : hero.value}>
+        <h1 class="bignum" class:word={!hero.unit && hero.value.length > 2} style:--em={headlineEm(hero.value)} use:inkEdge={[".wordmark b", hero.value]} aria-label={hero.unit ? `${hero.value} ${hero.unit} ${hero.label}` : hero.value}>
           {hero.value}{#if hero.unit}<small>{hero.unit}</small>{/if}
         </h1>
       </div>
@@ -919,7 +924,7 @@
         <ReadyTable items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
           onToggle={toggle} onActivate={activate} onReveal={reveal} onMenu={openMenu} />
       {:else}
-        {@render heroBlock(106)}
+        {@render heroBlock(96)}
         {@render pasteField()}
         {@render list()}
       {/if}

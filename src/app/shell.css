@@ -11,19 +11,23 @@
 .preview-tag { font-size: 12px; font-weight: 600; color: var(--mute); padding: 0 10px; height: 28px; display: inline-flex; align-items: center; border-radius: 14px; background: var(--fill); }
 .page { max-width: 880px; margin: 0 auto; padding: 10px 24px 140px; display: flex; flex-direction: column; gap: 28px; }
 .page.wide { max-width: 1180px; }
-.hero { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 20px; row-gap: 14px; padding-top: 8px; }
+.hero { --mark: 96px; --name: 18px; --head: 88px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-5); row-gap: var(--space-4); padding-top: var(--space-2); }
 
-/* Lockup: the mark is exactly as tall as the name plus the number beside it. */
-.hero .stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.hero .facts-row { grid-column: 2 / -1; }
-.wordmark { font-size: 17px; letter-spacing: -.03em; line-height: 1; }
+/* Lockup. Both lines are trimmed to their ink (cap height to baseline), so the name's caps start
+   exactly at the mark's top edge and the headline's baseline sits exactly on its bottom edge.
+   The mark size is the two cap heights (0.71 em in Geist) plus the gap between them:
+   desktop 12.8 + 20 + 62.5 ≈ 96, phone 9.9 + 16 + 45.4 ≈ 72. Words and numbers share one size,
+   so the lockup keeps its shape as the state changes. */
+.hero .stack, .phero .stack { display: flex; flex-direction: column; justify-content: space-between; height: var(--mark); min-width: 0; container-type: inline-size; }
+.hero .facts-row { grid-column: 2 / -1; margin-left: calc(-1 * var(--space-1)); }
+.wordmark { font-size: var(--name); letter-spacing: -.025em; line-height: 1; text-box: trim-both cap alphabetic; white-space: nowrap; }
 .wordmark b { font-weight: 700; }
 .wordmark span { font-weight: 500; color: color-mix(in srgb, var(--ink) 55%, transparent); }
-.bignum { font-size: 84px; font-weight: 600; letter-spacing: -.05em; line-height: .95; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
-.bignum.word { font-size: 56px; line-height: 80px; letter-spacing: -.04em; }
-.phone .bignum.word { font-size: 40px; }
-.bignum small { font-size: .42em; letter-spacing: -.03em; color: var(--ink-2); }
-.facts-row { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.bignum { font-size: var(--head); font-weight: 600; letter-spacing: -.045em; line-height: 1; text-box: trim-both cap alphabetic; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A word shrinks only when it would not fit beside the mark: --em is its width at 1 em. */
+.bignum.word { font-size: min(var(--head), calc(100cqi / var(--em, 4.7))); }
+.bignum small { margin-left: .3em; font-size: .4em; font-weight: 500; letter-spacing: -.02em; color: var(--ink-2); }
+.facts-row { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .spark { width: 120px; height: 36px; margin-left: auto; align-self: flex-end; color: var(--ink); opacity: .7; }
 .paste { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 6px 0 18px; border-radius: 28px; background: var(--surface); box-shadow: var(--e1); }
 .paste:focus-within { box-shadow: 0 0 0 2px var(--ink); }
@@ -40,9 +44,7 @@
 /* ───────── Phone */
 .phone { min-width: 0; max-width: 100vw; overflow-x: clip; min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 14px) 16px calc(120px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 22px; }
 .phone .hero { gap: 14px; padding-top: 4px; }
-.phone .wordmark { font-size: 14px; }
 .phone .facts-row { display: grid; grid-template-columns: auto auto; justify-content: start; }
-.phone .bignum { font-size: 60px; }
 .phone .phead { display: flex; align-items: center; gap: 8px; }
 .phone .phead h1 { flex: 1; font-size: 30px; font-weight: 600; letter-spacing: -.035em; }
 .phone .paste { height: 52px; }
@@ -58,12 +60,10 @@
 .held-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--fill); color: var(--ink-2); font-size: 11.5px; font-weight: 600; }
 
 /* ───────── Phone header (Flow-iPhone board) */
-.phero { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; }
-.phero-top { display: flex; align-items: center; gap: 14px; }
-.phero-top .stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
-.phero .bignum { font-size: 64px; line-height: 64px; }
-.phero .bignum small { line-height: 1; }
-.phero .bignum.word { font-size: 50px; }
+.phero { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-1); }
+.phero { --mark: 72px; --name: 14px; --head: 64px; }
+.phero-top { display: flex; align-items: center; gap: var(--space-4); }
+.phero-top .stack { flex: 1; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 15px; background: var(--fill); font-size: 14px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
 .pbar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }

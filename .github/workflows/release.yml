@@ -1,19 +1,18 @@
 name: Release
 
-# Builds, signs and publishes a BodoDownload release (docs/release.md). A `vX.Y.Z` tag pushed by
-# hand starts one; a run by hand with `tag` rebuilds that tag, and with `dry_run` builds and signs
-# the chosen ref without tagging, publishing or uploading anything.
+# Builds, signs and publishes a BodoDownload release (docs/release.md). Run it by hand on `main`
+# with a `vX.Y.Z` tag: it tags the commit it builds. With `dry_run` it builds and signs the chosen
+# ref without tagging, publishing or uploading anything.
 #
-# Every job runs on montana (BodoVPN/ci): Android and macOS on the Mac itself (montana-mac), Linux
-# in its Linux VM (montana-linux) and Windows in its Windows VM (montana-windows). The release
-# stays a draft until every platform is attached; Google Play gets the AAB on the PLAY_TRACK track.
+# Runs on `main` use montana, the team's Mac mini, whose runner group admits this workflow file
+# from `main` alone; pull requests and runs from other branches use GitHub's hosted runners. The
+# release stays a draft until every platform is attached; Google Play gets the AAB on the
+# PLAY_TRACK track.
 #
 # Signing turns on per platform as its secrets are set. A real release fails on a platform whose
 # signing secrets are missing; a dry run builds it unsigned and says so.
 
 on:
-  push:
-    tags: ["v*"]
   # A change to the release itself gets a dry run of every platform before it merges.
   pull_request:
     branches: [main]
@@ -51,7 +50,7 @@ jobs:
   # Names the release from the tag: vX.Y.Z is version X.Y.Z everywhere, and Android's versionCode
   # is Tauri's X*1000000 + Y*1000 + Z, so a higher tag always uploads a higher build to Play.
   version:
-    runs-on: montana-linux
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.name.outputs.tag }}
@@ -64,8 +63,11 @@ jobs:
       - name: Name the release
         id: name
         env:
-          REQUESTED: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          REQUESTED: ${{ inputs.tag || '' }}
         run: |
+          # A release is built from `main`, the only branch montana builds and signs.
+          [ "$DRY_RUN" = true ] || [ "$GITHUB_REF" = refs/heads/main ] \
+            || { echo "::error::Run a release on main, not $GITHUB_REF."; exit 1; }
           # A pull request's dry run takes the version in tauri.conf.json.
           [ -n "$REQUESTED" ] || REQUESTED="v$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' src-tauri/tauri.conf.json)"
           [[ "$REQUESTED" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] \
@@ -80,23 +82,32 @@ jobs:
   create-release:
     needs: version
     if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-    runs-on: montana-linux
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 5
     permissions:
       contents: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+      CODE_TOKEN: ${{ github.token }}
     steps:
+      # The tag names the commit this run builds; an existing tag must already name it.
+      - name: Tag this commit
+        run: |
+          tagged="$(GH_TOKEN="$CODE_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          if [ -z "$tagged" ]; then
+            GH_TOKEN="$CODE_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+            echo "tagged $GITHUB_SHA as $TAG"
+          elif [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG already names $tagged, not this run's $GITHUB_SHA. Pick a new version."; exit 1
+          fi
+
       - name: Create (or reuse) the draft release
         run: |
           if gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
             echo "release $TAG exists"
             exit 0
           fi
-          # The tag must already exist here: a release names a commit someone tagged on purpose.
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null \
-            || { echo "::error::$TAG is not a tag in $GITHUB_REPOSITORY."; exit 1; }
           # In this repo the release names the tag; a separate releases repo gets a tag of its own.
           where=(--verify-tag)
           [ "$RELEASES_REPO" = "$GITHUB_REPOSITORY" ] || where=()
@@ -114,7 +125,7 @@ jobs:
   android:
     needs: [version, create-release]
     if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') && (!inputs.platforms || inputs.platforms == 'all' || contains(inputs.platforms, 'android')) }}
-    runs-on: montana-mac
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-mac' || 'macos-15' }}
     timeout-minutes: 60
     permissions:
       contents: write
@@ -131,8 +142,18 @@ jobs:
       - uses: ./.github/actions/ci-toolchain
         with:
           targets: aarch64-linux-android
-      - name: Use the Mac mini's Java and Android SDK
+      # montana keeps a JDK and Android SDK; GitHub's image gets the NDK and build tools it lacks.
+      - name: Use Java and the Android SDK
+        env:
+          HOSTED: ${{ runner.environment == 'github-hosted' }}
         run: |
+          if [ "$HOSTED" = true ]; then
+            [ -x "${JAVA_HOME:-}/bin/javac" ] || JAVA_HOME="${JAVA_HOME_21_arm64:-${JAVA_HOME_17_arm64:-}}"
+            { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ANDROID_NDK_VERSION" \
+              "platforms;android-36" "build-tools;$ANDROID_BUILD_TOOLS" > "$RUNNER_TEMP/sdkmanager.log" \
+              || { tail -40 "$RUNNER_TEMP/sdkmanager.log"; exit 1; }
+            echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          fi
           [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "::error::JAVA_HOME (${JAVA_HOME:-unset}) holds no JDK on this runner"; exit 1; }
           ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           [ -f "$ndk/source.properties" ] || { echo "::error::$ndk is missing"; exit 1; }
@@ -232,7 +253,7 @@ jobs:
   macos:
     needs: [version, create-release]
     if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') && (!inputs.platforms || inputs.platforms == 'all' || contains(inputs.platforms, 'macos')) }}
-    runs-on: montana-mac
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-mac' || 'macos-15' }}
     timeout-minutes: 60
     permissions:
       contents: write
@@ -248,11 +269,9 @@ jobs:
         with:
           targets: aarch64-apple-darwin
 
-      # The Developer ID identity, in a keychain made for this job and emptied at the end. Every
-      # montana-mac runner is the one `ci` user with one keychain search list, and BodoVPN's release
-      # sets that list to every `bodovpn-signing-*.keychain-db` (plus the system keychains). This
-      # keychain takes the same pattern and the same list, so the two repos' signing jobs keep each
-      # other's keychains on it instead of dropping them mid-build.
+      # The Developer ID identity, in a keychain made for this job and emptied at the end. montana's
+      # Mac runners share one user and one keychain search list with other signing jobs, so the
+      # keychain is named like theirs and the list keeps every one of them.
       - name: Install Developer ID signing material
         env:
           DEVID_P12_BASE64: ${{ secrets.MACOS_DEVID_P12_BASE64 }}
@@ -391,7 +410,7 @@ jobs:
   windows:
     needs: [version, create-release]
     if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') && (!inputs.platforms || inputs.platforms == 'all' || contains(inputs.platforms, 'windows')) }}
-    runs-on: montana-windows
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-windows' || 'windows-2025' }}
     timeout-minutes: 60
     permissions:
       contents: write
@@ -476,7 +495,7 @@ jobs:
   linux:
     needs: [version, create-release]
     if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') && (!inputs.platforms || inputs.platforms == 'all' || contains(inputs.platforms, 'linux')) }}
-    runs-on: montana-linux
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 60
     permissions:
       contents: write
@@ -529,7 +548,7 @@ jobs:
   publish:
     if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
     needs: [version, android, macos, windows, linux]
-    runs-on: montana-linux
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 5
     permissions:
       contents: write

@@ -27,9 +27,7 @@ pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
 /// The small window a browser download opens in, so the main window stays where it is.
 pub(crate) const OFFER_WINDOW: &str = "offer";
 
-/// Opens (or brings forward) the small window that asks about a browser download. Called on
-/// the running event loop only, where a window built is registered at once, so the next offer
-/// finds it instead of building a second one.
+/// Opens (or brings forward) the small window that asks about a browser download.
 fn open_offer_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
         let _ = window.unminimize();
@@ -49,27 +47,33 @@ fn open_offer_window(app: &AppHandle) {
     .minimizable(false)
     .always_on_top(true)
     .center()
-    .focused(true)
-    .build();
+    .focused(true);
+    eprintln!("[launch] building the download window on {:?}", std::thread::current().id());
+    let built = built.build();
+    eprintln!("[launch] built the download window: {}", built.is_ok());
     if let Err(error) = built {
         eprintln!("Could not open the download window: {error}");
         open_main_window(app);
     }
 }
 
-/// Opens the offer window once setup has returned and the event loop runs: a window built
-/// during setup is not visible to `get_webview_window` until then.
-fn open_offer_window_soon(app: &AppHandle) {
-    let handle = app.clone();
-    if app.run_on_main_thread(move || open_offer_window(&handle)).is_err() {
-        eprintln!("Could not open the download window: the app is closing");
-    }
+/// Another launch of the app forwarded its arguments: a browser download, or the person
+/// opening the app again. Asked from another thread, `run_on_main_thread` queues the work on the
+/// event loop, which holds it until the current work (such as building a window) has returned;
+/// asked on the main thread, it would run at once, inside that work.
+pub(crate) fn second_launch_later(app: &AppHandle, args: Vec<String>) {
+    eprintln!("[launch] second launch received on {:?}", std::thread::current().id());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let handle = app.clone();
+        if app.run_on_main_thread(move || second_launch(&handle, &args)).is_err() {
+            eprintln!("Could not take a download from the browser: the app is closing");
+        }
+    });
 }
 
-/// Another launch of the app forwarded its arguments: a browser download, or the person
-/// opening the app again. Runs on the event loop.
-pub(crate) fn second_launch(app: &AppHandle, args: &[String]) {
-    app.state::<crate::incoming::desktop::Inbox>().receive(args);
+fn second_launch(app: &AppHandle, args: &[String]) {
+    eprintln!("[launch] handling second launch on {:?}", std::thread::current().id());
     if args.iter().any(|arg| arg == "--browser-offer") {
         open_offer_window(app);
     } else {
@@ -105,10 +109,7 @@ pub(crate) fn setup(app: &App) {
         if let Some(main) = app.get_webview_window("main") {
             let _ = main.hide();
         }
-        // Built once the event loop runs, like every other offer: a window built here is not
-        // visible to `get_webview_window` until then, so a second offer arriving meanwhile
-        // would try to build it again.
-        open_offer_window_soon(app.handle());
+        open_offer_window(app.handle());
     }
     std::thread::spawn(|| {
         if let Err(error) = browsers::register() {

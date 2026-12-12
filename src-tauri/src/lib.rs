@@ -334,16 +334,12 @@ pub fn run() {
         builder
             .manage(inbox)
             .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-                // On Windows this runs inside the second launch's cross-process message, even
-                // while the app is still building its windows: two downloads at a cold start
-                // left both windows blank. Handle the launch on the event loop instead.
-                let handle = app.clone();
-                if app
-                    .run_on_main_thread(move || desktop::second_launch(&handle, &args))
-                    .is_err()
-                {
-                    eprintln!("Could not take a download from the browser: the app is closing");
-                }
+                // On Windows this runs inside the second launch's WM_COPYDATA, which the main
+                // thread also serves while WebView2 builds a window: two downloads at a cold
+                // start ran it in the middle of that build and left both windows blank. Only
+                // queue the offer here; the windows are handled later on the event loop.
+                app.state::<incoming::desktop::Inbox>().receive(&args);
+                desktop::second_launch_later(app, args);
             }))
     };
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

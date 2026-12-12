@@ -48,9 +48,7 @@ fn open_offer_window(app: &AppHandle) {
     .always_on_top(true)
     .center()
     .focused(true);
-    eprintln!("[launch] building the download window on {:?}", std::thread::current().id());
     let built = built.build();
-    eprintln!("[launch] built the download window: {}", built.is_ok());
     if let Err(error) = built {
         eprintln!("Could not open the download window: {error}");
         open_main_window(app);
@@ -62,7 +60,6 @@ fn open_offer_window(app: &AppHandle) {
 /// event loop, which holds it until the current work (such as building a window) has returned;
 /// asked on the main thread, it would run at once, inside that work.
 pub(crate) fn second_launch_later(app: &AppHandle, args: Vec<String>) {
-    eprintln!("[launch] second launch received on {:?}", std::thread::current().id());
     let app = app.clone();
     std::thread::spawn(move || {
         let handle = app.clone();
@@ -73,7 +70,6 @@ pub(crate) fn second_launch_later(app: &AppHandle, args: Vec<String>) {
 }
 
 fn second_launch(app: &AppHandle, args: &[String]) {
-    eprintln!("[launch] handling second launch on {:?}", std::thread::current().id());
     if args.iter().any(|arg| arg == "--browser-offer") {
         open_offer_window(app);
     } else {

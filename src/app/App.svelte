@@ -257,7 +257,7 @@
     if (!draft) return;
     if (!addOpen) {
       incomingDownload = undefined;
-      if (draft.offerId) void declineBrowserDownload(draft.offerId).catch(console.warn);
+      if (draft.offerId) void declineBrowserDownload(draft.offerId, false).catch(console.warn);
       return;
     }
     if (draft.expiresAtMs) {

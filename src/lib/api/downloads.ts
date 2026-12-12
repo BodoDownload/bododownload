@@ -184,8 +184,9 @@ export function acceptBrowserDownload(offerId: string, request: AddRequest): Pro
   return invoke('accept_browser_download', { offerId, request });
 }
 
-export function declineBrowserDownload(offerId: string): Promise<void> {
-  return invoke('decline_browser_download', { offerId });
+/** Answers a browser offer without starting it: keepInBrowser hands it back, otherwise it is cancelled. */
+export function declineBrowserDownload(offerId: string, keepInBrowser: boolean): Promise<void> {
+  return invoke('decline_browser_download', { offerId, keepInBrowser });
 }
 
 /** Removes a download from the list. With deleteFile, its output or partial file goes to the Trash. */

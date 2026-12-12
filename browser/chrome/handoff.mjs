@@ -8,7 +8,7 @@ const PROBE_TIMEOUT = 10_000;
 // Like IDM's dialog, an offer waits for the person: queued offers must not lapse to Chrome while
 // they wait their turn. The app's window gives each offer the same 10 minutes.
 const HOLD_TIMEOUT = 10 * 60_000 + 15_000;
-const terminalStatuses = new Set(['accepted', 'declined', 'unavailable']);
+const terminalStatuses = new Set(['accepted', 'declined', 'unavailable', 'cancelled']);
 const utf8 = new TextEncoder();
 
 function publicLink(value) {
@@ -249,7 +249,10 @@ export function registerHandoff(chrome) {
       await chrome.downloads.erase({ id: hold.id }).catch(() => {});
 
       const reply = await requestNative(chrome, offerFor(paused), HOLD_TIMEOUT, signal);
-      if (reply === 'accepted') {
+      // Like IDM, Chrome never gets the download back unless the person chose Keep in Chrome
+      // (declined) or BodoDownload could not be reached at all (unavailable). Closing the offer
+      // or leaving it unanswered cancels it.
+      if (reply === 'accepted' || reply === 'cancelled') {
         given = true;
         await dropHold(hold.id);
       } else {

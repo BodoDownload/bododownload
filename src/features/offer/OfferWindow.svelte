@@ -15,6 +15,7 @@
   let incoming = $state.raw<IncomingDownload>();
   let open = $state(false);
   let accepted = false;
+  let keepInBrowser = false;
   let dialog = $state<ReturnType<typeof AddDownloadDialog>>();
   let connections = $state(16);
 
@@ -38,20 +39,21 @@
     if (draft && !(draft.expiresAtMs && draft.expiresAtMs <= Date.now())) {
       incoming = draft;
       accepted = false;
+      keepInBrowser = false;
       open = true;
       return;
     }
     await offerWindowDone(accepted);
   }
 
-  // Closing the card without starting it hands the download back to Chrome, then shows the
-  // next offer if one is waiting.
+  // Closing the card without starting it cancels the download, like IDM; only Keep in Chrome
+  // hands it back. Then the next offer shows, if one is waiting.
   $effect(() => {
     const draft = incoming;
     if (open || !draft) return;
     incoming = undefined;
     void (async () => {
-      if (!accepted && draft.offerId) await declineBrowserDownload(draft.offerId).catch(console.warn);
+      if (!accepted && draft.offerId) await declineBrowserDownload(draft.offerId, keepInBrowser).catch(console.warn);
       await next();
     })();
   });
@@ -96,7 +98,7 @@
 </header>
 
 <AddDownloadDialog bind:this={dialog} bind:open compact platform="desktop" mobile={false} defaultConnections={connections}
-  {incoming} onSent={() => {}} onAdded={() => { accepted = true; }} onBrowserFallback={() => {}} />
+  {incoming} onSent={() => {}} onAdded={() => { accepted = true; }} onBrowserFallback={() => {}} onKeepInBrowser={() => { keepInBrowser = true; }} />
 
 <style>
   .brand { position: fixed; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 var(--space-5); z-index: 72; }

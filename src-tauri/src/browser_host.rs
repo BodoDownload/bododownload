@@ -278,7 +278,8 @@ fn launch_offer(
             return Ok("declined");
         }
     }
-    Ok("declined")
+    // Nobody answered: like IDM, the download is dropped, not handed back to Chrome.
+    Ok("cancelled")
 }
 
 fn read_result(path: &Path) -> io::Result<&'static str> {
@@ -293,6 +294,7 @@ fn delivery_status(status: &str) -> Option<&'static str> {
         "accepted" => Some("accepted"),
         "declined" => Some("declined"),
         "unavailable" => Some("unavailable"),
+        "cancelled" => Some("cancelled"),
         _ => None,
     }
 }

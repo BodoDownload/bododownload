@@ -229,7 +229,18 @@ test('starts it in Chrome again on Keep in Chrome, no app, a bad reply, disconne
   }
 });
 
-test('starts it in Chrome again after 10 minutes without an answer', async t => {
+test('cancels it, never giving it to Chrome, when the offer is closed or left unanswered', async () => {
+  const run = fixture();
+  run.create();
+  await flush();
+  run.reply('cancelled');
+  await flush();
+  assert.equal(run.calls.at(-1).action, 'offer');
+  assert.equal(run.calls.filter(call => call[0] === 'download' || call[0] === 'resume').length, 0);
+  assert.equal(held(run), undefined);
+});
+
+test('starts it in Chrome again when the app itself never answers', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const run = fixture();
   run.create();

@@ -11,7 +11,7 @@
   } from '$lib/api/downloads';
   import { readError } from '$lib/format/transfer';
 
-  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], compact = false, onSent, onAdded, onBrowserFallback }: {
+  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], compact = false, onSent, onAdded, onBrowserFallback, onKeepInBrowser }: {
     open: boolean;
     platform: RuntimePlatform | undefined;
     mobile: boolean;
@@ -24,6 +24,7 @@
     onSent?: (item: Sent) => void;
     onAdded: (item: Download) => void;
     onBrowserFallback: () => void;
+    onKeepInBrowser?: () => void;
   } = $props();
 
   let address = $state('');
@@ -384,7 +385,7 @@
         </div>
 
         <ModalFooter note={platform === 'preview' && !mobile ? 'Simulated transfer' : undefined}>
-          {#if !mobile}<Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<Button {...props}>
+          {#if !mobile}<Dialog.Close disabled={adding || choosingFolder} onclick={() => { if (incoming?.offerId) onKeepInBrowser?.(); }}>{#snippet child({ props })}<Button {...props}>
             {incoming?.offerId ? 'Keep in Chrome' : 'Cancel'}
           </Button>{/snippet}</Dialog.Close>{/if}
           <Button variant="primary" size={mobile ? 'xl' : 'md'} wide={mobile} type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? (targetDevice ? 'Sending…' : 'Adding…') : targetDevice ? `Download on ${targetDevice.deviceName}` : 'Start download'}</Button>

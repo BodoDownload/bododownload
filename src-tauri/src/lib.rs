@@ -176,10 +176,10 @@ async fn accept_browser_download(
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
-fn decline_browser_download(app: AppHandle, offer_id: String, keep_in_browser: bool) {
+fn decline_browser_download(app: AppHandle, offer_id: String) {
     if let Some(offer) = app.state::<incoming::desktop::Inbox>().claim(&offer_id) {
-        // Only "Keep in Chrome" gives the download back; closing the offer cancels it, like IDM.
-        let _ = offer.finish(if keep_in_browser { "declined" } else { "cancelled" });
+        // Like IDM, a download the person does not start is cancelled, never left to the browser.
+        let _ = offer.finish("cancelled");
     }
 }
 

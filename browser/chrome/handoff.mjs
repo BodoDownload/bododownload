@@ -249,9 +249,8 @@ export function registerHandoff(chrome) {
       await chrome.downloads.erase({ id: hold.id }).catch(() => {});
 
       const reply = await requestNative(chrome, offerFor(paused), HOLD_TIMEOUT, signal);
-      // Like IDM, Chrome never gets the download back unless the person chose Keep in Chrome
-      // (declined) or BodoDownload could not be reached at all (unavailable). Closing the offer
-      // or leaving it unanswered cancels it.
+      // Like IDM, Chrome never gets the download back unless BodoDownload could not take it
+      // (declined or unavailable). Closing the offer or leaving it unanswered cancels it.
       if (reply === 'accepted' || reply === 'cancelled') {
         given = true;
         await dropHold(hold.id);

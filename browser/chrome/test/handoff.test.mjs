@@ -210,7 +210,7 @@ test('rechecks eligibility before removing and omits misleading metadata', async
   await flush();
 });
 
-test('starts it in Chrome again on Keep in Chrome, no app, a bad reply, disconnect or disabling', async () => {
+test('starts it in Chrome again when the app declines, is missing, gives a bad reply, a bad reply, disconnect or disabling', async () => {
   for (const stop of [
     run => run.reply('declined'),
     run => run.reply('unavailable'),
@@ -352,7 +352,7 @@ test('hides Chrome\'s bubble while catching and shows it for downloads Chrome ke
   await flush();
   run.reply('declined');
   await flush();
-  // Keep in Chrome: the bubble shows for the restarted download until it ends.
+  // Handed back to Chrome: the bubble shows for the restarted download until it ends.
   assert.equal(run.ui.at(-1), true);
   run.onChanged.emit({ id: 99, state: { current: 'complete' } });
   await flush();

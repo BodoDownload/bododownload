@@ -1,3 +1,4 @@
+pub(crate) mod browsers;
 mod notifications;
 #[cfg(target_os = "macos")]
 mod tray;
@@ -24,6 +25,11 @@ pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
 }
 
 pub(crate) fn setup(app: &App) {
+    std::thread::spawn(|| {
+        if let Err(error) = browsers::register() {
+            eprintln!("Could not connect BodoDownload to browsers: {error}");
+        }
+    });
     if native_feature_enabled("BODODOWNLOAD_DEV_NOTIFICATIONS") {
         if let Err(error) = notifications::setup(app.handle()) {
             eprintln!("Could not set up desktop notifications: {error}");
@@ -62,4 +68,23 @@ fn open_main_window(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// Which browsers can hand downloads to the app. Registers again, so a browser installed
+/// since the app started shows up.
+#[tauri::command]
+pub(crate) async fn browser_connector() -> Result<browsers::Connector, String> {
+    tauri::async_runtime::spawn_blocking(browsers::register)
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("Could not connect to browsers: {error}"))
+}
+
+/// Where people get the browser extension until it is in the browsers' stores.
+const EXTENSION_PAGE: &str = "https://github.com/BodoDownload/releases/releases/latest";
+
+#[tauri::command]
+pub(crate) fn open_browser_extension_page() -> Result<(), String> {
+    tauri_plugin_opener::open_url(EXTENSION_PAGE, None::<&str>)
+        .map_err(|error| format!("Could not open the extension page: {error}"))
 }

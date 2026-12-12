@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
-const ORIGIN: &str = "chrome-extension://gjjjikammdocmkfdbahglcnoidlbfbbb/";
+pub(crate) const ORIGIN: &str = "chrome-extension://gjjjikammdocmkfdbahglcnoidlbfbbb/";
 const MANIFEST_NAME: &str = "offer.json";
 const RESULT_NAME: &str = "result";
 const OFFER_PREFIX: &str = "offer-";

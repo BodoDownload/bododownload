@@ -392,6 +392,10 @@ pub fn run() {
             add_download,
             take_incoming_download,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            desktop::browser_connector,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            desktop::open_browser_extension_page,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             accept_browser_download,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             decline_browser_download,

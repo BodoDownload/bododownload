@@ -2,15 +2,15 @@ name: Release
 
 # Builds, signs and publishes a BodoDownload release (docs/release.md). Run it by hand on `main`
 # with a `vX.Y.Z` tag: it tags the commit it builds. With `dry_run` it builds and signs the chosen
-# ref without tagging, publishing or uploading anything.
+# ref without tagging or publishing. CI artifacts expire after two days.
 #
 # Runs on `main` use montana, the team's Mac mini, whose runner group admits this workflow file
 # from `main` alone; pull requests and runs from other branches use GitHub's hosted runners. The
-# release stays a draft until every platform is attached; Google Play gets the AAB on the
+# release stays a draft until every selected platform is attached; Google Play gets the AAB on the
 # PLAY_TRACK track.
 #
-# Signing turns on per platform as its secrets are set. A real release fails on a platform whose
-# signing secrets are missing; a dry run builds it unsigned and says so.
+# Publisher signatures are required for Windows and macOS outside dry runs.
+# Android signing and updater signatures are mandatory on every public release.
 
 on:
   # A change to the release itself gets a dry run of every platform before it merges.
@@ -19,6 +19,10 @@ on:
     paths:
       - .github/workflows/release.yml
       - scripts/sign-windows.ps1
+      - scripts/package-extension.sh
+      - browser/chrome/**
+      - scripts/sign-release.mjs
+      - scripts/sign-release.test.mjs
       - scripts/play-upload.sh
       - src-tauri/gen/android/app/build.gradle.kts
   workflow_dispatch:
@@ -27,12 +31,15 @@ on:
         description: "Release tag (vX.Y.Z). With dry_run, only names the version and files"
         required: true
       dry_run:
-        description: "Build and sign from this ref, but create, attach, publish and upload nothing"
+        description: "Build from this ref without tagging or publishing"
         type: boolean
         default: true
       platforms:
-        description: "Only these builds (android, macos, windows, linux), comma separated; all by default"
+        description: "Comma-separated android, macos, windows, linux or all. Every selected build must succeed"
         default: all
+      minimum_version:
+        description: "Require updates below this version (X.Y.Z). 0.0.0 keeps updates optional"
+        default: '0.0.0'
 
 concurrency:
   group: release-${{ github.event.pull_request.number || inputs.tag || github.ref_name }}
@@ -42,8 +49,9 @@ permissions:
   contents: read
 
 env:
-  # Where releases go: the RELEASES_REPO variable, or this repository (private) by default.
-  RELEASES_REPO: ${{ vars.RELEASES_REPO || github.repository }}
+  # Embed only the public key in the platform builds. Signing happens in the publish job.
+  TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+  MINIMUM_VERSION: ${{ inputs.minimum_version || '0.0.0' }}
   DRY_RUN: ${{ (inputs.dry_run || github.event_name == 'pull_request') && 'true' || 'false' }}
 
 jobs:
@@ -55,6 +63,7 @@ jobs:
     outputs:
       tag: ${{ steps.name.outputs.tag }}
       version: ${{ steps.name.outputs.version }}
+      platforms: ${{ steps.name.outputs.platforms }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ github.event_name == 'pull_request' }}
@@ -64,71 +73,36 @@ jobs:
         id: name
         env:
           REQUESTED: ${{ inputs.tag || '' }}
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           # A release is built from `main`, the only branch montana builds and signs.
           [ "$DRY_RUN" = true ] || [ "$GITHUB_REF" = refs/heads/main ] \
             || { echo "::error::Run a release on main, not $GITHUB_REF."; exit 1; }
           # A pull request's dry run takes the version in tauri.conf.json.
           [ -n "$REQUESTED" ] || REQUESTED="v$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' src-tauri/tauri.conf.json)"
-          [[ "$REQUESTED" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] \
+          semver='^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
+          [[ "$REQUESTED" == v* && "${REQUESTED#v}" =~ $semver ]] \
             || { echo "::error::$REQUESTED is not a vX.Y.Z tag."; exit 1; }
-          (( BASH_REMATCH[2] < 1000 && BASH_REMATCH[3] < 1000 )) \
-            || { echo "::error::minor and patch stay below 1000 (Android's versionCode)."; exit 1; }
+          if ! [[ "$MINIMUM_VERSION" =~ $semver ]] || ! printf '%s\n' "$MINIMUM_VERSION" "${REQUESTED#v}" | sort -V -C; then
+            echo "::error::The minimum version must be X.Y.Z and cannot exceed the release version."; exit 1
+          fi
+          if [ "$PLATFORMS" = all ]; then PLATFORMS=android,linux,macos,windows; fi
+          [[ "$PLATFORMS" =~ ^(android|linux|macos|windows)(,(android|linux|macos|windows))*$ ]] \
+            || { echo "::error::Select android,linux,macos,windows or all."; exit 1; }
+          echo "platforms=$PLATFORMS" >> "$GITHUB_OUTPUT"
+          if [ "$DRY_RUN" != true ]; then
+            [[ "$HAS_KEY" = true && -n "$TAURI_UPDATER_PUBLIC_KEY" ]] \
+              || { echo "::error::Configure updater signing before publishing (docs/release.md)."; exit 1; }
+          fi
           { echo "tag=$REQUESTED"; echo "version=${REQUESTED#v}"; } >> "$GITHUB_OUTPUT"
           echo "Release $REQUESTED (dry run: $DRY_RUN)"
 
-  # Created once, empty and as a draft, so the builders attach in parallel and nothing is public
-  # until `publish` has every file.
-  create-release:
-    needs: version
-    if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ needs.version.outputs.tag }}
-      GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-      CODE_TOKEN: ${{ github.token }}
-    steps:
-      # The tag names the commit this run builds; an existing tag must already name it.
-      - name: Tag this commit
-        run: |
-          tagged="$(GH_TOKEN="$CODE_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
-          if [ -z "$tagged" ]; then
-            GH_TOKEN="$CODE_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
-            echo "tagged $GITHUB_SHA as $TAG"
-          elif [ "$tagged" != "$GITHUB_SHA" ]; then
-            echo "::error::$TAG already names $tagged, not this run's $GITHUB_SHA. Pick a new version."; exit 1
-          fi
-
-      - name: Create (or reuse) the draft release
-        run: |
-          if gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
-            echo "release $TAG exists"
-            exit 0
-          fi
-          # In this repo the release names the tag; a separate releases repo gets a tag of its own.
-          where=(--verify-tag)
-          [ "$RELEASES_REPO" = "$GITHUB_REPOSITORY" ] || where=()
-          gh release create "$TAG" --repo "$RELEASES_REPO" "${where[@]}" --draft \
-            --title "BodoDownload $TAG" --notes "$(cat <<'EOF'
-          Pick the file for your device under Assets:
-
-          - **Windows** — run the `-windows-x64-setup.exe` installer.
-          - **macOS (Apple Silicon)** — open the `-macos-arm64.dmg` and drag BodoDownload to Applications.
-          - **Linux (ARM64)** — `sudo apt install ./bododownload-…-linux-arm64.deb`.
-          - **Android** — install the `.apk`, or get it from Google Play. The `.aab` is the Play upload.
-          EOF
-          )"
-
   android:
-    needs: [version, create-release]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') && (!inputs.platforms || inputs.platforms == 'all' || contains(inputs.platforms, 'android')) }}
+    needs: version
+    if: ${{ contains(needs.version.outputs.platforms, 'android') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-mac' || 'macos-15' }}
     timeout-minutes: 60
-    permissions:
-      contents: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
@@ -160,8 +134,9 @@ jobs:
           echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
           { echo "NDK_HOME=$ndk"; echo "ANDROID_NDK_HOME=$ndk"; } >> "$GITHUB_ENV"
 
-      # The upload key, written beside build.gradle.kts for this job only and scrubbed at the end.
+      # Never expose the release keystore to a pull request.
       - name: Write the release signing config
+        if: github.ref == 'refs/heads/main'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -214,33 +189,9 @@ jobs:
           cp "${aabs[0]}" "$RUNNER_TEMP/out/bododownload-$TAG-android$suffix.aab"
           ls -l "$RUNNER_TEMP/out"
 
-      - name: Attach to the release
-        if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-        # The fixed-name copy is what bododownload.com links to through releases/latest/download.
-        run: |
-          cp "$RUNNER_TEMP"/out/*-android-arm64*.apk "$RUNNER_TEMP/BodoDownload-android-arm64.apk"
-          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.apk "$RUNNER_TEMP"/out/*.aab "$RUNNER_TEMP/BodoDownload-android-arm64.apk" --repo "$RELEASES_REPO" --clobber
-
-      # On once PLAY_SERVICE_ACCOUNT_JSON is set and Google Play holds the app (its first AAB goes
-      # up by hand; docs/release.md). A failed upload is an error that holds back no other platform.
-      - name: Send the AAB to Google Play
-        if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
-        run: |
-          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set, so this release skips Google Play."
-            exit 0
-          fi
-          bash scripts/play-upload.sh "$RUNNER_TEMP/out/bododownload-$TAG-android.aab" "$TAG" "$PLAY_TRACK" \
-            || echo "::error::Google Play did not get $TAG; the step's log has its answer."
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ inputs.dry_run || github.event_name == 'pull_request' }}
         with:
+          overwrite: true
           name: release-android
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
@@ -254,12 +205,10 @@ jobs:
           rm -rf "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" "$RUNNER_TEMP/out" "$APP/build" src-tauri/gen/android/build dist
 
   macos:
-    needs: [version, create-release]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') && (!inputs.platforms || inputs.platforms == 'all' || contains(inputs.platforms, 'macos')) }}
+    needs: version
+    if: ${{ contains(needs.version.outputs.platforms, 'macos') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-mac' || 'macos-15' }}
     timeout-minutes: 60
-    permissions:
-      contents: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
@@ -276,13 +225,14 @@ jobs:
       # Mac runners share one user and one keychain search list with other signing jobs, so the
       # keychain is named like theirs and the list keeps every one of them.
       - name: Install Developer ID signing material
+        if: github.ref == 'refs/heads/main'
         env:
           DEVID_P12_BASE64: ${{ secrets.MACOS_DEVID_P12_BASE64 }}
           DEVID_P12_PASSWORD: ${{ secrets.MACOS_DEVID_P12_PASSWORD }}
         run: |
           if [ -z "$DEVID_P12_BASE64" ]; then
             if [ "$DRY_RUN" = true ]; then
-              echo "::warning title=macOS build is unsigned::MACOS_DEVID_P12_BASE64 is not set; this dry run builds an unsigned DMG."
+              echo "::warning title=No Apple Developer ID::The DMG has no publisher signature or notarization."
               exit 0
             fi
             echo "::error::MACOS_DEVID_P12_BASE64 is not set on this repo (docs/release.md)."; exit 1
@@ -344,8 +294,8 @@ jobs:
       # staples through notarytool (APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_PATH).
       - name: Build, sign and notarize the DMG
         env:
-          APPLE_API_KEY: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          APPLE_API_KEY: ${{ env.SIGNED == '1' && secrets.MACOS_NOTARY_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ env.SIGNED == '1' && secrets.MACOS_NOTARY_ISSUER_ID || '' }}
         run: |
           sign=(--no-sign)
           if [ "${SIGNED:-}" = 1 ]; then
@@ -375,24 +325,18 @@ jobs:
             codesign --verify --deep --strict --verbose=2 "$app"
             spctl --assess --type execute --verbose=2 "$app"
             xcrun stapler validate "${dmgs[0]}"
-          else
+          elif [ "$DRY_RUN" = true ]; then
             suffix="-unsigned"
           fi
           mkdir -p "$RUNNER_TEMP/out"
+          # Ship the exact .app we just checked, with the .app directory at the archive root.
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/out/bododownload-$TAG-macos-arm64.app.tar.gz" -C "$mnt" "$(basename "$app")"
           cp "${dmgs[0]}" "$RUNNER_TEMP/out/bododownload-$TAG-macos-arm64$suffix.dmg"
           ls -l "$RUNNER_TEMP/out"
 
-      - name: Attach to the release
-        if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-        run: |
-          cp "$RUNNER_TEMP"/out/*.dmg "$RUNNER_TEMP/BodoDownload-macos-arm64.dmg"
-          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.dmg "$RUNNER_TEMP/BodoDownload-macos-arm64.dmg" --repo "$RELEASES_REPO" --clobber
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ inputs.dry_run || github.event_name == 'pull_request' }}
         with:
+          overwrite: true
           name: release-macos
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
@@ -413,12 +357,13 @@ jobs:
           rm -rf "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" "$RUNNER_TEMP/out" dist
 
   windows:
-    needs: [version, create-release]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') && (!inputs.platforms || inputs.platforms == 'all' || contains(inputs.platforms, 'windows')) }}
+    needs: version
+    permissions:
+      contents: read
+      id-token: write
+    if: ${{ contains(needs.version.outputs.platforms, 'windows') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-windows' || 'windows-2025' }}
     timeout-minutes: 60
-    permissions:
-      contents: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
@@ -438,10 +383,9 @@ jobs:
         env:
           ARTIFACT_SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
           ARTIFACT_SIGNING_ACCOUNT: bybodo-signing
-          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
-          AZURE_TENANT_ID: ${{ secrets.ARTIFACT_SIGNING_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.ARTIFACT_SIGNING_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.ARTIFACT_SIGNING_CLIENT_SECRET }}
+          ARTIFACT_SIGNING_PROFILE: ${{ github.ref == 'refs/heads/main' && vars.ARTIFACT_SIGNING_PROFILE || '' }}
+          AZURE_TENANT_ID: ${{ github.ref == 'refs/heads/main' && (vars.ARTIFACT_SIGNING_TENANT_ID || secrets.ARTIFACT_SIGNING_TENANT_ID) || '' }}
+          AZURE_CLIENT_ID: ${{ github.ref == 'refs/heads/main' && (vars.ARTIFACT_SIGNING_CLIENT_ID || secrets.ARTIFACT_SIGNING_CLIENT_ID) || '' }}
         run: |
           $config = @{ version = $env:VERSION }
           if ($env:ARTIFACT_SIGNING_PROFILE) {
@@ -449,7 +393,7 @@ jobs:
             $config.bundle = @{ windows = @{ signCommand = @{ cmd = 'pwsh'; args = @('-NoProfile', '-File', $script, '-Path', '%1') } } }
             'SIGNED=1' | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           } elseif ($env:DRY_RUN -eq 'true') {
-            Write-Output '::warning title=Windows build is unsigned::ARTIFACT_SIGNING_PROFILE is not set; this dry run builds an unsigned installer.'
+            Write-Output '::warning title=No Windows publisher signature::The installer has no Authenticode signature.'
           } else {
             Write-Output '::error::ARTIFACT_SIGNING_PROFILE is not set on this repo (docs/release.md).'; exit 1
           }
@@ -476,23 +420,14 @@ jobs:
               if ($s.Status -ne 'Valid') { throw "$f`: the signature reads $($s.Status)" }
               Write-Output "$f signed by $($s.SignerCertificate.Subject)"
             }
-          } else { $suffix = '-unsigned' }
+          } elseif ($env:DRY_RUN -eq 'true') { $suffix = '-unsigned' }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\out" | Out-Null
           Copy-Item $setup[0].FullName "$env:RUNNER_TEMP\out\bododownload-$env:TAG-windows-x64-setup$suffix.exe"
           Get-ChildItem "$env:RUNNER_TEMP\out"
 
-      - name: Attach to the release
-        if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-        run: |
-          cp "$RUNNER_TEMP"/out/*.exe "$RUNNER_TEMP/BodoDownload-windows-x64-setup.exe"
-          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.exe "$RUNNER_TEMP/BodoDownload-windows-x64-setup.exe" --repo "$RELEASES_REPO" --clobber
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ inputs.dry_run || github.event_name == 'pull_request' }}
         with:
+          overwrite: true
           name: release-windows
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
@@ -500,12 +435,10 @@ jobs:
           compression-level: 0
 
   linux:
-    needs: [version, create-release]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') && (!inputs.platforms || inputs.platforms == 'all' || contains(inputs.platforms, 'linux')) }}
+    needs: version
+    if: ${{ contains(needs.version.outputs.platforms, 'linux') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 60
-    permissions:
-      contents: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
@@ -518,6 +451,8 @@ jobs:
         with:
           linux-desktop: true
           targets: aarch64-unknown-linux-gnu
+      - name: Exercise updater signing with a temporary key
+        run: node --test scripts/sign-release.test.mjs
       - name: Build the .deb
         run: |
           pnpm exec tauri build --ci --target "$TARGET" --bundles deb \
@@ -531,17 +466,9 @@ jobs:
           cp "${debs[0]}" "$RUNNER_TEMP/out/bododownload-$TAG-linux-arm64.deb"
           ls -l "$RUNNER_TEMP/out"
 
-      - name: Attach to the release
-        if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-        run: |
-          cp "$RUNNER_TEMP"/out/*.deb "$RUNNER_TEMP/BodoDownload-linux-arm64.deb"
-          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.deb "$RUNNER_TEMP/BodoDownload-linux-arm64.deb" --repo "$RELEASES_REPO" --clobber
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ inputs.dry_run || github.event_name == 'pull_request' }}
         with:
+          overwrite: true
           name: release-linux
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
@@ -552,18 +479,119 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" "$RUNNER_TEMP/out" dist
 
-  # Runs only once every platform is attached, so the release is never public with a file missing.
-  # A failed build leaves the draft; re-run the failed job and this one follows.
-  publish:
-    if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-    needs: [version, android, macos, windows, linux]
+  extension:
+    needs: version
     runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 5
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Zip the browser extension
+        run: |
+          node --test browser/chrome/test/handoff.test.mjs
+          scripts/package-extension.sh "$VERSION" "$RUNNER_TEMP/out/bododownload-$TAG-browser-extension.zip"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: release-extension
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+
+  # Only this job writes to GitHub. Use the exact artifacts from this run, never a draft
+  # attachment, as inputs to the updater signer.
+  publish:
+    if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.dry_run && needs.version.result == 'success' }}
+    needs: [version, android, macos, windows, linux, extension]
+    runs-on: montana-mac
+    timeout-minutes: 10
     permissions:
       contents: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
-      GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+      PLATFORMS: ${{ needs.version.outputs.platforms }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - name: Install the locked Tauri CLI
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter bododownload
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/out
+          digest-mismatch: error
+          merge-multiple: true
+      - name: Sign the updates and version policy
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/sign-release.mjs "$RUNNER_TEMP/out" "$TAG" "$MINIMUM_VERSION" "$PLATFORMS"
+      # The tag names the commit this run builds; an existing tag must already name it.
+      - name: Tag this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tagged="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          if [ -z "$tagged" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+            echo "tagged $GITHUB_SHA as $TAG"
+          elif [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG already names $tagged, not this run's $GITHUB_SHA. Pick a new version."; exit 1
+          fi
+
+      - name: Create (or reuse) the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="BodoDownload $TAG"
+          if [[ "$TAG" == v0.* ]]; then title="$title (Alpha)"; fi
+          notes="$RUNNER_TEMP/out/notes.md"
+          if draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"; then
+            [ "$draft" = true ] || { echo "::error::$TAG is already published."; exit 1; }
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file "$notes"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$title" --notes-file "$notes"
+          fi
+
       - name: Publish the release
-        run: gh release edit "$TAG" --repo "$RELEASES_REPO" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/out/release"
+          shasum -a 256 BodoDownload-* bododownload-* latest.json latest.json.sig > SHA256SUMS
+          gh release upload "$TAG" ./* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+      # On once PLAY_SERVICE_ACCOUNT_JSON is set and Google Play holds the app (its first AAB goes
+      # up by hand; docs/release.md). A failed upload is an error that holds back no other platform.
+      - name: Send the AAB to Google Play
+        if: ${{ contains(needs.version.outputs.platforms, 'android') }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set, so this release skips Google Play."
+            exit 0
+          fi
+          bash scripts/play-upload.sh "$RUNNER_TEMP/out/bododownload-$TAG-android.aab" "$TAG" "$PLAY_TRACK" \
+            || echo "::error::Google Play did not get $TAG; the step's log has its answer."

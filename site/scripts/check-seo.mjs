@@ -2,7 +2,7 @@
 // sensible length, an absolute canonical that matches the sitemap, parseable JSON-LD,
 // alt text on every image, and a link-preview image of the right size.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 const dist = process.argv[2] ?? 'dist';
 const origin = 'https://bododownload.com';
@@ -20,9 +20,14 @@ const pages = [];
 const sitemap = readFileSync(join(dist, 'sitemap-0.xml'), 'utf8');
 const listed = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
 
+const titles = new Set();
+const descriptions = new Set();
+const canonicalPages = new Map();
+const internalLinks = new Set();
+
 for (const file of pages) {
   const html = readFileSync(file, 'utf8');
-  const page = relative(dist, file);
+  const page = relative(dist, file).split(sep).join('/');
   const is404 = page === '404.html';
   const fail = (what) => problems.push(`${page}: ${what}`);
 
@@ -44,6 +49,23 @@ for (const file of pages) {
     else if (!listed.includes(canonical)) fail(`canonical ${canonical} is missing from the sitemap`);
   }
 
+  if (!is404) {
+    const expected = origin + '/' + page.replace(/index\.html$/, '');
+    if (canonical !== expected) fail(`expected canonical ${expected}, got ${canonical}`);
+    if (!html.includes(`property="og:url" content="${expected}"`)) fail('link preview URL differs from the canonical');
+    if (/<meta name="robots"[^>]*noindex/i.test(html)) fail('noindex on a public page');
+    if (titles.has(title)) fail('duplicate page title');
+    if (descriptions.has(description)) fail('duplicate meta description');
+    titles.add(title);
+    descriptions.add(description);
+    canonicalPages.set(expected, html);
+    for (const [, href] of html.matchAll(/<a\s[^>]*?href="([^"]+)"/g)) {
+      const link = new URL(href, expected);
+      if (link.origin === origin) internalLinks.add(link.href);
+    }
+  }
+
+  if (!html.includes('type="application/ld+json"')) fail('missing structured data');
   for (const [, json] of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
     try { JSON.parse(json); } catch (error) { fail(`JSON-LD does not parse: ${error.message}`); }
   }
@@ -51,6 +73,15 @@ for (const file of pages) {
   for (const [img] of html.matchAll(/<img\b[^>]*>/g)) if (!/\balt="[^"]+"/.test(img)) fail(`image without alt text: ${img.slice(0, 80)}`);
 
   for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card']) if (!html.includes(`"${tag}"`)) fail(`missing ${tag}`);
+}
+
+if (new Set(listed).size !== listed.length) problems.push('duplicate URL in sitemap');
+for (const url of listed) if (!canonicalPages.has(url)) problems.push(`no public page for ${url}`);
+for (const href of internalLinks) {
+  const { pathname, hash } = new URL(href);
+  const target = canonicalPages.get(origin + pathname);
+  if (!target) problems.push(`internal page missing or noncanonical: ${href}`);
+  else if (hash && !target.includes(`id="${hash.slice(1)}"`)) problems.push(`missing anchor: ${href}`);
 }
 
 const og = readFileSync(join(dist, 'og.png'));

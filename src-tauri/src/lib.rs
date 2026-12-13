@@ -18,6 +18,7 @@ mod incoming;
 mod notification_batch;
 mod lan;
 mod paths;
+mod updates;
 
 #[tauri::command]
 fn runtime_platform() -> &'static str {
@@ -340,11 +341,15 @@ pub fn run() {
     };
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = desktop::install(builder);
+    #[cfg(desktop_updater)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "android")]
     let builder = android_notifications::install(builder.plugin(android::init()).plugin(tauri_plugin_barcode_scanner::init()));
     builder
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            updates::setup(app.handle());
             let directory = paths::state_directory(app)?;
             let engine = Engine::open(directory.clone())?;
             #[cfg(target_os = "android")]
@@ -376,6 +381,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             runtime_platform,
+            updates::check_for_update,
+            updates::accept_update,
             list_downloads,
             #[cfg(target_os = "android")]
             android_notifications::get_notification_permission,

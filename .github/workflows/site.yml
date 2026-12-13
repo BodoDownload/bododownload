@@ -1,7 +1,7 @@
 name: Site
 
 # bododownload.com: build the static site and check every page's SEO basics.
-# Vercel deploys it; this only proves a change builds cleanly.
+# Production uses a separate direct upload to Cloudflare Pages.
 on:
   pull_request:
     branches: [main]

@@ -3,6 +3,7 @@ package com.bybodo.bododownload
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import androidx.activity.result.ActivityResult
@@ -95,6 +96,24 @@ class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
         val result = JSObject()
         result.put("saved", saved)
         invoke.resolve(result)
+    }
+
+    @Command
+    fun installSource(invoke: Invoke) {
+        try {
+            val packages = activity.packageManager
+            val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                packages.getInstallSourceInfo(activity.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                packages.getInstallerPackageName(activity.packageName)
+            }
+            val result = JSObject()
+            result.put("play", installer == "com.android.vending")
+            invoke.resolve(result)
+        } catch (_: Exception) {
+            invoke.reject("Could not check where this app was installed.")
+        }
     }
 
     @Command

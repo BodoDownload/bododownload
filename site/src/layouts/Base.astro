@@ -11,11 +11,9 @@ interface Props {
   /** Structured data for this page, added after the site-wide Organization and WebSite. */
   schema?: Record<string, unknown>[];
   noindex?: boolean;
-  /** The landing page runs dark; long-form pages stay light. */
-  theme?: 'light' | 'dark';
 }
 
-const { title, description, schema = [], noindex = false, theme = 'light' } = Astro.props;
+const { title, description, schema = [], noindex = false } = Astro.props;
 const canonical = new URL(Astro.url.pathname, SITE.url).href;
 const ogImage = new URL('/og.png', SITE.url).href;
 
@@ -44,7 +42,7 @@ const graph = {
 };
 ---
 <!doctype html>
-<html lang="en" dir="ltr" data-theme={theme}>
+<html lang="en" dir="ltr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -52,8 +50,8 @@ const graph = {
     <meta name="description" content={description} />
     {!noindex && <link rel="canonical" href={canonical} />}
     <meta name="robots" content={noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1'} />
-    <meta name="theme-color" content={theme === 'dark' ? '#000000' : '#f3f1ea'} />
-    <meta name="color-scheme" content={theme} />
+    <meta name="theme-color" content="#f3f1ea" />
+    <meta name="color-scheme" content="only light" />
     <meta name="author" content={SITE.company} />
 
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -82,7 +80,7 @@ const graph = {
     <Font cssVariable="--font-geist" preload />
     <script type="application/ld+json" set:html={JSON.stringify(graph)} />
   </head>
-  <body>
+  <body class="bodo-site">
     <a class="skip" href="#main">Skip to content</a>
     <Header />
     <main id="main">

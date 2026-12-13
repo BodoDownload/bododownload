@@ -1,0 +1,52 @@
+---
+import Glyph from './Glyph.astro';
+const samples = [
+  { kind: 'disc', name: 'fedora-workstation.iso', size: '7.1 GB', progress: .69 },
+  { kind: 'archive', name: 'alpine-trails.zip', size: '4.8 GB', progress: .43 },
+  { kind: 'audio', name: 'forest-at-dawn.flac', size: '428 MB', progress: .24 },
+] as const;
+---
+<section class="controls wrapx" id="controls" aria-label="Download settings">
+  <div class="control-row">
+    <div class="feature-copy reveal">
+      <h2 class="h-sec">Leave room for a video call.</h2>
+      <p>Set one speed limit for all your downloads. When the call ends, switch back to unlimited without pausing a single file.</p>
+    </div>
+    <div class="scope reveal" id="limit">
+      <div class="limit-top"><strong id="limit-number">50</strong> MB/s</div>
+      <div class="bars" aria-hidden="true">
+        {Array.from({length: 66},(_,i) => <i style={`--level:${(0.8+.09*Math.sin(i*.22)+.065*Math.cos(i*.56)+.043*Math.cos(5*i)).toFixed(2)};--i:${i}`}></i>)}
+      </div>
+      <div class="limit-bottom">
+        <span>Speed limit</span>
+        <div class="segments" role="radiogroup" aria-label="Sample speed limit in MB/s">
+          <button type="button" role="radio" data-limit="0" aria-checked="false" aria-label="Unlimited"><Glyph name="infinity" /></button>
+          <button type="button" role="radio" data-limit="10" aria-checked="false">10</button>
+          <button type="button" role="radio" data-limit="50" aria-checked="true">50</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="control-row">
+    <div class="feature-copy reveal">
+      <h2 class="h-sec">One at a time.<br />Or a few at once.</h2>
+      <p>Choose how many files can download together. The rest wait in <strong>Up next</strong>. As soon as a file finishes, the next one starts.</p>
+    </div>
+    <div class="queue-art reveal" role="group" aria-label="Try changing how many files download at once">
+      <div class="queue-top"><span>Downloading <span id="queue-count">2</span></span>
+        <div class="stepper">At once
+          <button type="button" aria-label="Fewer simultaneous downloads"><Glyph name="minus" /></button>
+          <output id="at-once">2</output>
+          <button type="button" aria-label="More simultaneous downloads"><Glyph name="plus" /></button>
+        </div>
+      </div>
+      {samples.map((f,i) => (
+        <div class="file-row" style={`--progress:${f.progress}`} data-kind={f.kind} data-queued={i > 1 ? '' : undefined}>
+          <i class="file-icon"><Glyph name={f.kind} /></i>
+          <div class="file-copy"><strong>{f.name}</strong><div class="file-meta">{f.size}</div></div>
+          <span class="file-percent">{Math.round(f.progress*100)}%</span><small>Up next</small>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

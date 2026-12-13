@@ -1,142 +1,250 @@
-// Landing page behaviour. Scroll-scrubbed motion runs through GSAP ScrollTrigger; every control
-// works without it, and with reduced motion the page shows each element in its final state.
-import { gsap } from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-
-gsap.registerPlugin(ScrollTrigger);
+import { connectionPaths } from '../lanes';
 
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel);
 const $$ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => [...root.querySelectorAll<T>(sel)];
 const reduceQuery = matchMedia('(prefers-reduced-motion: reduce)');
 const reduced = () => reduceQuery.matches;
 
-/* ---------- Point "Download" at the visitor's own system ---------- */
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const easing = 'cubic-bezier(.23, 1, .32, 1)';
+function rise(el: Element, y: number, duration: number, delay = 0) {
+  if (reduced()) return;
+  el.animate([
+    { transform: `translateY(${y}px)`, opacity: 0 },
+    { transform: 'none', opacity: 1 },
+  ], { duration, delay, easing, fill: 'backwards' });
+}
+
+/* Simulated queue, deliberately independent of the clipboard, filesystem and network. */
 (() => {
-  const ua = navigator.userAgent;
-  const os = /Android/i.test(ua) ? 'android' : /Win/i.test(ua) ? 'windows' : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) ? 'mac' : /Linux/i.test(ua) ? 'linux' : null;
-  if (!os) return;
-  const card = $<HTMLAnchorElement>(`.dl-card[data-os="${os}"]`);
-  if (!card) return;
-  card.dataset.match = '';
-  const name = card.querySelector('.dl-name')?.textContent ?? '';
-  for (const a of $$<HTMLAnchorElement>('[data-primary]')) {
-    a.href = card.href;
-    a.rel = 'nofollow';
-    if (a.id === 'primary-download') a.textContent = `Download for ${name}`;
+  const demo = $('#demo')!;
+  const all = $('#demo-all')!;
+  const timeLabel = $('#demo-time')!;
+  const unitLabel = $('#demo-unit')!;
+  const rateLabel = $('#demo-rate')!;
+  const sizeLabel = $('#demo-size')!;
+  const stateLabel = $('#demo-state')!;
+  const countLabel = $('#demo-count')!;
+  const write = (el: HTMLElement, text: string) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+  const sample = $('.demo-link')!;
+  const slot = $('#sample-download')!;
+  const rows = $$('.file-row', demo).map(el => ({
+    get visible() { return !slot.inert || !slot.contains(el); },
+    el, name: $('strong', el)!.textContent, size: Number(el.dataset.size),
+    rate: Number(el.dataset.rate), progress: Number(el.dataset.start), playing: !reduced(),
+    button: $('.row-action', el)!, percent: $('.file-percent', el)!,
+    amount: $('.amount', el)!, speed: $('.rate', el)!, eta: $('.eta span', el)!,
+  }));
+  let timer = 0, last = 0, visible = false;
+  const units = (mb: number) => mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+  const minutes = (seconds: number) => seconds < 60 ? '<1' : String(Math.ceil(seconds / 60));
+  const setState = (el: HTMLElement, button: HTMLElement, playing: boolean, done: boolean, name: string) => {
+    const state = playing ? undefined : done ? 'finished' : 'paused';
+    if (el.dataset.state === state) return;
+    if (state) el.dataset.state = state;
+    else delete el.dataset.state;
+    button.setAttribute('aria-label', (done ? 'Replay' : playing ? 'Pause' : 'Resume') + ' ' + name);
+  };
+  function paint() {
+    let seconds = 0, speed = 0, total = 0, active = 0, unfinished = 0;
+    for (const row of rows) {
+      if (!row.visible) continue;
+      const { el, progress, rate, size, playing } = row;
+      const time = (1 - progress) * size / rate;
+      if (progress < 1) unfinished++;
+      total += progress * size;
+      if (playing) { active++; speed += rate; seconds = Math.max(seconds, time); }
+      el.style.setProperty('--progress', String(progress));
+      write(row.percent, Math.floor(progress * 100) + '%');
+      write(row.amount, units(progress * size) + ' / ' + units(size));
+      write(row.speed, playing ? rate.toFixed(1) + ' MB/s' : progress === 1 ? 'Complete' : 'Paused');
+      write(row.eta, time < 60 ? 'under a minute' : minutes(time) + ' min');
+      setState(el, row.button, playing, progress === 1, row.name);
+    }
+    setState(all, all, !!active, !unfinished, 'all sample downloads');
+    write(timeLabel, active ? minutes(seconds) : unfinished ? '–' : '✓');
+    write(unitLabel, active ? 'min' : '');
+    write(rateLabel, speed.toFixed(1) + ' MB/s');
+    write(sizeLabel, units(total));
+    write(stateLabel, active ? 'Downloading' : unfinished ? 'Paused' : 'Completed');
+    write(countLabel, String(active || unfinished || rows.filter(r => r.visible).length));
+    return active;
   }
+  function update() {
+    clearInterval(timer);
+    if (!paint() || !visible || document.hidden) return;
+    last = performance.now();
+    timer = window.setInterval(() => {
+      const now = performance.now();
+      for (const row of rows) {
+        if (!row.playing || !row.visible) continue;
+        row.progress = Math.min(1, row.progress + (now - last) / 1000 * row.rate / row.size);
+        if (row.progress === 1) row.playing = false;
+      }
+      last = now;
+      if (!paint()) clearInterval(timer);
+    }, 250);
+  }
+  for (const row of rows) row.button.addEventListener('click', () => {
+    if (row.progress === 1) row.progress = 0;
+    row.playing = !row.playing;
+    update();
+  });
+  all.addEventListener('click', () => {
+    const mode = all.dataset.state;
+    for (const row of rows) {
+      if (mode === 'finished') row.progress = 0;
+      row.playing = !!mode && row.progress < 1;
+    }
+    update();
+  });
+  const extra = rows.find(row => slot.contains(row.el))!;
+  // A centered card would move the button away from the pointer while growing.
+  // Keep its current top edge until the viewport changes.
+  window.addEventListener('resize', () => { demo.style.marginTop = ''; });
+  sample.addEventListener('click', () => {
+    const add = slot.inert;
+    if (add && !demo.style.marginTop) {
+      const padding = parseFloat(getComputedStyle(demo.parentElement!).paddingTop);
+      demo.style.marginTop = Math.max(0, demo.offsetTop - padding) + 'px';
+    }
+    slot.inert = !add;
+    sample.setAttribute('aria-expanded', String(add));
+    extra.playing = add;
+    extra.progress = 0;
+    $('span', sample)!.textContent = add ? 'Remove sample link' : 'Try a sample link';
+    $('#sample-status')!.textContent = extra.name + (add ? ' added to the sample queue.' : ' removed from the sample queue.');
+    update();
+  });
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; update(); }).observe(demo);
+  document.addEventListener('visibilitychange', update);
+  reduceQuery.addEventListener('change', () => {
+    if (reduced()) { rows.forEach(row => row.playing = false); update(); }
+  });
 })();
 
-/* ---------- Local nav: appears once the hero title has scrolled away ---------- */
+/* Platform detection only affects the suggestion. All builds remain reachable. */
 (() => {
-  const nav = $('#lnav');
-  const foot = $('.hero-foot');
-  if (!nav || !foot) return;
-  ScrollTrigger.create({
-    trigger: foot,
-    start: 'top 64px',
-    onEnter: () => nav.setAttribute('data-on', ''),
-    onLeaveBack: () => nav.removeAttribute('data-on'),
+  const ua = navigator.userAgent;
+  const os = /Android/i.test(ua) ? 'android' : /Windows/i.test(ua) ? 'windows'
+    : /Macintosh/i.test(ua) && navigator.maxTouchPoints < 2 ? 'macos'
+    : /Linux.*(aarch64|arm64)/i.test(ua) ? 'linux' : null;
+  if (!os) return;
+  const card = $<HTMLAnchorElement>(`.dl-card[data-os="${os}"]`);
+  const primary = $<HTMLAnchorElement>('#primary-download');
+  if (!card || !primary) return;
+  card.dataset.match = '';
+  primary.href = card.href;
+  primary.rel = 'nofollow';
+  // Browsers report Intel on both Intel and Apple silicon Macs.
+  const platform = os === 'macos' ? 'Apple silicon' : card.querySelector('.dl-name')!.textContent;
+  $('span', primary)!.textContent = 'Download for ' + platform;
+})();
+
+(() => {
+  const nav = $('#lnav')!;
+  const explore = $<HTMLDetailsElement>('.explore')!;
+  const close = () => { explore.open = false; };
+  const hero = $('.hero')!;
+  const sync = () => {
+    const show = hero.getBoundingClientRect().bottom <= 1;
+    nav.toggleAttribute('data-on', show);
+    if (!show) close();
+  };
+  new IntersectionObserver(sync, { rootMargin: '-1px 0px 0px' }).observe(hero);
+  sync();
+  document.addEventListener('click', (e) => {
+    if (e.target instanceof Element && !e.target.closest('.explore summary')) close();
+  });
+  document.addEventListener('focusin', (e) => {
+    if (!explore.contains(e.target as Node)) close();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && explore.open) {
+      close();
+      $('summary', explore)?.focus();
+    }
   });
 })();
 
 /* ---------- Scroll motion ---------- */
-const mm = gsap.matchMedia();
-mm.add({ motion: '(prefers-reduced-motion: no-preference)', still: '(prefers-reduced-motion: reduce)' }, (ctx) => {
-  const { motion } = ctx.conditions as { motion: boolean; still: boolean };
-  splitLanes(motion);
-  if (!motion) return;
-
-  // Hero: the word settles in, the octopus rises in front of it.
-  const intro = gsap.timeline({ defaults: { ease: 'expo.out' } });
-  intro
-    .fromTo('.hero-word', { autoAlpha: 0, scale: 1.14 }, { autoAlpha: 1, scale: 1, duration: 1.8 })
-    .fromTo('.hero-art', { autoAlpha: 0, y: 90 }, { autoAlpha: 1, y: 0, duration: 1.6 }, 0.25)
-    .fromTo('.hero-floor', { autoAlpha: 0 }, { autoAlpha: 1, duration: 2 }, 0.5)
-    .fromTo('.hero-foot > *', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 1.2, stagger: 0.08 }, 0.55);
-
-  // Scrolling past the hero shrinks and dims the stage.
-  gsap.to('.hero-stage', {
-    scale: 0.86, yPercent: -8, autoAlpha: 0.3, ease: 'none',
-    scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true },
-  });
-
-  // Everything marked .reveal rises 30px and fades in as it scrolls into view, tied to the scroll.
-  for (const el of $$('.reveal')) {
-    const siblings = el.parentElement ? $$(':scope > .reveal', el.parentElement) : [el];
-    const k = Math.max(0, siblings.indexOf(el));
-    gsap.fromTo(el, { y: 30, autoAlpha: 0 }, {
-      y: 0, autoAlpha: 1, ease: 'power1.out',
-      scrollTrigger: { trigger: el, start: `top ${96 - k * 2}%`, end: `top ${74 - k * 2}%`, scrub: 0.5 },
-    });
+(() => {
+  if (!reduced()) {
+    $('#demo')!.animate([{ transform: 'translateY(22px)' }, { transform: 'none' }], { duration: 850, easing });
+    const reveals = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        reveals.unobserve(entry.target);
+        rise(entry.target, 26, 650);
+      }
+    }, { rootMargin: '0px 0px -5% 0px' });
+    for (const el of $$('.reveal')) reveals.observe(el);
   }
 
-  // Tiles in a row share a top edge, so stagger them by index instead.
-  for (const [k, el] of $$('.tile, .hl-card').entries()) {
-    const i = Number(el.dataset.i ?? k % 6);
-    gsap.fromTo(el, { y: 40, autoAlpha: 0 }, {
-      y: 0, autoAlpha: 1, ease: 'power1.out',
-      scrollTrigger: { trigger: el, start: `top ${100 - i * 2}%`, end: `top ${78 - i * 2}%`, scrub: 0.5 },
+  const hero = $('.hero')!;
+  const landscape = $('.landscape')!;
+  const devices = $('.devices')!;
+  const screens = $('.screens')!;
+  const tall = matchMedia('(min-height: 551px)');
+  const section = $('.split')!;
+  const pin = $('.split-pin')!;
+  const branches = $('#branches')!;
+  const count = $('#split-n')!;
+  const hint = $('#split-hint')!;
+  const unit = $('#split-unit')!;
+  const lines = $$<SVGPathElement>('.split-lanes path');
+  let last = -1;
+  const render = (p: number) => {
+    if (p === last) return;
+    last = p;
+    const paths = connectionPaths(p);
+    const n = paths.length;
+    if (count.textContent !== String(n)) {
+      count.textContent = String(n);
+      unit.textContent = n === 1 ? 'connection' : 'connections';
+      hint.textContent = n === 1 ? 'Scroll to split the file' : n === 8 ? 'Default setting' : n === 64 ? 'Maximum per file' : 'Keep scrolling to split again';
+      branches.setAttribute('stroke-width', String(n === 1 ? 12 : 8 - Math.log2(n)));
+    }
+    lines.forEach((line, i) => {
+      const d = paths[i] ?? '';
+      if (line.getAttribute('d') !== d) line.setAttribute('d', d);
     });
-  }
-
-  // The app rises out of the bottom of the "Why" section.
-  gsap.fromTo('.why-shot img', { yPercent: 45 }, {
-    yPercent: 0, ease: 'none',
-    scrollTrigger: { trigger: '.why-shot', start: 'top bottom', end: 'bottom 85%', scrub: true },
-  });
-
-  // Phone and computer drift at different speeds.
-  gsap.fromTo('.fs-phone', { y: 120 }, {
-    y: -10, ease: 'none',
-    scrollTrigger: { trigger: '.family-shots', start: 'top bottom', end: 'bottom top', scrub: true },
-  });
-  gsap.fromTo('.fs-desk', { y: 60 }, {
-    y: 0, ease: 'none',
-    scrollTrigger: { trigger: '.family-shots', start: 'top bottom', end: 'bottom 70%', scrub: true },
-  });
-
-  // The product viewer stage scales up slightly as it arrives.
-  gsap.fromTo('.pv-stage', { scale: 0.92 }, {
-    scale: 1, ease: 'none',
-    scrollTrigger: { trigger: '.pv-stage', start: 'top bottom', end: 'center center', scrub: true },
-  });
-});
-
-/** Pinned: one thick bar splits into 8 lanes, then 64, while every lane fills. */
-function splitLanes(motion: boolean) {
-  const lanes = $$('.split-lanes i');
-  const fills = lanes.map((l) => l.firstElementChild as HTMLElement);
-  const count = $('#split-n');
-  const unit = $('#split-unit');
-  if (lanes.length < 2 || !count || !unit) return;
-  const show = (n: number) => {
-    if (count.textContent === String(n)) return;
-    count.textContent = String(n);
-    unit.textContent = n === 1 ? 'connection' : 'connections';
+    section.style.setProperty('--head', String(18 + p * 82) + '%');
   };
-  if (!motion) {
-    gsap.set(lanes, { y: 0, scaleY: 1, clearProps: 'backgroundColor' });
-    gsap.set(fills, { scaleX: 1 });
-    show(64);
-    return;
+
+  // CSS handles pinning. Only recompute the SVG while its progress changes.
+  let frame = 0;
+  function draw() {
+    frame = 0;
+    if (reduced()) {
+      landscape.style.transform = screens.style.transform = '';
+      render(1);
+      return;
+    }
+    const sky = hero.getBoundingClientRect();
+    const stage = devices.getBoundingClientRect();
+    const lanes = section.getBoundingClientRect();
+    const range = lanes.height - pin.offsetHeight;
+    const scale = clamp((innerHeight - stage.top) / (.45 * innerHeight + .5 * stage.height));
+    landscape.style.transform = `translateY(${11 * clamp(-sky.top / sky.height)}%)`;
+    screens.style.transform = `scale(${.93 + .07 * scale})`;
+    render(tall.matches && range > 0 ? clamp(-lanes.top / range) : 1);
   }
-  const pitch = () => lanes[1].offsetTop - lanes[0].offsetTop;
-  const tl = gsap.timeline({
-    scrollTrigger: {
-      trigger: '.split', start: 'top top', end: '+=230%', pin: '.split-pin', scrub: 0.8, invalidateOnRefresh: true,
-      onUpdate: (st) => show(st.progress < 0.3 ? 1 : st.progress < 0.6 ? 8 : 64),
-    },
-  });
-  // Stacked tracks would add up to white, so they start almost clear and settle as they separate.
-  tl.fromTo(lanes, { backgroundColor: 'rgba(255,255,255,0.004)' }, { backgroundColor: 'rgba(255,255,255,0.07)', duration: 1, ease: 'none' }, 1.4)
-    .fromTo(lanes,
-    { y: (i) => 31.5 * pitch() - i * pitch(), scaleY: 12 },
-    { y: (i) => (Math.floor(i / 8) * 8 + 3.5) * pitch() - i * pitch(), scaleY: 6, duration: 1, ease: 'power2.inOut' }, 0.35)
-    .to(lanes, { y: 0, scaleY: 1, duration: 1, ease: 'power2.inOut', stagger: { each: 0.004 } }, 1.7)
-    .fromTo(fills, { scaleX: 0.03 }, {
-      scaleX: 1, ease: 'none', duration: (i) => 2.2 + ((i * 37) % 17) / 17,
-    }, 0.2);
-}
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(draw); };
+  const sync = () => {
+    section.toggleAttribute('data-motion', !reduced() && tall.matches);
+    if (reduced()) window.removeEventListener('scroll', schedule);
+    else window.addEventListener('scroll', schedule, { passive: true });
+    schedule();
+  };
+  reduceQuery.addEventListener('change', sync);
+  tall.addEventListener('change', sync);
+  window.addEventListener('resize', schedule);
+  new ResizeObserver(schedule).observe(document.body);
+  sync();
+})();
 
 /* ---------- Highlights gallery ---------- */
 (() => {
@@ -145,11 +253,23 @@ function splitLanes(motion: boolean) {
   const track = $('.hl-track');
   const play = $<HTMLButtonElement>('#hl-play');
   if (!section || !viewport || !track || !play) return;
+  // A phone loads a different hero. Fetch the wide artwork as the gallery approaches.
+  const artwork = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) {
+      section.setAttribute('data-loaded', '');
+      artwork.disconnect();
+    }
+  }, { rootMargin: '140px 0px' });
+  artwork.observe(viewport);
   const cards = $$('.hl-card', track);
   const dots = $$<HTMLButtonElement>('.aap-dot', section);
   let active = 0;
+  let target: number | undefined;
 
+  const [prev, next] = $$<HTMLButtonElement>('.paddle', section);
   const setActive = (i: number) => {
+    prev.disabled = i === 0;
+    next.disabled = i === cards.length - 1;
     active = i;
     cards.forEach((c, k) => c.toggleAttribute('data-active', k === i));
     dots.forEach((d, k) => (k === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')));
@@ -157,7 +277,8 @@ function splitLanes(motion: boolean) {
   const go = (i: number) => {
     const pad = parseFloat(getComputedStyle(track).paddingLeft);
     const left = cards[i].getBoundingClientRect().left - track.getBoundingClientRect().left - pad;
-    viewport.scrollTo({ left, behavior: reduced() ? 'auto' : 'smooth' });
+    target = i;
+    viewport.scrollTo({ left, behavior: reduced() ? 'instant' : 'smooth' });
     setActive(i);
   };
   const pause = (on: boolean) => {
@@ -168,24 +289,35 @@ function splitLanes(motion: boolean) {
   setActive(0);
   if (reduced()) pause(true);
 
-  // The active dot fills over five seconds; when it is full, move on.
+  // Advance when the indicator has filled.
   section.addEventListener('animationend', (e) => {
     if (!(e.target as Element).closest('.aap-dot') || section.hasAttribute('data-paused')) return;
     if (active < cards.length - 1) go(active + 1);
     else pause(true);
   });
-  dots.forEach((d, i) => d.addEventListener('click', () => go(i)));
+  dots.forEach((d, i) => d.addEventListener('click', () => { pause(true); go(i); }));
+  for (const button of [prev, next]) button.addEventListener('click', () => {
+    pause(true);
+    go(active + Number(button.dataset.dir));
+  });
   play.addEventListener('click', () => {
     const resume = section.hasAttribute('data-paused');
     pause(!resume);
     if (resume && active === cards.length - 1) go(0);
   });
 
-  // A visitor who swipes or scrolls the gallery takes over from the timer.
-  const takeOver = () => pause(true);
-  viewport.addEventListener('pointerdown', takeOver, { passive: true });
+  // A horizontal swipe takes over from the timer.
+  const takeOver = () => { target = undefined; pause(true); };
+  // A vertical swipe past the gallery shouldn't pause it.
+  viewport.addEventListener('pointerdown', () => { target = undefined; }, { passive: true });
   viewport.addEventListener('wheel', (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) takeOver(); }, { passive: true });
-  viewport.addEventListener('keydown', takeOver);
+  viewport.addEventListener('keydown', (event) => {
+    const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!delta) return;
+    event.preventDefault();
+    takeOver();
+    go(Math.min(cards.length - 1, Math.max(0, active + delta)));
+  });
   let frame = 0;
   viewport.addEventListener('scroll', () => {
     cancelAnimationFrame(frame);
@@ -197,12 +329,20 @@ function splitLanes(motion: boolean) {
         const d = Math.abs(r.left + r.width / 2 - mid);
         if (d < dist) { dist = d; best = k; }
       });
-      if (best !== active) setActive(best);
+      if (best === target) target = undefined;
+      if (target === undefined && best !== active) { takeOver(); setActive(best); }
     });
   }, { passive: true });
 
   // The timer only runs while the gallery is on screen.
-  new IntersectionObserver(([entry]) => section.toggleAttribute('data-offscreen', !entry.isIntersecting), { threshold: 0.35 }).observe(viewport);
+  let inView = false;
+  const sync = () => section.toggleAttribute('data-offscreen', !inView || document.hidden);
+  new IntersectionObserver(([entry]) => {
+    inView = entry.intersectionRatio >= .35;
+    sync();
+  }, { threshold: .35 }).observe(viewport);
+  document.addEventListener('visibilitychange', sync);
+  reduceQuery.addEventListener('change', () => { if (reduced()) pause(true); });
 })();
 
 /* ---------- Compare with ---------- */
@@ -215,132 +355,130 @@ function splitLanes(motion: boolean) {
     if (!next || next === current) return;
     if (current) current.hidden = true;
     next.hidden = false;
-    if (!reduced()) gsap.fromTo(next.children, { autoAlpha: 0, y: 14 }, { autoAlpha: 1, y: 0, duration: 0.5, ease: 'power3.out', stagger: 0.06 });
+    Array.from(next.children).forEach((el, i) => rise(el, 14, 500, i * 60));
   });
 })();
 
-/* ---------- Product viewer ---------- */
+/* Replay one measurement against the common 8-connection scale. */
 (() => {
-  const stage = $('#pv-stage');
-  const pill = $('#pv-aap');
-  if (!stage || !pill) return;
-  const items = $$('.pv-item', pill);
-  const caption = $('#pv-caption');
-  const name = $('#pv-name');
-  const dot = $('#pv-dot');
+  const group = $('#speed-seg')!;
+  const clock = $('#speed-clock')!;
+  const caption = $('#speed-cap')!;
+  const dial = $('.speed-dial')!;
+  const buttons = $$<HTMLButtonElement>('button', group);
+  const baseline = Number(buttons[0].dataset.s);
+  let frame = 0;
 
-  // Opening one control closes the other; the pill morphs between the two widths.
-  const open = (item: HTMLElement) => {
-    const before = items.map((el) => el.getBoundingClientRect().width);
-    for (const el of items) {
-      const on = el === item;
-      el.toggleAttribute('data-open', on);
-      el.querySelector('.pv-head')?.setAttribute('aria-expanded', String(on));
+  function run(btn: HTMLButtonElement) {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    const seconds = Number(btn.dataset.s);
+    const n = btn.dataset.n;
+    buttons.forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+    dial.dataset.active = n;
+    for (const arc of $$('.dial-ring', dial)) {
+      arc.style.removeProperty('stroke-dasharray');
+      arc.classList.toggle('selected', arc.dataset.ring === n);
     }
-    if (reduced()) return;
-    items.forEach((el, k) => {
-      const after = el.getBoundingClientRect().width;
-      if (Math.abs(after - before[k]) < 1) return;
-      el.animate([{ width: `${before[k]}px` }, { width: `${after}px` }], { duration: 450, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' });
-      const body = el.querySelector('[data-open] .pv-body, .pv-head');
-      body?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 150, easing: 'ease-out', fill: 'backwards' });
-    });
-  };
-  for (const item of items) item.querySelector('.pv-head')?.addEventListener('click', () => open(item));
-
-  for (const sw of $$<HTMLButtonElement>('[data-theme-pick]', pill)) {
-    sw.addEventListener('click', () => {
-      const id = sw.dataset.themePick!;
-      for (const other of $$('[data-theme-pick]', pill)) other.setAttribute('aria-checked', String(other === sw));
-      for (const pic of $$('[data-theme-img]', stage)) pic.classList.toggle('on', pic.dataset.themeImg === id);
-      if (name) name.textContent = sw.dataset.name ?? '';
-      if (dot) dot.style.setProperty('--sw', getComputedStyle(sw).getPropertyValue('--sw'));
-      if (caption) caption.textContent = `${sw.dataset.name}. One of 19 themes, from Lime to E-ink.`;
-    });
-  }
-  for (const seg of $$<HTMLButtonElement>('[data-size-pick]', pill)) {
-    seg.addEventListener('click', () => {
-      for (const other of $$('[data-size-pick]', pill)) other.setAttribute('aria-checked', String(other === seg));
-      stage.dataset.size = seg.dataset.sizePick!;
-    });
-  }
-})();
-
-/* ---------- Speed tabs ---------- */
-(() => {
-  const seg = $('#speed-seg');
-  const lanesBox = $('#speed-lanes');
-  const clock = $('#speed-clock');
-  const cap = $('#speed-cap');
-  const stage = $('.speed-stage');
-  if (!seg || !lanesBox || !clock || !cap || !stage) return;
-  const buttons = $$<HTMLButtonElement>('button', seg);
-  const base = Number(buttons[0].dataset.s);
-  const fmt = (s: number) => (s < 10 ? s.toFixed(1) : s.toFixed(0));
-  let anims: Animation[] = [];
-  let raf = 0;
-
-  const run = (btn: HTMLButtonElement) => {
-    const n = Number(btn.dataset.n);
-    const s = Number(btn.dataset.s);
-    buttons.forEach((b, k) => {
-      b.setAttribute('aria-checked', String(b === btn));
-      if (b === btn) seg.style.setProperty('--k', String(k));
-    });
-    cap.innerHTML = `<b>${n} connections.</b> Finished in ${fmt(s)} seconds${n === 8 ? ', the default.' : `, ${(base / s).toFixed(1)}× sooner than with 8.`}<sup><a href="#fn-1">1</a></sup>`;
-
-    anims.forEach((a) => a.cancel());
-    cancelAnimationFrame(raf);
-    lanesBox.style.setProperty('--g', n > 32 ? '2px' : n > 16 ? '3px' : '6px');
-    lanesBox.replaceChildren(...Array.from({ length: n }, () => {
-      const i = document.createElement('i');
-      i.append(document.createElement('b'));
-      return i;
-    }));
-    const fills = $$('b', lanesBox);
-    if (reduced()) {
-      fills.forEach((f) => (f.style.transform = 'scaleX(1)'));
-      clock.textContent = fmt(s);
-      return;
-    }
-    // Replayed at double speed: the clock shows the measured seconds.
-    const total = (s / 2) * 1000;
-    anims = fills.map((f, k) => f.animate(
-      [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }],
-      { duration: total * (0.9 + ((k * 29) % 11) / 110), easing: 'linear', fill: 'forwards' },
-    ));
-    const t0 = performance.now();
-    const tick = (t: number) => {
-      const p = Math.min(1, (t - t0) / total);
-      clock.textContent = fmt(p * s);
-      if (p < 1) raf = requestAnimationFrame(tick);
+    caption.textContent = btn === buttons[0]
+      ? '8 is the default. You can choose up to 64 connections per file.'
+      : `${n} connections saved ${(baseline - seconds).toFixed(2)} seconds compared with 8.`;
+    const ring = $(`[data-ring="${n}"]`, dial)!;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const elapsed = reduced() ? seconds : Math.min(seconds, Math.max(0, now - start) / 500);
+      clock.textContent = elapsed.toFixed(2);
+      ring.style.strokeDasharray = `${elapsed / baseline} 1`;
+      if (elapsed < seconds) frame = requestAnimationFrame(tick);
+      else delete dial.dataset.active;
     };
-    raf = requestAnimationFrame(tick);
-  };
-
-  buttons.forEach((b) => b.addEventListener('click', () => run(b)));
-  // First run when the stage comes into view.
-  const io = new IntersectionObserver(([e]) => {
-    if (!e.isIntersecting) return;
-    io.disconnect();
-    run(buttons[buttons.length - 1]);
-  }, { threshold: 0.5 });
-  io.observe(stage);
+    tick(start);
+  }
+  const observer = new IntersectionObserver(([e]) => {
+    if (e.intersectionRatio >= .6) run(buttons[buttons.length - 1]);
+  }, { threshold: .6 });
+  observer.observe(dial);
+  buttons.forEach((btn) => btn.addEventListener('click', () => run(btn)));
 })();
 
-/* ---------- Control tiles paddles ---------- */
+
+// One tab stop per set, with arrow keys to preview adjacent choices.
+for (const group of $$('[role="radiogroup"]')) {
+  const options = $$<HTMLButtonElement>('[role="radio"]', group);
+  const sync = () => options.forEach((btn) => { btn.tabIndex = btn.getAttribute('aria-checked') === 'true' ? 0 : -1; });
+  sync();
+  group.addEventListener('click', sync);
+  group.addEventListener('keydown', (event) => {
+    const i = options.indexOf(event.target as HTMLButtonElement);
+    const step = ['ArrowRight','ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft','ArrowUp'].includes(event.key) ? -1 : 0;
+    if (!step || i < 0) return;
+    event.preventDefault();
+    const btn = options[(i + step + options.length) % options.length];
+    btn.focus({ preventScroll: true });
+    btn.click();
+  });
+}
+
+/* The sample settings only affect their own illustration. */
 (() => {
-  const vp = $('#ctl-viewport');
-  const [prev, next] = $$<HTMLButtonElement>('.ctl .paddle');
-  if (!vp || !prev || !next) return;
-  const update = () => {
-    prev.disabled = vp.scrollLeft < 4;
-    next.disabled = vp.scrollLeft + vp.clientWidth > vp.scrollWidth - 4;
-  };
-  for (const b of [prev, next]) {
-    b.addEventListener('click', () => vp.scrollBy({ left: Number(b.dataset.dir) * vp.clientWidth * 0.8, behavior: reduced() ? 'auto' : 'smooth' }));
+  const limit = $('#limit')!;
+  for (const choice of $$('[data-limit]',limit)) {
+    choice.addEventListener('click', () => {
+      const n = Number(choice.dataset.limit);
+      for (const other of $$('[data-limit]', limit)) other.setAttribute('aria-checked', String(choice === other));
+      limit.style.setProperty('--cap', String(n ? n / 100 : 1));
+      $('#limit-number')!.textContent = n ? String(n) : '94.2';
+    });
   }
-  vp.addEventListener('scroll', update, { passive: true });
-  addEventListener('resize', update);
-  update();
+  const [minus, plus] = $$<HTMLButtonElement>('.stepper button');
+  const rows = $$('.queue-art .file-row');
+  let count = 2;
+  for (const button of [minus,plus]) {
+    button.addEventListener('click', () => {
+      count += button === plus ? 1 : -1;
+      $('#at-once')!.textContent = $('#queue-count')!.textContent = String(count);
+      rows.forEach((row,i) => row.toggleAttribute('data-queued', i >= count));
+      minus.disabled = count <= 1;
+      plus.disabled = count >= rows.length;
+    });
+  }
+})();
+
+(() => {
+  const stage = $('#device-stage')!;
+  for (const btn of $$('[data-look-button]')) {
+    btn.addEventListener('click', () => {
+      const look = btn.dataset.lookButton;
+      stage.dataset.preview = look;
+      for (const option of $$('[data-look-button]')) option.setAttribute('aria-checked', String(btn === option));
+      for (const pic of $$('[data-look]')) {
+        pic.hidden = pic.dataset.look !== look;
+        if (!pic.hidden && !reduced()) pic.animate([{opacity: .7},{opacity: 1}], {duration: 250});
+      }
+    });
+  }
+  const send = $<HTMLButtonElement>('#send-example')!;
+  const receipt = $('.receipt')!;
+  const status = $('.receiver span')!;
+  const label = $('span', send)!;
+  const packet = $('.handoff-line rect')!;
+  send.addEventListener('click', () => {
+    if (send.hasAttribute('aria-disabled')) return;
+    receipt.classList.remove('is-sent');
+    const arrive = () => {
+      send.removeAttribute('aria-disabled');
+      receipt.classList.add('is-sent');
+      status.textContent = 'Link received';
+      label.textContent = 'Send again';
+      rise(receipt, -12, 320);
+    };
+    if (reduced()) { arrive(); return; }
+    send.setAttribute('aria-disabled', 'true');
+    label.textContent = 'Sending…';
+    status.textContent = 'Office Mac';
+    packet.animate([
+      { transform: 'translateX(0)', opacity: 1 },
+      { transform: 'translateX(115px)', opacity: 1 },
+    ], { duration: 650, easing: 'ease-in-out' }).onfinish = arrive;
+  });
 })();

@@ -29,6 +29,19 @@ struct SharedLink {
     url: Option<String>,
 }
 
+pub(crate) async fn installed_from_play(app: &AppHandle) -> Result<bool, String> {
+    #[derive(Deserialize)]
+    struct Source {
+        play: bool,
+    }
+    let handle = app.state::<AndroidIntegration<tauri::Wry>>().handle.clone();
+    handle
+        .run_mobile_plugin_async::<Source>("installSource", ())
+        .await
+        .map(|source| source.play)
+        .map_err(|error| error.to_string())
+}
+
 pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
     PluginBuilder::new("bododownload-storage")
         .setup(|app, api| {

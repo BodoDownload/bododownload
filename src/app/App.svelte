@@ -13,6 +13,7 @@
   import type { PluginListener } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import AddDownloadDialog from '$features/downloads/AddDownloadDialog.svelte';
+  import UpdatePrompt from '$features/updates/UpdatePrompt.svelte';
   import Details from '$features/downloads/Details.svelte';
   import Octopus from '$lib/brand/Octopus.svelte';
   import PendingRow from '$features/downloads/PendingRow.svelte';
@@ -83,6 +84,8 @@
   let pasteValue = $state('');
   let pasteInput = $state<HTMLInputElement>();
   let addDialog = $state<ReturnType<typeof AddDownloadDialog>>();
+  let updatePrompt = $state<ReturnType<typeof UpdatePrompt>>();
+  let updateOpen = $state(false);
   let toast = $state.raw<{ message: string; kind: 'success' | 'error'; action?: { label: string; run: () => void } }>();
   let deleteFiles = $state(false);
   // Phone downloads live in app storage nobody else can reach, so deleting always removes the file.
@@ -231,7 +234,7 @@
   }
 
   function overlayOpen() {
-    return addOpen || freshOpen || settingsOpen || Boolean(detailsId && mobile) || cancelOpen || Boolean(sheetItem) || Boolean(menu);
+    return updateOpen || addOpen || freshOpen || settingsOpen || Boolean(detailsId && mobile) || cancelOpen || Boolean(sheetItem) || Boolean(menu);
   }
 
   async function checkIncoming() {
@@ -298,7 +301,8 @@
   }
 
   function closeTopLayer(): boolean {
-    if (freshOpen) freshOpen = false;
+    if (updateOpen) updatePrompt?.dismissFromBack();
+    else if (freshOpen) freshOpen = false;
     else if (cancelOpen) cancelOpen = false;
     else if (addOpen) addDialog?.dismissFromBack();
     else if (sheetItem) sheetItem = undefined;
@@ -319,7 +323,7 @@
     target.bodoBack = closeTopLayer;
     return () => { delete target.bodoBack; };
   });
-  let hasBack = $derived(addOpen || freshOpen || settingsOpen || Boolean(detailsId) || cancelOpen || Boolean(sheetItem) || selecting || tab !== 'all');
+  let hasBack = $derived(updateOpen || addOpen || freshOpen || settingsOpen || Boolean(detailsId) || cancelOpen || Boolean(sheetItem) || selecting || tab !== 'all');
   $effect(() => {
     if (platform !== 'android' || !hasBack) return;
     let listener: PluginListener | undefined;
@@ -960,6 +964,10 @@
       onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />
     <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
   </Panel>
+{/if}
+
+{#if native}
+  <UpdatePrompt bind:this={updatePrompt} bind:open={updateOpen} transferring={bySection.active.length > 0} {notify} />
 {/if}
 
 <AddDownloadDialog bind:this={addDialog} bind:open={addOpen} {platform} {mobile} defaultConnections={connections}

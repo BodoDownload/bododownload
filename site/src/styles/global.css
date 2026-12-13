@@ -1,5 +1,7 @@
 /* BodoDownload site: the app's Lime theme tokens, one family (Geist), no framework. */
-:root {
+/* Declare Lime on the page itself so preview hosts cannot replace inherited colours. */
+:root, body.bodo-site {
+  color-scheme: only light;
   --bg: #f3f1ea;
   --surface: #ffffff;
   --fill: #e9e6dd;
@@ -11,6 +13,7 @@
   --accent-ink: #2e3a12;
   --radius: 22px;
   --wrap: 1120px;
+  --header-height: 72px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --dur-press: 120ms;
   --dur-enter: 520ms;
@@ -20,26 +23,12 @@
   font-family: var(--font-geist), system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
-  font-size: 17px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* The landing page is a dark stage, like a product page; the long pages stay light. */
-[data-theme='dark'] {
-  --bg: #000000;
-  --surface: #161617;
-  --fill: #232325;
-  --ink: #f5f5f7;
-  --ink-2: #d2d2d7;
-  --mute: #86868b;
-  --line: rgba(255, 255, 255, 0.12);
-  --btn-bg: var(--accent);
-  --btn-ink: #111110;
-  --btn-hover: #d4f78c;
-  color-scheme: dark;
-}
+:root { font-size: 17px; }
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; }
@@ -78,7 +67,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* Header and footer */
 .site-header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-.bar { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+.bar { display: flex; align-items: center; justify-content: space-between; height: var(--header-height); }
 .bar nav { display: flex; align-items: center; gap: 22px; font-weight: 500; font-size: 15px; }
 .bar nav a:not(.btn) { text-decoration: none; color: var(--ink-2); }
 .bar nav a[aria-current='page'] { color: var(--ink); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
@@ -126,7 +115,7 @@ h1, h2, h3, p { margin: 0; }
 
 @media (max-width: 760px) {
   :root { font-size: 16px; }
-  .bar { height: 64px; }
+  body.bodo-site { --header-height: 64px; }
   .bar nav { gap: 16px; }
   .bar nav a:not(.btn) { display: none; }
   .section { padding-top: 88px; }

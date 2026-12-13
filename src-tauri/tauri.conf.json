@@ -3,6 +3,12 @@
   "productName": "BodoDownload",
   "version": "0.1.0",
   "identifier": "com.bybodo.bododownload",
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "requireSignedVersion": true
+    }
+  },
   "build": {
     "beforeDevCommand": "pnpm run dev",
     "devUrl": "http://localhost:1420",

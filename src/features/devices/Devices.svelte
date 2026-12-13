@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Button, IconButton, Modal, ModalFooter, Stat, Switch } from '$lib/ui';
+  import { Button, IconButton, Modal, ModalFooter, Segmented, Stat, Switch } from '$lib/ui';
   import { onDestroy, onMount } from 'svelte';
   import { Dialog } from 'bits-ui';
-  import { IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
+  import { IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconDown, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
   import PairQr from '$features/devices/PairQr.svelte';
   import { chooseDirectory, units, type RuntimePlatform } from '$lib/api/downloads';
   import {
@@ -138,10 +138,44 @@
     if (secondsLeft <= 0) await newInvite();
   }
 
+  // ── One "Pair a device" sheet. A computer shows its own code first (so a phone can send here) and
+  // can switch to entering another computer's code (to download there). A phone only enters codes.
+  let pairOpen = $state(false);
+  let pane = $state<'show' | 'enter'>('show');
+
+  export function openPair() {
+    code = ''; addError = '';
+    pane = canReceive ? 'show' : 'enter';
+    pairOpen = true;
+    if (pane === 'show') void openInvite();
+  }
+
+  $effect(() => { if (!pairOpen) { inviteOpen = false; clearInterval(inviteTimer); } });
+
+  async function choosePane(next: 'show' | 'enter') {
+    pane = next;
+    if (next === 'show') void openInvite(); else { inviteOpen = false; clearInterval(inviteTimer); }
+  }
+
+  /** Showing a code means accepting from whoever scans it, so receiving turns on here. */
+  async function ensureReceiving(): Promise<boolean> {
+    if (receive?.running) return true;
+    try {
+      receive = await setReceiving(true);
+      if (!receive.running) { inviteError = receive.error ?? 'Connect this computer to Wi-Fi or a network cable to pair.'; return false; }
+      return true;
+    } catch (error) {
+      inviteError = lanError(error).message;
+      return false;
+    }
+  }
+
   async function openInvite() {
     paired = undefined;
     inviteText = '';
+    inviteError = '';
     inviteOpen = true;
+    if (!(await ensureReceiving())) return;
     const known = new Set(peers.map(peer => peer.peerId));
     await newInvite();
     clearInterval(inviteTimer);
@@ -177,13 +211,10 @@
     return () => document.removeEventListener('visibilitychange', wake);
   });
 
-  // ── Add a device to send to: scan its QR code (phone) or paste the code.
-  let addOpen = $state(false);
+  // ── Enter another device's code: scan its QR code (phone) or paste the code.
   let code = $state('');
   let adding = $state(false);
   let addError = $state('');
-
-  function openAdd() { code = ''; addError = ''; addOpen = true; }
 
   let scanning = $state(false);
 
@@ -228,7 +259,7 @@
   async function pair() {
     if (adding) return;
     const invite = parseInvite(code);
-    if (!invite) { addError = 'That isn’t a BodoDownload pairing code. Open Settings › Add a device on the computer to show one.'; return; }
+    if (!invite) { addError = 'That isn’t a BodoDownload pairing code. On the computer, open Settings › Pair a device to show one.'; return; }
     adding = true;
     addError = '';
     try {
@@ -236,8 +267,8 @@
       devices = [...devices.filter(other => other.id !== device.id), device];
       onDevices?.(devices);
       void checkDevice(device);
-      addOpen = false;
-      notify(`Paired with ${device.deviceName}. Choose it under Download on.`);
+      pairOpen = false;
+      notify(`Paired with ${device.deviceName}. Pick it in New download to download there.`);
     } catch (error) {
       const failure = lanError(error);
       addError = failure.code === 'unauthorized'
@@ -252,105 +283,118 @@
   /** Android Back: close a pairing sheet before Settings. */
   export function dismiss(): boolean {
     if (scanning) { void cancelScan(); return true; }
-    if (inviteOpen) { inviteOpen = false; return true; }
-    if (addOpen && !adding) { addOpen = false; return true; }
+    if (pairOpen && !adding) { pairOpen = false; return true; }
     return false;
+  }
+
+  type Row = { key: string; name: string; peer?: Peer; device?: Device };
+  let rows = $derived.by(() => {
+    const byName = new Map<string, Row>();
+    for (const peer of peers) byName.set(peer.deviceName, { key: 'p' + peer.peerId, name: peer.deviceName, peer });
+    for (const device of devices) {
+      const row = byName.get(device.deviceName);
+      if (row && !row.device) row.device = device;
+      else byName.set(device.deviceName + '\u0000' + device.id, { key: 'd' + device.id, name: device.deviceName, device });
+    }
+    return [...byName.values()];
+  });
+
+  async function remove(row: Row) {
+    if (row.peer) await revoke(row.peer);
+    if (row.device) await forget(row.device);
   }
 
   let clock = $derived(`${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`);
 </script>
 
-{#if canReceive}
-  <section class="set" aria-labelledby="set-receive">
-    <h3 id="set-receive">Receive from your devices</h3>
-    <div class="srow">
-      <span class="sl" id="receive-label"><IconLaptop size={18} /><span>Let my devices send downloads here
-        <small>{receive?.running ? `${receive.deviceName} downloads what your phone sends.` : receive?.enabled ? 'Waiting for a local network.' : 'Off. Nothing on the network can reach BodoDownload.'}</small></span></span>
-      <Switch checked={receive?.enabled ?? false} labelledby="receive-label" disabled={!receive || switching} onchange={() => toggleReceiving()} />
-    </div>
-    {#if receive?.enabled}
-      <div class="srow">
-        <span class="sl"><IconFolder size={18} /><span>Save to<small title={receive.destination ?? undefined}>{folderName(receive.destination)}</small></span></span>
-        <IconButton label="Choose folder" variant="soft" onclick={chooseFolder}><IconFolder size={18} /></IconButton>
-      </div>
-      {#each peers as peer (peer.peerId)}
-        <div class="dev">
-          <span class="dtile"><IconPhone size={20} /></span>
-          <span class="dmain"><b>{peer.deviceName}</b><small>Can send downloads here{peer.allowCopy ? ' · can reuse files' : ''}</small></span>
-          <IconButton label={'Stop ' + peer.deviceName + ' sending here'} tip="Unpair" variant="soft" onclick={() => revoke(peer)}><IconTrash size={17} /></IconButton>
-        </div>
-      {/each}
-      <Button class="devices-add" disabled={!receive.running} onclick={openInvite}><IconQr size={18} /> Add a device</Button>
-    {/if}
-  </section>
-{/if}
-
-<section class="set" aria-labelledby="set-send">
-  <h3 id="set-send">Download on</h3>
-  {#each devices as device (device.id)}
-    {@const state = reach[device.id]}
+<section class="set" aria-labelledby="set-devices">
+  <h3 id="set-devices">Devices</h3>
+  {#each rows as row (row.key)}
+    {@const state = row.device ? reach[row.device.id] : undefined}
     <div class="dev" class:off={state?.problem}>
-      <span class="dtile"><IconLaptop size={20} /></span>
-      <span class="dmain"><b>{device.deviceName}</b>
+      <span class="dtile">{#if row.device}<IconLaptop size={20} />{:else}<IconPhone size={20} />{/if}</span>
+      <span class="dmain"><b>{row.name}</b>
         <small>
-          {#if state?.free !== undefined}{units(state.free)} free
-          {:else if state?.problem === 'unpaired'}Unpaired on that computer. Remove it, then add it again.
-          {:else if state?.problem === 'offline'}<IconOffline size={13} /> Not reachable now
-          {:else}Checking…{/if}
+          {#if row.peer}Sends here{row.peer.allowCopy ? ', can reuse files' : ''}{/if}{#if row.peer && row.device} · {/if}
+          {#if row.device}
+            {#if state?.free !== undefined}Downloads for you · {units(state.free)} free
+            {:else if state?.problem === 'unpaired'}Unpaired on that computer. Remove it, then pair again.
+            {:else if state?.problem === 'offline'}<IconOffline size={13} /> Not reachable now
+            {:else}Checking…{/if}
+          {/if}
         </small>
       </span>
-      <IconButton label={'Remove ' + device.deviceName} tip="Remove" variant="soft" onclick={() => forget(device)}><IconTrash size={17} /></IconButton>
+      <IconButton label={'Remove ' + row.name} tip="Remove" variant="soft" onclick={() => remove(row)}><IconTrash size={17} /></IconButton>
     </div>
   {:else}
-    <p class="hint">Pair a computer, then pick it in New download. It downloads the file itself, at its own speed and on its own disk.</p>
+    <p class="hint">{canReceive
+      ? 'Pair your phone to send links here, or another computer to download files on its disk.'
+      : 'Pair a computer to send it links. It downloads on its own disk, at its own speed.'}</p>
   {/each}
-  <Button class="devices-add" onclick={openAdd}>{#if platform === 'android'}<IconScan size={18} />{:else}<IconPlus size={18} />{/if} Add a computer</Button>
+  {#if canReceive && receive && peers.length}
+    <div class="srow">
+      <span class="sl"><IconFolder size={18} /><span>Save what they send to<small title={receive.destination ?? undefined}>{folderName(receive.destination)}</small></span></span>
+      <IconButton label="Choose folder" variant="soft" onclick={chooseFolder}><IconFolder size={18} /></IconButton>
+    </div>
+    <div class="srow">
+      <span class="sl" id="receive-label"><IconDown size={18} /><span>Accept from paired devices
+        <small>{receive.running ? 'On.' : receive.enabled ? 'Waiting for a local network.' : 'Off. Nothing on the network can reach BodoDownload.'}</small></span></span>
+      <Switch checked={receive.enabled} labelledby="receive-label" disabled={switching} onchange={() => toggleReceiving()} />
+    </div>
+  {/if}
+  <Button class="devices-add" onclick={openPair}>{#if platform === 'android'}<IconScan size={18} />{:else}<IconPlus size={18} />{/if} Pair a device</Button>
 </section>
 
-<Modal bind:open={inviteOpen} title="Add a device" page={mobile} size="sm" raised>
-      {#if paired}
-        <div class="paired" role="status">
-          <span class="ok"><IconCheck size={30} stroke={2.6} /></span>
-          <b>{paired.deviceName} is paired</b>
-          <p>It can send downloads here now. They show up in your list like any other.</p>
-          <Dialog.Close>{#snippet child({ props })}<Button {...props} variant="primary">Done</Button>{/snippet}</Dialog.Close>
-        </div>
-      {:else}
-        <Dialog.Description class="pair-lead">On your phone, open BodoDownload › Settings › Add a computer and point the camera here.</Dialog.Description>
-        <div class="qr-wrap">
-          {#if inviteText}<PairQr text={inviteText} />{:else}<span class="qr-shim shim"></span>{/if}
-        </div>
-        <div class="pair-meta">
-          <Stat tip="A new code appears when this one runs out"><IconClock size={16} />{clock}</Stat>
-          <IconButton label="Copy code" variant="soft" disabled={!inviteText} onclick={copyInvite}><IconCopy size={17} /></IconButton>
-        </div>
-        <div class="srow">
-          <span class="sl" id="copy-label"><IconFile size={18} /><span>Let it reuse files already here<small>A phone can take a finished file instead of downloading it again.</small></span></span>
-          <Switch checked={allowCopy} labelledby="copy-label" onchange={(next) => { allowCopy = next; void newInvite(); }} />
-        </div>
-        {#if inviteError}<p class="form-error" role="alert">{inviteError}</p>{/if}
+<Modal bind:open={pairOpen} title="Pair a device" page={mobile} size="sm" raised busy={adding}>
+  {#if canReceive && !paired}
+    <div class="panes">
+      <Segmented label="Pair" value={pane} onchange={(next) => choosePane(next as 'show' | 'enter')}
+        options={[{ value: 'show', label: 'Show my code', icon: IconQr }, { value: 'enter', label: 'Enter a code', icon: IconPlus }]} />
+    </div>
+  {/if}
+  {#if pane === 'show'}
+    {#if paired}
+      <div class="paired" role="status">
+        <span class="ok"><IconCheck size={30} stroke={2.6} /></span>
+        <b>{paired.deviceName} is paired</b>
+        <p>It can send downloads here now. They show up in your list like any other.</p>
+        <Dialog.Close>{#snippet child({ props })}<Button {...props} variant="primary">Done</Button>{/snippet}</Dialog.Close>
+      </div>
+    {:else}
+      <Dialog.Description class="pair-lead">On your phone, open BodoDownload › Settings › Pair a device and scan this.</Dialog.Description>
+      <div class="qr-wrap">
+        {#if inviteText}<PairQr text={inviteText} />{:else}<span class="qr-shim shim"></span>{/if}
+      </div>
+      <div class="pair-meta">
+        <Stat tip="A new code appears when this one runs out"><IconClock size={16} />{clock}</Stat>
+        <IconButton label="Copy code" variant="soft" disabled={!inviteText} onclick={copyInvite}><IconCopy size={17} /></IconButton>
+      </div>
+      <div class="srow">
+        <span class="sl" id="copy-label"><IconFile size={18} /><span>Let it reuse files already here<small>A phone can take a finished file instead of downloading it again.</small></span></span>
+        <Switch checked={allowCopy} labelledby="copy-label" onchange={(next) => { allowCopy = next; void newInvite(); }} />
+      </div>
+      {#if inviteError}<p class="form-error" role="alert">{inviteError}</p>{/if}
+    {/if}
+  {:else}
+    <form novalidate onsubmit={(event) => { event.preventDefault(); void pair(); }}>
+      <Dialog.Description class="pair-lead">On the other computer, open BodoDownload › Settings › Pair a device. Both need the same Wi-Fi.</Dialog.Description>
+      {#if platform === 'android'}
+        <Button variant="primary" size="xl" wide disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</Button>
+        <p class="or"><span>or paste it</span></p>
       {/if}
-</Modal>
-
-<Modal bind:open={addOpen} title="Add a computer" page={mobile} size="sm" raised busy={adding}>
-      <form novalidate onsubmit={(event) => { event.preventDefault(); void pair(); }}>
-        <Dialog.Description class="pair-lead">On the computer, open BodoDownload › Settings › Add a device. Both need the same Wi-Fi.</Dialog.Description>
-        {#if platform === 'android'}
-          <Button variant="primary" size="xl" wide disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</Button>
-          <p class="or"><span>or paste it</span></p>
-        {/if}
-        <div class="field">
-          <div class="code-row">
-            <textarea class="input code" rows="3" bind:value={code} placeholder="BODO1 …" aria-label="Pairing code"
-              autocomplete="off" autocapitalize="none" spellcheck="false" oninput={() => (addError = '')}></textarea>
-            <IconButton label="Paste code" variant="soft" size="lg" disabled={adding} onclick={pasteCode}><IconClipboard size={20} /></IconButton>
-          </div>
+      <div class="field">
+        <div class="code-row">
+          <textarea class="input code" rows="3" bind:value={code} placeholder="BODO1 …" aria-label="Pairing code"
+            autocomplete="off" autocapitalize="none" spellcheck="false" oninput={() => (addError = '')}></textarea>
+          <IconButton label="Paste code" variant="soft" size="lg" disabled={adding} onclick={pasteCode}><IconClipboard size={20} /></IconButton>
         </div>
-        {#if addError}<p class="form-error" role="alert">{addError}</p>{/if}
-        <ModalFooter>
-          <Button variant="primary" size={mobile ? 'xl' : 'md'} wide={mobile} type="submit" disabled={adding || !code.trim()}>{adding ? 'Pairing…' : 'Pair'}</Button>
-        </ModalFooter>
-      </form>
+      </div>
+      {#if addError}<p class="form-error" role="alert">{addError}</p>{/if}
+      <ModalFooter>
+        <Button variant="primary" size={mobile ? 'xl' : 'md'} wide={mobile} type="submit" disabled={adding || !code.trim()}>{adding ? 'Pairing…' : 'Pair'}</Button>
+      </ModalFooter>
+    </form>
+  {/if}
 </Modal>
 
 {#if scanning}
@@ -381,6 +425,7 @@
   .hint { font-size: 13px; color: var(--mute); line-height: 1.45; }
   :global(.pair-lead) { font-size: 14px; color: var(--mute); line-height: 1.45; margin-bottom: 18px; }
   /* Above Settings, which is itself a layer over the list. */
+  .panes { margin-bottom: 18px; }
   .qr-wrap { display: flex; justify-content: center; }
   .qr-shim { display: block; width: 232px; height: 232px; border-radius: 22px; }
   .pair-meta { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 14px 0 18px; }

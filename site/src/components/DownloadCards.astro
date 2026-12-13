@@ -25,10 +25,11 @@ import { DOWNLOADS, SITE } from '../consts';
     transition: transform var(--dur-press) var(--ease-out), box-shadow 160ms ease;
   }
   .dl-card:active { transform: scale(0.98); }
-  .dl-card[data-match] { background: var(--accent); box-shadow: none; }
+  .dl-card[data-match] { background: var(--accent); box-shadow: none; color: #111110; }
   .dl-name { font-size: 24px; font-weight: 700; letter-spacing: -0.03em; }
   .dl-detail { font-size: 15px; color: var(--mute); }
   .dl-card[data-match] .dl-detail { color: var(--accent-ink); }
+  .dl-card[data-match] .dl-go { background: #111110; color: var(--accent); }
   .dl-go { margin-top: auto; align-self: flex-end; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--bg); }
   .dl-note { margin-top: 20px; font-size: 15px; color: var(--mute); max-width: 720px; }
   .dl-note a { color: var(--ink-2); text-underline-offset: 3px; }

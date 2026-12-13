@@ -18,3 +18,18 @@ export const DOWNLOADS = [
   { os: 'linux', name: 'Linux', detail: 'ARM64 · .deb package', file: 'BodoDownload-linux-arm64.deb' },
   { os: 'android', name: 'Android', detail: '64-bit ARM · APK', file: 'BodoDownload-android-arm64.apk' },
 ].map((d) => ({ ...d, href: `${latest}/${d.file}` }));
+
+/**
+ * Head-to-head speed test against Internet Download Manager. The landing page shows the race
+ * only when these are real measurements: same file, same server, same machine, same connection,
+ * median of five runs each. Leave it null until then; never fill in an estimate.
+ */
+export const IDM_BENCH: null | {
+  file: string;
+  machine: string;
+  network: string;
+  bodoSeconds: number;
+  idmSeconds: number;
+  idmVersion: string;
+  measuredOn: string;
+} = null;

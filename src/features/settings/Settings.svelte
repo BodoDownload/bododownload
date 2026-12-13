@@ -49,7 +49,7 @@
     onSpeedLimit(Math.round(mb * MB));
   }
 
-  const MIN = 1, MAX = 16;
+  const MIN = 1, MAX = 64;
   // Closing Settings with Escape, or a click that doesn't move focus (WebKit doesn't focus clicked
   // buttons), skips blur, so save what was typed on close. Steppers do the same for themselves.
   onDestroy(() => {

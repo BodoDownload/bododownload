@@ -348,7 +348,7 @@
       else if (legacy === 'light' || legacy === 'dark') appearance = legacy;
       deleteFiles = localStorage.getItem('bododownload.deleteFiles') === '1';
       const storedLimit = Number(localStorage.getItem('bododownload.connections'));
-      if (Number.isInteger(storedLimit) && storedLimit >= 1 && storedLimit <= 16) connections = storedLimit;
+      if (Number.isInteger(storedLimit) && storedLimit >= 1 && storedLimit <= 64) connections = storedLimit;
     } catch {}
     prefsReady = true;
     void getSettings().then(value => { engineSettings = value; }, error => console.warn('Could not read queue settings', error));

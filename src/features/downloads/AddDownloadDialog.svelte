@@ -375,8 +375,8 @@
               <input type="text" bind:value={name} maxlength="180" placeholder={namePlaceholder} autocomplete="off" enterkeyhint="done">
             </label>
             <label class="field">Connections
-              <input type="number" inputmode="numeric" min="1" max="16" bind:value={connections}
-                onblur={() => { connections = Math.min(16, Math.max(1, Math.round(Number(connections) || defaultConnections))); }}>
+              <input type="number" inputmode="numeric" min="1" max="64" bind:value={connections}
+                onblur={() => { connections = Math.min(64, Math.max(1, Math.round(Number(connections) || defaultConnections))); }}>
               <small>The server or file may support fewer connections.</small>
             </label>
           </details>

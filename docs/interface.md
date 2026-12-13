@@ -81,7 +81,7 @@ Use concise instructions beside the failed item and preserve that item in the qu
 
 ### Configure
 
-Settings hold appearance (Auto/Light/Dark and the theme) and the default connection count, typed or stepped. The OS Downloads folder is the starting destination. The engine starts with a request cap of eight and uses fewer when the file or server requires it. Manual overrides sit under Advanced in the Add URL dialog. A global rate limit can be evaluated if users routinely need to share a link. The demonstration identifies simulated controls.
+Settings hold appearance (Auto/Light/Dark and the theme) and the default connection count, typed or stepped. The OS Downloads folder is the starting destination. The engine starts with a request cap of eight, accepts up to 64, and uses fewer when the file or server requires it. Manual overrides sit under Advanced in the Add URL dialog. A global rate limit can be evaluated if users routinely need to share a link. The demonstration identifies simulated controls.
 
 ## Platform behavior and accessibility
 

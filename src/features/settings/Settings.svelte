@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, Segmented, Stepper, Switch } from '$lib/ui';
   import { onDestroy } from 'svelte';
-  import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconGauge, IconHold, IconInfinity, IconLayers, IconMoon, IconStreams, IconSun } from '$lib/icons';
+  import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconGauge, IconHold, IconInfinity, IconLayers, IconMinus, IconMoon, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
   import { browserConnector, openExtensionPage } from '$lib/api/browser';
@@ -61,6 +61,19 @@
   const GROUPS: [string, string][] = [['color', 'Colour'], ['grad', 'Gradient'], ['mono', 'Monochrome']];
   const MODES: [Appearance, string, typeof IconSun][] = [['auto', 'Auto', IconDesktop], ['light', 'Light', IconSun], ['dark', 'Dark', IconMoon]];
   let shown = $derived(THEMES.find(theme => theme.id === shownThemeId));
+
+  // Collapsed, the picker is one row: a few themes that show the range, with the one in use always
+  // among them, then a tile that opens the rest.
+  const FEATURED = ['lime', 'lime-night', 'aurora', 'sakura', 'mono'];
+  let allThemes = $state(false);
+  let featured = $derived.by(() => {
+    const ids = FEATURED.includes(shownThemeId) || !THEMES.some(theme => theme.id === shownThemeId) ? FEATURED : [...FEATURED.slice(0, -1), shownThemeId];
+    return ids.map(id => THEMES.find(theme => theme.id === id)!).filter(Boolean);
+  });
+  function pick(theme: (typeof THEMES)[number]) {
+    themeId = theme.id;
+    if (appearance !== 'auto') appearance = theme.mode;
+  }
 </script>
 
 <section class="set" aria-labelledby="set-appearance">
@@ -68,20 +81,31 @@
   <Segmented label="Light or dark" value={appearance} onchange={(next) => (appearance = next)}
     options={MODES.map(([value, label, icon]) => ({ value, label, icon }))} />
   <div class="srow"><span class="sl">Theme</span><span class="swatch-name">{shown?.name}</span></div>
-  {#each GROUPS as [group, label]}
-    <span class="swatch-group" aria-hidden="true">{label}</span>
-    <div role="radiogroup" aria-label={label + ' themes'} class="swatches">
-      {#each THEMES.filter(theme => theme.group === group) as theme (theme.id)}
-        <button type="button" class="swatch" role="radio" aria-checked={themeId === theme.id || shownThemeId === theme.id}
-          aria-label={theme.name} data-tip={theme.name} style:background={theme.wall}
-          onclick={() => { themeId = theme.id; if (appearance !== 'auto') appearance = theme.mode; }}>
-          <i style:background={theme.color.accent}></i>
-          {#if shownThemeId === theme.id}<span style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:{theme.color.ink}"><IconCheck size={18} stroke={3} /></span>{/if}
-        </button>
-      {/each}
+  {#snippet swatch(theme: (typeof THEMES)[number])}
+    <button type="button" class="swatch" role="radio" aria-checked={themeId === theme.id || shownThemeId === theme.id}
+      aria-label={theme.name} data-tip={theme.name} style:background={theme.wall} onclick={() => pick(theme)}>
+      <i style:background={theme.color.accent}></i>
+      {#if shownThemeId === theme.id}<span class="on" style:color={theme.color.ink}><IconCheck size={18} stroke={3} /></span>{/if}
+    </button>
+  {/snippet}
+  {#if allThemes}
+    {#each GROUPS as [group, label], index}
+      <span class="swatch-group" aria-hidden="true">{label}</span>
+      <div role="radiogroup" aria-label={label + ' themes'} class="swatches">
+        {#each THEMES.filter(theme => theme.group === group) as theme (theme.id)}{@render swatch(theme)}{/each}
+        {#if index === GROUPS.length - 1}
+          <button type="button" class="swatch more" aria-expanded="true" aria-label="Show fewer themes" data-tip="Fewer" onclick={() => (allThemes = false)}><IconMinus size={18} /></button>
+        {/if}
+      </div>
+    {/each}
+    <p class="swatch-note">Auto pairs Lime with Lime Night and Mono with Mono Dark to follow your system.</p>
+  {:else}
+    <div role="radiogroup" aria-label="Themes" class="swatches">
+      {#each featured as theme (theme.id)}{@render swatch(theme)}{/each}
+      <button type="button" class="swatch more" aria-expanded="false" aria-label={'Show all ' + THEMES.length + ' themes'} data-tip="All themes"
+        onclick={() => (allThemes = true)}>+{THEMES.length - featured.length}</button>
     </div>
-  {/each}
-  <p style="font-size: 12.5px; color: var(--mute)">Auto pairs Lime with Lime Night and Mono with Mono Dark to follow your system.</p>
+  {/if}
 </section>
 
 <section class="set" aria-labelledby="set-transfers">
@@ -145,6 +169,10 @@
   .swatch i { position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; border-radius: 6px; box-shadow: 0 0 0 1.5px color-mix(in srgb, #fff 90%, transparent); } /* design-lint: allow ring over theme previews */
   .swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
   .swatch-name { font-size: 13px; color: var(--ink-2); }
+  .swatch .on { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .swatch.more { display: flex; align-items: center; justify-content: center; background: var(--fill); color: var(--ink-2); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; box-shadow: none; }
+  @media (hover: hover) and (pointer: fine) { .swatch.more:hover { background: var(--fill-2); color: var(--ink); } }
+  .swatch-note { font-size: 12.5px; color: var(--mute); }
 
   :global(.speed-limit) { width: 100%; }
   .segin input { width: 100%; height: 100%; border: 0; background: transparent; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0 6px; }

@@ -1,0 +1,49 @@
+name: Site
+
+# bododownload.com: build the static site and check every page's SEO basics.
+# Vercel deploys it; this only proves a change builds cleanly.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['site/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/site.yml']
+  push:
+    branches: [main]
+    paths: ['site/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and check the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Install the site's dependencies
+        run: pnpm install --frozen-lockfile --filter bododownload-site...
+
+      - name: Type-check
+        run: pnpm --filter bododownload-site check
+
+      - name: Build
+        run: pnpm --filter bododownload-site build
+
+      - name: Check titles, canonicals, structured data and the sitemap
+        run: node site/scripts/check-seo.mjs site/dist

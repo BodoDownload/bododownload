@@ -1,0 +1,38 @@
+---
+import { DOWNLOADS, SITE } from '../consts';
+---
+<div class="dl-grid">
+  {DOWNLOADS.map((d) => (
+    <a class="dl-card" href={d.href} data-os={d.os} rel="nofollow">
+      <span class="dl-name">{d.name}</span>
+      <span class="dl-detail">{d.detail}</span>
+      <span class="dl-go" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v13M6 11l6 6 6-6M5 20h14" /></svg>
+      </span>
+    </a>
+  ))}
+</div>
+<p class="dl-note">
+  BodoDownload is in early access (alpha). Every build is on <a href={SITE.releases}>the releases page</a>, and the source is <a href={SITE.source}>on GitHub</a>.
+</p>
+
+<style>
+  .dl-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .dl-card {
+    position: relative; display: flex; flex-direction: column; gap: 4px; min-height: 148px;
+    padding: 22px 22px 20px; border-radius: var(--radius); background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line); text-decoration: none;
+    transition: transform var(--dur-press) var(--ease-out), box-shadow 160ms ease;
+  }
+  .dl-card:active { transform: scale(0.98); }
+  .dl-card[data-match] { background: var(--accent); box-shadow: none; }
+  .dl-name { font-size: 24px; font-weight: 700; letter-spacing: -0.03em; }
+  .dl-detail { font-size: 15px; color: var(--mute); }
+  .dl-card[data-match] .dl-detail { color: var(--accent-ink); }
+  .dl-go { margin-top: auto; align-self: flex-end; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--bg); }
+  .dl-note { margin-top: 20px; font-size: 15px; color: var(--mute); max-width: 720px; }
+  .dl-note a { color: var(--ink-2); text-underline-offset: 3px; }
+  @media (hover: hover) and (pointer: fine) { .dl-card:hover { box-shadow: 0 0 0 2px var(--ink); } }
+  @media (max-width: 900px) { .dl-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { .dl-card:active { transform: none; } }
+</style>

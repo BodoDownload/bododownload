@@ -1,0 +1,55 @@
+---
+import Base from '../../layouts/Base.astro';
+import Octopus from '../../components/Octopus.astro';
+import { SITE } from '../../consts';
+
+const description =
+  'BodoDownload is made by ByBodo Inc., the team behind BodoVPN. Why we built a simpler, faster download manager, and why it’s an octopus.';
+const schema = [{ '@type': 'AboutPage', '@id': `${SITE.url}/about/#page`, url: `${SITE.url}/about/`, name: 'About BodoDownload', about: { '@id': `${SITE.url}/#org` } }];
+---
+<Base title="About BodoDownload | ByBodo" description={description} schema={schema}>
+  <article class="doc">
+    <Octopus variant="art" size={120} class="px about-octo" />
+    <h1>About BodoDownload</h1>
+
+    <p class="lead">
+      BodoDownload exists because downloading a big file shouldn’t be a gamble. You paste a link, it arrives, and if the
+      connection drops halfway, nothing is lost.
+    </p>
+
+    <h2>Why we built it</h2>
+    <p>
+      The download managers people rely on are powerful, but most of them look and feel like they were made twenty years
+      ago, and many only run on Windows. We wanted the speed and the pause-and-resume people love, in an app that’s calm to
+      look at, takes one paste to use, and works the same on a computer and a phone.
+    </p>
+
+    <h2>Why an octopus</h2>
+    <p>
+      Eight arms, eight connections. BodoDownload grabs every part of a file at once and doesn’t let go until the whole
+      thing is home. The glasses are because it reads every byte.
+    </p>
+
+    <h2>How it’s made</h2>
+    <p>
+      The transfer engine is written in Rust and keeps memory use low even for very large files. The same interface runs on
+      Windows, macOS, Linux and Android. The source is public on <a href={SITE.source}>GitHub</a> under the PolyForm
+      Noncommercial license.
+    </p>
+
+    <h2>Who we are</h2>
+    <p>
+      BodoDownload is made by <a href={SITE.companyUrl}>{SITE.company}</a>, which also makes
+      <a href="https://bodovpn.com">BodoVPN</a>. We make small, honest tools that do one thing well and don’t track you
+      while they do it.
+    </p>
+
+    <h2>Say hello</h2>
+    <p>Questions, ideas or a bug to report? Write to <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
+  </article>
+</Base>
+
+<style>
+  .about-octo { width: 120px; height: auto; margin-bottom: 24px; }
+  .lead { font-size: 21px; color: var(--ink); }
+</style>

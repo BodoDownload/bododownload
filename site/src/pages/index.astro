@@ -1,0 +1,246 @@
+---
+import { Picture } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import Octopus from '../components/Octopus.astro';
+import DownloadCards from '../components/DownloadCards.astro';
+import desktop from '../assets/app-desktop.png';
+import phone from '../assets/app-phone.png';
+import { DOWNLOADS, SITE } from '../consts';
+
+const title = 'BodoDownload: Ink-credibly fast download manager';
+const description =
+  'A fast download manager for Windows, Mac, Linux and Android. Up to eight connections per file, and downloads that resume after a dropped connection.';
+
+const features = [
+  {
+    title: 'Eight arms on every file',
+    body: 'BodoDownload splits a big file into parts and pulls them over up to eight connections at once, then joins them into one file. Servers that don’t allow it still get one steady stream.',
+  },
+  {
+    title: 'It never starts over',
+    body: 'Progress is saved as it goes. Pause, quit, lose Wi-Fi or restart your computer, and the download continues from the bytes it already has, as long as the server still has the file.',
+  },
+  {
+    title: 'Paste a link. That’s it.',
+    body: 'One box at the top takes any HTTP or HTTPS link. The queue runs by itself, and you choose how many files download at once.',
+  },
+  {
+    title: 'Send from your phone',
+    body: 'Pair your phone with your computer once. Then send a link from your phone, and your computer downloads it, with the file waiting on the big screen.',
+  },
+  {
+    title: 'Knows what needs you',
+    body: 'A server that stops answering or a link that expired shows up under “Needs you”, with one button that fixes it. Everything else just keeps going.',
+  },
+  {
+    title: 'Yours, quietly',
+    body: 'No account, no ads, no tracking. BodoDownload talks only to the servers you download from, and to your own devices when you pair them.',
+  },
+];
+
+const faq = [
+  {
+    q: 'Is BodoDownload free?',
+    a: 'Yes, for personal and other noncommercial use. There are no ads, no in-app purchases and no account.',
+  },
+  {
+    q: 'Which systems does it run on?',
+    a: 'Windows 10 and 11 (64-bit), macOS on Apple silicon, Linux on ARM64 (.deb) and Android phones with a 64-bit ARM processor.',
+  },
+  {
+    q: 'Will a download resume after my connection drops?',
+    a: 'Yes, when the server supports it. BodoDownload keeps what it already received and asks the server for the rest, so you never start from zero. If a link has expired, paste a fresh one and it continues.',
+  },
+  {
+    q: 'Why is it faster than my browser?',
+    a: 'A browser usually fetches a file over one connection. BodoDownload asks for several parts at once, up to eight, which uses more of your bandwidth on servers that allow it. In our local tests a 1 GiB file finished in under half a second.',
+  },
+  {
+    q: 'Is it an alternative to Internet Download Manager (IDM)?',
+    a: 'Yes. It covers what most people use IDM for (fast parallel downloads, pause and resume, a queue) with a simpler design, and it also runs on Mac, Linux and Android.',
+  },
+  {
+    q: 'Does BodoDownload collect my data?',
+    a: 'No. It has no analytics, no crash reporting and no account. Your downloads and settings stay on your device. The privacy policy has the details.',
+  },
+  {
+    q: 'Is it open source?',
+    a: 'The source code is public on GitHub under the PolyForm Noncommercial license: you can read, change and share it for any noncommercial purpose.',
+  },
+  {
+    q: 'Why an octopus?',
+    a: 'Eight arms, eight connections. The octopus grabs every part of your file at once and doesn’t let go until it’s all there.',
+  },
+];
+
+const schema = [
+  {
+    '@type': 'SoftwareApplication',
+    '@id': `${SITE.url}/#app`,
+    name: SITE.name,
+    description,
+    url: `${SITE.url}/`,
+    applicationCategory: 'UtilitiesApplication',
+    applicationSubCategory: 'Download manager',
+    operatingSystem: 'Windows 10, Windows 11, macOS, Linux, Android',
+    downloadUrl: DOWNLOADS.map((d) => d.href),
+    image: new URL('/icon-512.png', SITE.url).href,
+    screenshot: new URL('/og.png', SITE.url).href,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    publisher: { '@id': `${SITE.url}/#org` },
+    license: 'https://polyformproject.org/licenses/noncommercial/1.0.0/',
+  },
+  {
+    '@type': 'FAQPage',
+    '@id': `${SITE.url}/#faq`,
+    mainEntity: faq.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+  },
+];
+---
+<Base title={title} description={description} schema={schema}>
+  <section class="hero wrap">
+    <div class="hero-copy">
+      <p class="eyebrow rise" style="--i:0">The download manager</p>
+      <h1 class="rise" style="--i:1">Ink-credibly <span class="mark">fast.</span></h1>
+      <p class="lede rise" style="--i:2">
+        BodoDownload pulls every big file over up to eight connections at once, and picks up right where it stopped when your
+        connection drops. For Windows, Mac, Linux and Android.
+      </p>
+      <div class="cta rise" style="--i:3">
+        <a class="btn" id="primary-download" href="#download">Download BodoDownload</a>
+        <a class="btn btn-quiet" href="#features">See how it works</a>
+      </div>
+    </div>
+    <div class="hero-art rise" style="--i:2" aria-hidden="true">
+      <Octopus variant="art" size={340} class="px" />
+    </div>
+  </section>
+
+  <section class="wrap shots" aria-label="BodoDownload on a computer and a phone">
+    <div class="shot shot-desktop">
+      <Picture src={desktop} formats={['avif', 'webp']} widths={[640, 960, 1280, 1920]}
+        sizes="(min-width: 1160px) 860px, 76vw" alt="BodoDownload on a computer: two files downloading at 84 and 12 MB/s, two that need attention, and 2 minutes left in total." loading="eager" />
+    </div>
+    <div class="shot shot-phone">
+      <Picture src={phone} formats={['avif', 'webp']} widths={[300, 390, 600, 780]}
+        sizes="(min-width: 901px) 300px, 80vw" alt="BodoDownload on an Android phone, with the same downloads in a layout made for one hand." loading="eager" />
+    </div>
+  </section>
+
+  <section class="section wrap" id="features">
+    <div class="section-head">
+      <p class="eyebrow">Why it’s fast, and why it’s easy</p>
+      <h2 class="h2">Eight arms. <span class="mark">One download.</span></h2>
+      <p class="lede">Everything you need to get big files home, and nothing you have to learn first.</p>
+    </div>
+    <div class="features">
+      {features.map((f) => (
+        <article class="feature reveal">
+          <h3>{f.title}</h3>
+          <p>{f.body}</p>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <section class="section wrap" aria-labelledby="speed-h">
+    <div class="speed reveal">
+      <div>
+        <p class="eyebrow">Measured, not promised</p>
+        <h2 class="h2" id="speed-h">1 GiB in <span class="mark">0.47 s.</span></h2>
+      </div>
+      <p class="lede">
+        That’s the median of five runs on a local test server, with eight connections on an Apple M5 Pro Mac. Your speed
+        depends on your connection and the server, but BodoDownload makes sure it’s never the slow part.
+      </p>
+    </div>
+  </section>
+
+  <section class="section wrap" id="download" aria-labelledby="download-h">
+    <div class="section-head">
+      <p class="eyebrow">Download</p>
+      <h2 class="h2" id="download-h">Get BodoDownload</h2>
+      <p class="lede">Free for personal use, with no account. Pick your system.</p>
+    </div>
+    <DownloadCards />
+  </section>
+
+  <section class="section wrap" aria-labelledby="faq-h">
+    <div class="section-head">
+      <p class="eyebrow">Questions</p>
+      <h2 class="h2" id="faq-h">Good to know</h2>
+    </div>
+    <div class="faq">
+      {faq.map(({ q, a }) => (
+        <details>
+          <summary><h3>{q}</h3></summary>
+          <p>{a}</p>
+        </details>
+      ))}
+    </div>
+  </section>
+</Base>
+
+<script is:inline>
+  // Point the main button at the visitor's own system. Without JavaScript it scrolls to all four.
+  (() => {
+    const ua = navigator.userAgent;
+    const os = /Android/i.test(ua) ? 'android' : /Win/i.test(ua) ? 'windows' : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) ? 'mac' : /Linux/i.test(ua) ? 'linux' : null;
+    if (!os) return;
+    const card = document.querySelector(`.dl-card[data-os="${os}"]`);
+    const btn = document.getElementById('primary-download');
+    if (!card || !btn) return;
+    card.setAttribute('data-match', '');
+    btn.href = card.getAttribute('href');
+    btn.textContent = `Download for ${card.querySelector('.dl-name').textContent}`;
+  })();
+</script>
+
+<style>
+  .hero { display: grid; grid-template-columns: 1.25fr 0.75fr; align-items: end; gap: 24px; padding-top: 64px; }
+  .hero-copy { display: flex; flex-direction: column; gap: 22px; padding-bottom: 28px; }
+  h1 { font-size: clamp(56px, 10vw, 128px); line-height: 1.08; font-weight: 700; letter-spacing: -0.06em; text-wrap: balance; }
+  .hero .lede { max-width: 560px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+  .hero-art { justify-self: end; margin: 0 -10px -64px 0; position: relative; z-index: 0; }
+  .hero-art :global(svg) { width: min(340px, 100%); height: auto; }
+
+  .shots { position: relative; z-index: 1; display: grid; grid-template-columns: 1fr 300px; align-items: end; gap: 28px; }
+  .shot { border-radius: 26px; overflow: hidden; background: var(--surface); box-shadow: 0 30px 80px rgba(17, 17, 16, 0.12), 0 0 0 1px var(--line); }
+  .shot :global(img) { width: 100%; height: auto; }
+  .shot-phone { border-radius: 40px; border: 8px solid var(--ink); }
+
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .feature { padding: 28px 26px 30px; border-radius: var(--radius); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+  .feature h3 { font-size: 22px; line-height: 1.2; letter-spacing: -0.03em; font-weight: 700; }
+  .feature p { margin-top: 10px; color: var(--ink-2); font-size: 16px; }
+
+  .speed { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 56px; align-items: end; padding: 48px; border-radius: 32px; background: var(--ink); color: var(--bg); }
+  .speed .eyebrow { color: #a9a59a; }
+  .speed .h2 { margin-top: 12px; }
+  .speed .mark { color: var(--ink); }
+  .speed .lede { color: #d6d2c6; }
+
+  .faq { display: grid; gap: 10px; max-width: 860px; }
+  details { border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+  summary { list-style: none; cursor: pointer; padding: 20px 56px 20px 24px; position: relative; }
+  summary::-webkit-details-marker { display: none; }
+  summary h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  summary::after { content: ''; position: absolute; right: 24px; top: 50%; width: 10px; height: 10px; border-right: 2px solid var(--mute); border-bottom: 2px solid var(--mute); transform: translateY(-70%) rotate(45deg); transition: transform 200ms var(--ease-out); }
+  details[open] summary::after { transform: translateY(-30%) rotate(-135deg); }
+  details p { padding: 0 24px 22px; color: var(--ink-2); }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; padding-top: 36px; }
+    .hero-art { justify-self: center; order: -1; }
+    .hero-art :global(svg) { width: 200px; }
+    .hero-art { margin: 0; }
+    .shots { grid-template-columns: 1fr; justify-items: center; }
+    .shot-desktop { display: none; }
+    .shot-phone { width: min(300px, 80vw); }
+    .features { grid-template-columns: 1fr; }
+    .speed { grid-template-columns: 1fr; padding: 32px 26px; }
+  }
+  @media (min-width: 901px) and (max-width: 1100px) { .features { grid-template-columns: repeat(2, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { summary::after { transition: none; } }
+</style>

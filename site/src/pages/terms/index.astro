@@ -1,0 +1,60 @@
+---
+import Base from '../../layouts/Base.astro';
+import { SITE } from '../../consts';
+
+const updated = 'December 13, 2026';
+const description = 'The terms for using BodoDownload and bododownload.com, including the PolyForm Noncommercial license that covers the app.';
+---
+<Base title="Terms of service | BodoDownload" description={description}>
+  <article class="doc">
+    <h1>Terms of service</h1>
+    <p class="updated">Updated {updated}</p>
+
+    <p>
+      These terms cover the BodoDownload apps, the browser extension and this website, all made by {SITE.company} (“we”).
+      By using them you agree to these terms.
+    </p>
+
+    <h2>The license</h2>
+    <p>
+      BodoDownload is licensed under the
+      <a href="https://polyformproject.org/licenses/noncommercial/1.0.0/">PolyForm Noncommercial License 1.0.0</a>.
+      You may use, change and share it for any noncommercial purpose, such as personal use, study, research or use by a
+      charity or school. Commercial use is reserved to {SITE.company}; write to us if you’d like to use it in a business.
+      The full license is in the <a href={`${SITE.source}/blob/main/LICENSE.md`}>source repository</a>.
+    </p>
+
+    <h2>The name and the octopus</h2>
+    <p>
+      The BodoDownload name, the octopus mascot and our logos belong to {SITE.company}. The license doesn’t cover them, so
+      a changed or forked version must use a different name and look.
+    </p>
+
+    <h2>What you download</h2>
+    <p>
+      BodoDownload fetches the files you ask for. You’re responsible for having the right to download them and for how you
+      use them. Please respect copyright and the terms of the sites you download from.
+    </p>
+
+    <h2>Early access</h2>
+    <p>
+      BodoDownload is in alpha. It’s provided “as is”, without warranties of any kind. Keep copies of anything important,
+      and tell us when something goes wrong so we can fix it.
+    </p>
+
+    <h2>Limitation of liability</h2>
+    <p>
+      To the extent the law allows, {SITE.company} isn’t liable for any loss or damage that comes from using BodoDownload
+      or this website, including lost data or files.
+    </p>
+
+    <h2>This website</h2>
+    <p>Its text, images and design belong to {SITE.company}, and it is provided as is.</p>
+
+    <h2>Changes</h2>
+    <p>When we change these terms, we update the date at the top of this page.</p>
+
+    <h2>Contact</h2>
+    <p>{SITE.company} · <a href={`mailto:${SITE.email}`}>{SITE.email}</a></p>
+  </article>
+</Base>

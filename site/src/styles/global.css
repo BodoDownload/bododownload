@@ -1,0 +1,116 @@
+/* BodoDownload site: the app's Lime theme tokens, one family (Geist), no framework. */
+:root {
+  --bg: #f3f1ea;
+  --surface: #ffffff;
+  --fill: #e9e6dd;
+  --ink: #111110;
+  --ink-2: #3a3935;
+  --mute: #6b685f;
+  --line: rgba(17, 17, 16, 0.1);
+  --accent: #c6f36d;
+  --accent-ink: #2e3a12;
+  --radius: 22px;
+  --wrap: 1120px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 120ms;
+  --dur-enter: 520ms;
+  font-family: var(--font-geist), system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  font-size: 17px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+img, svg { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+h1, h2, h3, p { margin: 0; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 8px; }
+::selection { background: var(--accent); }
+
+.wrap { width: min(var(--wrap), 100% - 40px); margin-inline: auto; }
+.skip { position: absolute; left: 12px; top: -48px; padding: 8px 14px; background: var(--ink); color: var(--bg); border-radius: 10px; z-index: 10; }
+.skip:focus { top: 12px; }
+
+.wordmark { font-size: 20px; letter-spacing: -0.02em; white-space: nowrap; }
+.wordmark b { font-weight: 700; }
+.wordmark span { font-weight: 500; color: var(--mute); }
+.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
+.brand svg { border-radius: 9px; }
+.px { image-rendering: pixelated; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 52px; padding: 0 24px; border-radius: 999px;
+  background: var(--ink); color: var(--bg); font-weight: 600; font-size: 17px; text-decoration: none;
+  transition: transform var(--dur-press) var(--ease-out), background-color 160ms ease;
+}
+.btn:active { transform: scale(0.97); }
+.btn-small { min-height: 40px; padding: 0 18px; font-size: 15px; }
+.btn-quiet { background: var(--fill); color: var(--ink); }
+.btn small { font-weight: 500; opacity: 0.7; font-size: 14px; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { background: #2a2a28; }
+  .btn-quiet:hover { background: #dedad0; }
+}
+
+/* Header and footer */
+.site-header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.bar { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+.bar nav { display: flex; align-items: center; gap: 22px; font-weight: 500; font-size: 15px; }
+.bar nav a:not(.btn) { text-decoration: none; color: var(--ink-2); }
+.bar nav a[aria-current='page'] { color: var(--ink); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
+
+.site-footer { margin-top: 120px; padding: 56px 0 40px; border-top: 1px solid var(--line); font-size: 15px; color: var(--mute); }
+.foot { display: grid; grid-template-columns: 1.2fr 1fr; gap: 32px 48px; }
+.foot-brand { display: flex; flex-direction: column; gap: 14px; }
+.foot-brand .brand { color: var(--ink); }
+.foot-links { display: grid; grid-template-columns: repeat(2, max-content); gap: 10px 40px; align-content: start; }
+.foot-links a { text-decoration: none; color: var(--ink-2); }
+.foot-links a:hover { text-decoration: underline; }
+.copy { grid-column: 1 / -1; font-size: 14px; }
+
+/* Shared type */
+.eyebrow { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--mute); text-transform: uppercase; }
+.h2 { font-size: clamp(34px, 5vw, 56px); line-height: 1.12; font-weight: 700; letter-spacing: -0.045em; text-wrap: balance; }
+.lede { font-size: clamp(18px, 2vw, 21px); line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
+.mark { background: var(--accent); border-radius: 0.18em; padding: 0 0.14em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.section { padding-top: 120px; }
+.section-head { display: flex; flex-direction: column; gap: 14px; max-width: 760px; margin-bottom: 44px; }
+
+/* Long-form pages (About, Privacy, Terms) */
+.doc { width: min(760px, 100% - 40px); margin: 56px auto 0; }
+.doc h1 { font-size: clamp(40px, 6vw, 64px); line-height: 1; letter-spacing: -0.05em; font-weight: 700; }
+.doc .updated { margin-top: 14px; color: var(--mute); font-size: 15px; }
+.doc h2 { margin-top: 48px; font-size: 26px; line-height: 1.2; letter-spacing: -0.03em; font-weight: 700; }
+.doc p, .doc ul { margin-top: 14px; color: var(--ink-2); }
+.doc ul { padding-left: 1.2em; }
+.doc li + li { margin-top: 8px; }
+.doc a { text-underline-offset: 3px; }
+
+/* Entrance: content settles in once, on load. CSS only, so it runs on the compositor. */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+.rise { animation: rise var(--dur-enter) var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 70ms); }
+@supports (animation-timeline: view()) {
+  .reveal { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes fade { from { opacity: 0; } }
+  .rise { animation-name: fade; animation-delay: 0ms; }
+  .reveal { animation: none; }
+  .btn { transition: background-color 160ms ease; }
+  .btn:active { transform: none; }
+}
+
+@media (max-width: 760px) {
+  :root { font-size: 16px; }
+  .bar { height: 64px; }
+  .bar nav { gap: 16px; }
+  .bar nav a:not(.btn) { display: none; }
+  .section { padding-top: 88px; }
+  .foot { grid-template-columns: 1fr; }
+}

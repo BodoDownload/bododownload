@@ -218,7 +218,10 @@ jobs:
         if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/out/*.apk "$RUNNER_TEMP"/out/*.aab --repo "$RELEASES_REPO" --clobber
+        # The fixed-name copy is what bododownload.com links to through releases/latest/download.
+        run: |
+          cp "$RUNNER_TEMP"/out/*-android-arm64*.apk "$RUNNER_TEMP/BodoDownload-android-arm64.apk"
+          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.apk "$RUNNER_TEMP"/out/*.aab "$RUNNER_TEMP/BodoDownload-android-arm64.apk" --repo "$RELEASES_REPO" --clobber
 
       # On once PLAY_SERVICE_ACCOUNT_JSON is set and Google Play holds the app (its first AAB goes
       # up by hand; docs/release.md). A failed upload is an error that holds back no other platform.
@@ -383,7 +386,9 @@ jobs:
         if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/out/*.dmg --repo "$RELEASES_REPO" --clobber
+        run: |
+          cp "$RUNNER_TEMP"/out/*.dmg "$RUNNER_TEMP/BodoDownload-macos-arm64.dmg"
+          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.dmg "$RUNNER_TEMP/BodoDownload-macos-arm64.dmg" --repo "$RELEASES_REPO" --clobber
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ inputs.dry_run || github.event_name == 'pull_request' }}
@@ -481,7 +486,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/out/*.exe --repo "$RELEASES_REPO" --clobber
+        run: |
+          cp "$RUNNER_TEMP"/out/*.exe "$RUNNER_TEMP/BodoDownload-windows-x64-setup.exe"
+          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.exe "$RUNNER_TEMP/BodoDownload-windows-x64-setup.exe" --repo "$RELEASES_REPO" --clobber
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ inputs.dry_run || github.event_name == 'pull_request' }}
@@ -528,7 +535,9 @@ jobs:
         if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/out/*.deb --repo "$RELEASES_REPO" --clobber
+        run: |
+          cp "$RUNNER_TEMP"/out/*.deb "$RUNNER_TEMP/BodoDownload-linux-arm64.deb"
+          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.deb "$RUNNER_TEMP/BodoDownload-linux-arm64.deb" --repo "$RELEASES_REPO" --clobber
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ inputs.dry_run || github.event_name == 'pull_request' }}

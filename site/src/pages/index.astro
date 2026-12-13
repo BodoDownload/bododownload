@@ -208,7 +208,7 @@ const icons: Record<string, string> = {
       <h2 class="h-sec reveal" id="hl-h">Get the highlights.</h2>
       <a class="arrow-link reveal" href="#lanes">Watch a file split <span aria-hidden="true">›</span></a>
     </header>
-    <div class="hl-viewport" id="hl-viewport" tabindex="0" aria-label="Highlights. Scroll sideways for more.">
+    <div class="hl-viewport" id="hl-viewport" tabindex="0" role="region" aria-label="Highlights. Scroll sideways for more.">
       <ul class="hl-track" role="list">
         {highlights.map((h, i) => (
           <li class="hl-card" data-i={i} aria-label={`Highlight ${i + 1} of ${highlights.length}`}>
@@ -317,7 +317,7 @@ const icons: Record<string, string> = {
     <p class="pv-caption" id="pv-caption" aria-live="polite">Lime Night. One of 19 themes, from Lime to E-ink.</p>
     <div class="aap pv-aap" id="pv-aap">
       <div class="pv-item" data-item="theme" data-open>
-        <button type="button" class="pv-head" aria-expanded="true" aria-controls="pv-swatches">
+        <button type="button" class="pv-head" aria-expanded="true" aria-controls="pv-swatches" aria-label="Themes">
           <span class="pv-dot" id="pv-dot" style={`--sw:${themes[0].swatch}`}></span><span class="pv-label">Themes</span>
         </button>
         <div class="pv-body" id="pv-swatches" role="radiogroup" aria-label="Theme">
@@ -328,7 +328,7 @@ const icons: Record<string, string> = {
         </div>
       </div>
       <div class="pv-item" data-item="size">
-        <button type="button" class="pv-head" aria-expanded="false" aria-controls="pv-sizes">
+        <button type="button" class="pv-head" aria-expanded="false" aria-controls="pv-sizes" aria-label="Desktop and phone">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13v10H3zM7 19h5M18 9h3v10h-3z" /></svg><span class="pv-label">Desktop &amp; phone</span>
         </button>
         <div class="pv-body" id="pv-sizes" role="radiogroup" aria-label="Device">

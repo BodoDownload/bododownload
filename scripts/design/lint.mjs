@@ -7,7 +7,7 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const SKIP = new Set(['src/lib/design/tokens.css', 'src/lib/design/tokens.ts', 'src/lib/design/base.css']);
+const SKIP = new Set(['src/lib/design/tokens.css', 'src/lib/design/tokens.ts', 'src/lib/design/base.css', 'browser/chrome/tokens.css']);
 const RULES = [
   [/#[0-9a-fA-F]{3,8}\b(?![\w-])/, 'raw colour: use a colour role (var(--ink), var(--on-veil)…)'],
   [/\brgba?\(/, 'raw colour: use a colour role'],
@@ -17,13 +17,13 @@ const RULES = [
 function* files(dir) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) yield* files(path);
+    if (statSync(path).isDirectory()) { if (name !== 'node_modules') yield* files(path); }
     else if (/\.(svelte|css)$/.test(name)) yield path;
   }
 }
 
 const problems = [];
-for (const path of files(join(ROOT, 'src'))) {
+for (const path of [...files(join(ROOT, 'src')), ...files(join(ROOT, 'browser/chrome'))]) {
   const rel = relative(ROOT, path).split(sep).join('/');
   if (SKIP.has(rel)) continue;
   let text = readFileSync(path, 'utf8');

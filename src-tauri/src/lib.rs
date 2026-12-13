@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 
 use bododownload_engine::{AddRequest, Download, DownloadState, Engine, QueueMove, Settings};
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use tauri::Emitter;
 use tauri::{AppHandle, Manager, State};
 
 #[cfg(target_os = "android")]
@@ -113,6 +111,7 @@ async fn add_download(
 #[tauri::command]
 async fn take_incoming_download(
     app: AppHandle,
+    window: tauri::Window,
 ) -> Result<Option<incoming::IncomingDownload>, String> {
     #[cfg(target_os = "android")]
     {
@@ -120,13 +119,19 @@ async fn take_incoming_download(
             url.map(|url| incoming::IncomingDownload {
                 url,
                 file_name: None,
+                total_bytes: None,
                 offer_id: None,
                 expires_at_ms: None,
             })
         });
     }
+    // On a computer, browser downloads open in their own small window, not the main one.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return Ok(app.state::<incoming::desktop::Inbox>().next());
+    return Ok((window.label() == desktop::OFFER_WINDOW)
+        .then(|| app.state::<incoming::desktop::Inbox>().next())
+        .flatten());
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = window;
     #[cfg(target_os = "ios")]
     {
         let _ = app;
@@ -173,7 +178,8 @@ async fn accept_browser_download(
 #[tauri::command]
 fn decline_browser_download(app: AppHandle, offer_id: String) {
     if let Some(offer) = app.state::<incoming::desktop::Inbox>().claim(&offer_id) {
-        let _ = offer.finish("declined");
+        // Like IDM, a download the person does not start is cancelled, never left to the browser.
+        let _ = offer.finish("cancelled");
     }
 }
 
@@ -329,13 +335,12 @@ pub fn run() {
         builder
             .manage(inbox)
             .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+                // On Windows this runs inside the second launch's WM_COPYDATA, which the main
+                // thread also serves while WebView2 builds a window: two downloads at a cold
+                // start ran it in the middle of that build and left both windows blank. Only
+                // queue the offer here; the windows are handled later on the event loop.
                 app.state::<incoming::desktop::Inbox>().receive(&args);
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
-                let _ = app.emit("browser-download-offer", ());
+                desktop::second_launch_later(app, args);
             }))
     };
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -391,6 +396,12 @@ pub fn run() {
             probe_link,
             add_download,
             take_incoming_download,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            desktop::browser_connector,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            desktop::open_browser_extension_page,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            desktop::offer_window_done,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             accept_browser_download,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

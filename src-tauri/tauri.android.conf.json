@@ -2,7 +2,17 @@
   "$schema": "https://schema.tauri.app/config/2",
   "app": {
     "security": {
-      "capabilities": ["main", "android-back", "android-pairing"]
-    }
+      "capabilities": [
+        "main",
+        "android-back",
+        "android-pairing"
+      ]
+    },
+    "windows": [
+      {
+        "label": "main",
+        "title": "BodoDownload"
+      }
+    ]
   }
 }

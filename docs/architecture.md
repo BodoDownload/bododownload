@@ -8,7 +8,7 @@ Use the familiar IDM workflow: add a URL, see it in a queue, pause or resume it,
 
 BodoVPN and BodoBazi carry their own visual identities within ByBodo. Carry forward the company’s working conventions for BodoDownload: shared UI primitives instead of view-specific controls, one set of product behaviors across platforms, short app copy, pnpm for frontend work, and rendered checks at phone, desktop, and large desktop widths. Build in localization and bidirectional layout support before desktop beta. Keep the prototype English and prepare both English and Persian strings during localization work. The app owns an original visual system for transfer management.
 
-One queue and the actions it needs are the product. Leave automatic browser capture, schedulers, custom category trees, multiple queues, media capture, and account sync outside the release plan. A later feature needs a measured user problem before it gets space in the UI.
+One queue and the actions it needs are the product. Browser handoff is opt-in: the extension offers each download, and the user confirms it in the app. Leave schedulers, custom category trees, multiple queues, media capture, and account sync outside the release plan. A later feature needs a measured user problem before it gets space in the UI.
 
 ## Release sequence
 

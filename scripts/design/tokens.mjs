@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Builds src/lib/design/tokens.css and tokens.ts from design/tokens.json, the one source for Flow's values.
-//   node scripts/design/tokens.mjs          write both files
-//   node scripts/design/tokens.mjs --check  fail if either file is stale (CI)
+// Builds src/lib/design/tokens.css, tokens.ts and the browser extension's tokens.css from design/tokens.json, the one source for Flow's values.
+//   node scripts/design/tokens.mjs          write the files
+//   node scripts/design/tokens.mjs --check  fail if any file is stale (CI)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -79,7 +79,27 @@ export const DURATION = ${JSON.stringify(source.duration, null, 2)} as const;
 export const GESTURE = ${JSON.stringify(source.gesture, null, 2)} as const;
 `;
 
-const outputs = [[root + 'src/lib/design/tokens.css', cssText], [root + 'src/lib/design/tokens.ts', ts]];
+// ── Browser extension: the default light and dark themes, picked by the browser's own setting.
+const dark = themes.find((t) => t.id === source.theme.default.dark);
+if (!dark) throw new Error(`default dark theme "${source.theme.default.dark}" is missing`);
+const roles = (theme) => Object.entries(theme.color).map(([name, value]) => `  --${name}: ${value};`).join('\n');
+const extensionCss = `${header}:root {
+  color-scheme: light dark;
+${roles(base)}
+  --font: ${source.font.sans};
+${source.space.map((value, step) => `  --space-${step}: ${px(value)};`).join('\n')}
+${Object.entries(source.radius).map(([name, value]) => `  --r-${name}: ${px(value)};`).join('\n')}
+${Object.entries(source.ease).map(([name, value]) => `  --ease-${name}: ${value};`).join('\n')}
+  --e-knob: ${source.elevation.knob};
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+${roles(dark).replaceAll('\n', '\n  ').replace(/^/, '  ')}
+  }
+}
+`;
+
+const outputs = [[root + 'src/lib/design/tokens.css', cssText], [root + 'src/lib/design/tokens.ts', ts], [root + 'browser/chrome/tokens.css', extensionCss]];
 if (process.argv.includes('--check')) {
   const stale = outputs.filter(([file, text]) => !existsSync(file) || readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== text).map(([file]) => file.slice(root.length));
   if (stale.length) { console.error(`Stale design tokens: ${stale.join(', ')}. Run \`pnpm tokens\`.`); process.exit(1); }

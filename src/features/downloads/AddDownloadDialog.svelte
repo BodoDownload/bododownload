@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button, IconButton, Modal, ModalFooter, Segmented } from '$lib/ui';
   import { untrack } from 'svelte';
+  import MidName from '$features/downloads/MidName.svelte';
   import { Dialog } from 'bits-ui';
   import { IconFolder as FolderOpen, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from '$lib/icons';
   import { lanError, probeOnDevice, sendToDevice, type Device, type Sent } from '$lib/api/lan';
@@ -11,7 +12,7 @@
   } from '$lib/api/downloads';
   import { readError } from '$lib/format/transfer';
 
-  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], onSent, onAdded, onBrowserFallback }: {
+  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], compact = false, onSent, onAdded, onBrowserFallback }: {
     open: boolean;
     platform: RuntimePlatform | undefined;
     mobile: boolean;
@@ -19,12 +20,16 @@
     prefill?: string;
     incoming: IncomingDownload | undefined;
     devices?: Device[];
+    /** Browser-download window: show the file and buttons; the rest sits behind More options. */
+    compact?: boolean;
     onSent?: (item: Sent) => void;
     onAdded: (item: Download) => void;
     onBrowserFallback: () => void;
   } = $props();
 
   let address = $state('');
+  let expanded = $state(false);
+  const folded = $derived(compact && !expanded);
   /** '' = this device; otherwise a paired device that downloads the file itself. */
   let target = $state('');
   let requestId = crypto.randomUUID();
@@ -40,7 +45,7 @@
   let pasting = $state(false);
   let pasteMessage = $state('');
   let pasteAttempt = 0;
-  let probe = $state.raw<{ url: string; result?: LinkProbe; error?: string; remote?: boolean }>();
+  let probe = $state.raw<{ url: string; result?: LinkProbe; error?: string; remote?: boolean; browser?: boolean }>();
   /** The link check runs where the download will: here, or on the chosen device. */
   let probeKey = $derived(target + ' ' + address.trim());
   let namePlaceholder = $derived((probe?.url === probeKey ? probe.result?.fileName : undefined)
@@ -51,7 +56,27 @@
     const value = address.trim();
     const key = probeKey;
     const device = targetDevice;
-    if (!open || incoming?.offerId || !downloadAddress(value)) { untrack(() => { probe = undefined; }); return; }
+    if (open && incoming?.offerId) {
+      // Chrome already knows the name and size, so show them without asking the server again.
+      const offer = incoming;
+      untrack(() => {
+        probe = {
+          url: key, browser: true,
+          result: { fileName: offer.fileName || suggestedName(value) || 'download', totalBytes: offer.totalBytes, resumable: false, finalUrl: value },
+        };
+      });
+      // Chrome is paused before it reads the reply, so it may not know the name or size yet: ask the server.
+      if (!offer.fileName || !offer.totalBytes) {
+        void probeLink(value).then(result => {
+          if (probe?.url !== key || !probe.result) return;
+          probe = { ...probe, result: { ...probe.result,
+            fileName: offer.fileName || result.fileName, totalBytes: offer.totalBytes ?? result.totalBytes } };
+          if (!offer.fileName && !name.trim()) name = result.fileName;
+        }, () => {});
+      }
+      return;
+    }
+    if (!open || !downloadAddress(value)) { untrack(() => { probe = undefined; }); return; }
     if (untrack(() => probe?.url) === key) return;
     untrack(() => { probe = { url: key, remote: Boolean(device) }; });
     const timer = setTimeout(async () => {
@@ -107,10 +132,10 @@
 
   function initialFocus(event: Event) {
     if (document.activeElement instanceof HTMLElement) opener = document.activeElement;
-    if (!matchMedia('(pointer: coarse)').matches && addressInput) {
-      event.preventDefault();
-      addressInput.focus({ preventScroll: true });
-    }
+    if (matchMedia('(pointer: coarse)').matches) return;
+    event.preventDefault();
+    if (incoming?.offerId) (event.target as HTMLElement | null)?.querySelector<HTMLElement>('button[type="submit"]')?.focus({ preventScroll: true });
+    else addressInput?.focus({ preventScroll: true });
   }
 
   function restoreFocus(event: Event) {
@@ -221,7 +246,8 @@
       const request: AddRequest = {
         url: remote.href,
         directory: directory.trim(),
-        fileName: name.trim() || undefined,
+        // Without a typed name, use the server's: signed links often end in a hash.
+        fileName: name.trim() || (probe?.url === probeKey ? probe.result?.fileName : undefined) || undefined,
         connections,
       };
       const item = incoming?.offerId ? await acceptBrowserDownload(incoming.offerId, request) : await addDownload(request);
@@ -260,14 +286,14 @@
   }
 </script>
 
-<Modal bind:open title="New download" page={mobile} size="lg" busy={adding || choosingFolder}
+<Modal bind:open title="New download" page={mobile} size={compact ? 'sm' : 'lg'} dismissOutside={!incoming?.offerId} busy={adding || choosingFolder}
   onOpenAutoFocus={initialFocus} onCloseAutoFocus={restoreFocus}>
       <form onsubmit={submit} novalidate>
-        <div class="form-fields">
+        <div class="form-fields" class:folded>
           <div class="field">
-            <label for="download-address">Download URL</label>
+            <label for="download-address" class="fold">Download URL</label>
             <div>
-              <div class="link-controls">
+              <div class="link-controls fold">
                 <input id="download-address" type="url" bind:this={addressInput} bind:value={address} oninput={editAddress}
                   required autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go"
                   readonly={!!incoming?.offerId}
@@ -285,10 +311,11 @@
                   {#if probe.result}
                     <KindTile fileName={probe.result.fileName} size={18} />
                     <span class="probe-main">
-                      <b title={probe.result.fileName}>{probe.result.fileName}</b>
+                      <b title={probe.result.fileName}><MidName name={probe.result.fileName} /></b>
                       <small>
                         {probe.result.totalBytes ? units(probe.result.totalBytes) : 'Size unknown'}
-                        {#if probe.remote}<span>Checked by {targetDevice?.deviceName}</span>
+                        {#if probe.browser}<span>From Chrome</span>
+                        {:else if probe.remote}<span>Checked by {targetDevice?.deviceName}</span>
                         {:else if probe.result.resumable}<span class="ok"><IconResume size={14} /> Can resume</span>
                         {:else}<span class="warn"><IconNoResume size={14} /> Restarts if paused</span>{/if}
                       </small>
@@ -323,7 +350,7 @@
               <small>When the download finishes, use Save to Files… to choose where to save a copy.</small>
             </div>
           {:else}
-            <div class="field">
+            <div class="field fold">
               <label for="destination">Destination</label>
               <div class="folder-field">
                 <input id="destination" type="text" bind:value={directory} required autocomplete="off" spellcheck="false"
@@ -335,7 +362,14 @@
             </div>
           {/if}
 
-          <details class="advanced">
+          {#if compact}
+            <button type="button" class="more" aria-expanded={expanded} onclick={() => { expanded = !expanded; }}>
+              <IconChevron size={16} />{expanded ? 'Fewer options' : 'More options'}
+              {#if folded && directory}<span class="where" title={directory}>Saves to {directory.split(/[\\/]/).filter(Boolean).at(-1)}</span>{/if}
+            </button>
+          {/if}
+
+          <details class="advanced fold" class:flat={compact} open={compact || undefined}>
             <summary><IconChevron size={16} />Download options</summary>
             <label class="field"><span>File name <small>(optional)</small></span>
               <input type="text" bind:value={name} maxlength="180" placeholder={namePlaceholder} autocomplete="off" enterkeyhint="done">
@@ -352,7 +386,7 @@
 
         <ModalFooter note={platform === 'preview' && !mobile ? 'Simulated transfer' : undefined}>
           {#if !mobile}<Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<Button {...props}>
-            {incoming?.offerId ? 'Keep in Chrome' : 'Cancel'}
+            Cancel
           </Button>{/snippet}</Dialog.Close>{/if}
           <Button variant="primary" size={mobile ? 'xl' : 'md'} wide={mobile} type="submit" disabled={adding || choosingFolder || loadingFolder || !platform}>{adding ? (targetDevice ? 'Sending…' : 'Adding…') : targetDevice ? `Download on ${targetDevice.deviceName}` : 'Start download'}</Button>
         </ModalFooter>
@@ -360,6 +394,12 @@
 </Modal>
 
 <style>
+  .form-fields.folded :global(.fold) { display: none; }
+  details.advanced.flat > summary { display: none; }
+  .more { align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 6px 0; border: 0; background: none; font: 600 13px var(--font); color: var(--ink-2); cursor: pointer; text-align: left; }
+  .more :global(svg) { flex: none; transition: transform 160ms var(--ease-out); }
+  .more[aria-expanded='true'] :global(svg) { transform: rotate(90deg); }
+  .more .where { margin-left: auto; font-weight: 500; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
   details.advanced summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 6px 0; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
   details.advanced summary::-webkit-details-marker { display: none; }
   details.advanced summary :global(svg) { transition: transform 160ms var(--ease-out); }
@@ -373,7 +413,7 @@
   .paste-feedback { font-weight: 500; color: var(--mute); }
   .probe { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: var(--fill); min-height: 52px; }
   .probe-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
-  .probe-main b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .probe-main b { display: flex; min-width: 0; font-size: 14px; font-weight: 600; }
   .probe-main small { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--mute); font-weight: 500; }
   .probe-main small span { display: inline-flex; align-items: center; gap: 4px; }
   .probe .ok { color: var(--ink-2); }

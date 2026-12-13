@@ -73,3 +73,5 @@ export { default as IconQr } from '@tabler/icons-svelte-runes/icons/qrcode';
 export { default as IconScan } from '@tabler/icons-svelte-runes/icons/scan';
 export { default as IconOffline } from '@tabler/icons-svelte-runes/icons/wifi-off';
 export { default as IconSend } from '@tabler/icons-svelte-runes/icons/send';
+export { default as IconBrowser } from '@tabler/icons-svelte-runes/icons/browser';
+export { default as IconExternal } from '@tabler/icons-svelte-runes/icons/external-link';

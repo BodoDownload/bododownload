@@ -40,6 +40,9 @@ libc = "0.2"
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 trash = "=5.4.0"
 
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-clipboard-manager = "2.5"

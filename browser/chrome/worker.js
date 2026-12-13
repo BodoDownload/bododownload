@@ -1,3 +1,4 @@
-import { registerHandoff } from './handoff.mjs';
+import { registerHandoff, registerLinkMenu } from './handoff.mjs';
 
 registerHandoff(chrome);
+registerLinkMenu(chrome);

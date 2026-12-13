@@ -8,13 +8,15 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
-const ORIGIN: &str = "chrome-extension://gjjjikammdocmkfdbahglcnoidlbfbbb/";
+pub(crate) const ORIGIN: &str = "chrome-extension://gjjjikammdocmkfdbahglcnoidlbfbbb/";
 const MANIFEST_NAME: &str = "offer.json";
 const RESULT_NAME: &str = "result";
 const OFFER_PREFIX: &str = "offer-";
 const MAX_FRAME: usize = 64 * 1024;
-const OFFER_LIFETIME: Duration = Duration::from_secs(60);
-const HOST_WAIT: Duration = Duration::from_secs(65);
+// An offer waits for the person, like IDM's dialog; offers queue in the app's window, one at a
+// time, so each needs time to reach its turn. The extension waits a little longer than this.
+const OFFER_LIFETIME: Duration = Duration::from_secs(10 * 60);
+const HOST_WAIT: Duration = Duration::from_secs(10 * 60 + 5);
 type BrowserInput = Receiver<io::Result<Option<Vec<u8>>>>;
 
 #[derive(Deserialize)]
@@ -276,7 +278,8 @@ fn launch_offer(
             return Ok("declined");
         }
     }
-    Ok("declined")
+    // Nobody answered: like IDM, the download is dropped, not handed back to Chrome.
+    Ok("cancelled")
 }
 
 fn read_result(path: &Path) -> io::Result<&'static str> {
@@ -291,6 +294,7 @@ fn delivery_status(status: &str) -> Option<&'static str> {
         "accepted" => Some("accepted"),
         "declined" => Some("declined"),
         "unavailable" => Some("unavailable"),
+        "cancelled" => Some("cancelled"),
         _ => None,
     }
 }

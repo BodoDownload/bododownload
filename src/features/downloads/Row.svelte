@@ -64,7 +64,7 @@
       {:else if item.state === 'verifying' || item.state === 'finalizing'}
         <span>{stateLabels[item.state]}…</span><span>{amount}</span>
       {:else if item.state === 'paused'}
-        <span><IconPause size={13} />{percent !== null ? percent + '%' : 'Paused'}</span><span>{amount}</span>
+        <span>{percent !== null ? percent + '%' : 'Paused'}</span><span>{amount}</span>
       {:else if item.state === 'failed' && linkExpired(item)}
         <span class="why"><IconAlert size={14} /><span>Link expired. Paste a fresh one.</span></span>
       {:else if item.state === 'failed'}

@@ -2,6 +2,7 @@
   Modal dialog on bits-ui (focus trap, Escape, outside click, scroll lock). On phones pass `page`
   to show it as a full-screen page with a Back button instead of a centred card.
   `busy` keeps it open and disables its close buttons while work is in flight.
+  `dismissOutside={false}` keeps it open on an outside click, for a card that fills its own window.
 -->
 <script lang="ts">
   import { Dialog } from 'bits-ui';
@@ -10,7 +11,7 @@
   import { IconBack, IconClose } from '$lib/icons';
 
   let {
-    open = $bindable(false), title, page = false, closable = true, busy = false, raised = false, size = 'md',
+    open = $bindable(false), title, page = false, closable = true, busy = false, raised = false, size = 'md', dismissOutside = true,
     onOpenAutoFocus, onCloseAutoFocus, children,
   }: {
     open?: boolean;
@@ -23,6 +24,8 @@
     raised?: boolean;
     /** sm 400 px · md 460 px · lg 520 px */
     size?: 'sm' | 'md' | 'lg';
+    /** Close on a click outside the card. Off for a card that fills its own window. */
+    dismissOutside?: boolean;
     onOpenAutoFocus?: (event: Event) => void;
     onCloseAutoFocus?: (event: Event) => void;
     children: Snippet;
@@ -36,7 +39,7 @@
     <Dialog.Overlay>
       {#snippet child({ props })}<div {...props} class="overlay" class:raised></div>{/snippet}
     </Dialog.Overlay>
-    <Dialog.Content {onOpenAutoFocus} {onCloseAutoFocus} onEscapeKeydown={keepWhileBusy} onInteractOutside={keepWhileBusy}>
+    <Dialog.Content {onOpenAutoFocus} {onCloseAutoFocus} onEscapeKeydown={keepWhileBusy} onInteractOutside={(event) => { if (busy || !dismissOutside) event.preventDefault(); }}>
       {#snippet child({ props })}
         <div {...props} class="modal" data-size={size} class:full-page={page} class:raised>
           <div class="head">

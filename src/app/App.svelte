@@ -14,6 +14,7 @@
   import { listen } from '@tauri-apps/api/event';
   import AddDownloadDialog from '$features/downloads/AddDownloadDialog.svelte';
   import Details from '$features/downloads/Details.svelte';
+  import { inkEdge } from '$lib/brand/inkEdge';
   import Octopus from '$lib/brand/Octopus.svelte';
   import PendingRow from '$features/downloads/PendingRow.svelte';
   import ReadyTable from '$features/downloads/ReadyTable.svelte';
@@ -29,7 +30,7 @@
     IconSelectAll, IconSettings, IconStack, IconTrash, IconToFront, IconToBack, IconHold, IconLaptop,
   } from '$lib/icons';
   import {
-    DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native,
+    DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native, probeLink,
     getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units,
     type Download, type DownloadCommand, type IncomingDownload, type RuntimePlatform,
   } from '$lib/api/downloads';
@@ -37,7 +38,7 @@
   import { pausableStates, rateLabel, readError } from '$lib/format/transfer';
   import { applyTheme, resolveTheme, type Appearance } from '$lib/design/theme';
 
-  type Tab = 'all' | 'progress' | 'ready';
+  type Tab = 'all' | 'ready';
   type Pending = { key: string; url: string; error?: string };
 
   // ───────── Data
@@ -167,6 +168,10 @@
   let canResumeSel = $derived(selection.some(item => item.state === 'paused' || item.state === 'failed'));
   let canCancelSel = $derived(selection.length > 0);
   let allState = $derived<boolean | 'mixed'>(ordered.length && ordered.every(item => selectedIds.has(item.id)) ? true : selecting ? 'mixed' : false);
+
+  // Width of each headline word at 1 em in Geist SemiBold (measured), so a long word can shrink to fit.
+  const HEADLINE_EM: Record<string, number> = { 'Needs you': 4.63, 'All here': 3.28, 'Up next': 3.37, Paused: 3.28, Ready: 2.79, Held: 2.03 };
+  const headlineEm = (value: string) => String(HEADLINE_EM[value] ?? value.length * 0.6);
 
   let hero = $derived.by(() => {
     if (stats.active && Number.isFinite(stats.seconds)) return { ...bigTime(stats.seconds), label: 'until everything is here' };
@@ -551,8 +556,13 @@
     tab = tab === 'ready' ? 'all' : tab;
     pending = [{ key, url: url.href }, ...pending.filter(entry => entry.key !== key)];
     try {
-      const directory = defaultDir || await defaultDirectory();
-      const item = await addDownload({ url: url.href, directory, connections });
+      // Ask the server for the name, like New download does: signed storage links end in a
+      // hash, and the real name is in Content-Disposition or the redirect.
+      const [directory, fileName] = await Promise.all([
+        defaultDir || defaultDirectory(),
+        probeLink(url.href).then(result => result.fileName, error => { console.warn('Could not read the file name', error); return undefined; }),
+      ]);
+      const item = await addDownload({ url: url.href, directory, connections, fileName });
       pending = pending.filter(entry => entry.key !== key);
       mergeDownload(item);
     } catch (error) {
@@ -706,7 +716,7 @@
     <Octopus size={size} label="BodoDownload" />
     <div class="stack">
       <span class="wordmark" aria-hidden="true"><b>Bodo</b><span>Download</span></span>
-      <h1 class="bignum" class:word={!hero.unit && hero.value.length > 2} aria-label={hero.unit ? `${hero.value} ${hero.unit} ${hero.label}` : hero.value}>
+      <h1 class="bignum" class:word={!hero.unit && hero.value.length > 2} style:--em={headlineEm(hero.value)} use:inkEdge={[".wordmark b", hero.value]} aria-label={hero.unit ? `${hero.value} ${hero.unit} ${hero.label}` : hero.value}>
         {hero.value}{#if hero.unit}<small>{hero.unit}</small>{/if}
       </h1>
     </div>
@@ -718,7 +728,6 @@
         {#if Number.isFinite(stats.seconds) && stats.active}<Stat tip="Finishes at"><IconClock size={16} />{finishClock(stats.seconds)}</Stat>{/if}
         {#if stats.speed}<Stat tip="Speed"><IconGauge size={16} />{rateLabel(stats.speed)}</Stat>{/if}
         {#if stats.left}<Stat tip="Left to download"><IconDown size={16} />{units(stats.left)}</Stat>{/if}
-        <Stat tip="In progress"><IconStack size={16} />{inProgress}</Stat>
       </div>
     {/if}
   </div>
@@ -727,10 +736,10 @@
 {#snippet phoneHero()}
   <header class="phero">
     <div class="phero-top">
-      <Octopus size={86} label="BodoDownload" />
+      <Octopus size={72} label="BodoDownload" />
       <div class="stack">
         <span class="wordmark" aria-hidden="true"><b>Bodo</b><span>Download</span></span>
-        <h1 class="bignum" class:word={!hero.unit && hero.value.length > 2} aria-label={hero.unit ? `${hero.value} ${hero.unit} ${hero.label}` : hero.value}>
+        <h1 class="bignum" class:word={!hero.unit && hero.value.length > 2} style:--em={headlineEm(hero.value)} use:inkEdge={[".wordmark b", hero.value]} aria-label={hero.unit ? `${hero.value} ${hero.unit} ${hero.label}` : hero.value}>
           {hero.value}{#if hero.unit}<small>{hero.unit}</small>{/if}
         </h1>
       </div>
@@ -853,7 +862,7 @@
     {#if !loading && !pending.length && !(sent.length && tab !== 'ready')}
       <div class="empty">
         <Octopus size={64} variant="glyph" />
-        <h2>{tab === 'progress' ? 'Nothing coming in.' : 'Nothing here yet.'}</h2>
+        <h2>Nothing here yet.</h2>
         <p>Paste a link above and it shows up here.</p>
       </div>
     {/if}
@@ -887,8 +896,7 @@
     {@render selectionBar()}
   {:else}
     <nav class="dock" aria-label="Main">
-      <button type="button" class="tab" aria-pressed={tab === 'all'} aria-label={'Everything, ' + downloads.length} onclick={() => (tab = 'all')}><IconList size={19} />{downloads.length}</button>
-      <button type="button" class="tab" aria-pressed={tab === 'progress'} aria-label={'In progress, ' + inProgress} onclick={() => (tab = 'progress')}><IconDown size={19} />{inProgress}</button>
+      <button type="button" class="tab" aria-pressed={tab === 'all'} aria-label={'Downloads, ' + downloads.length} onclick={() => (tab = 'all')}><IconList size={19} />{downloads.length}</button>
       <button type="button" class="tab" aria-pressed={tab === 'ready'} aria-label={'Ready, ' + completed.length} onclick={() => (tab = 'ready')}><IconCheck size={19} />{completed.length}</button>
       <button type="button" class="tab icon" aria-label="Settings" onclick={() => (settingsOpen = true)}><IconSettings size={20} /></button>
     </nav>
@@ -897,8 +905,7 @@
   <div class="app">
     <header class="topbar">
       <nav class="tabs" aria-label="Show">
-        <button type="button" aria-pressed={tab === 'all'} onclick={() => (tab = 'all')} data-tip="Everything"><IconList size={17} />{downloads.length}</button>
-        <button type="button" aria-pressed={tab === 'progress'} onclick={() => (tab = 'progress')} data-tip="In progress"><IconDown size={17} />{inProgress}</button>
+        <button type="button" aria-pressed={tab === 'all'} onclick={() => (tab = 'all')} data-tip="Downloads"><IconList size={17} />{downloads.length}</button>
         <button type="button" aria-pressed={tab === 'ready'} onclick={() => (tab = 'ready')} data-tip="Ready"><IconCheck size={17} />{completed.length}</button>
       </nav>
       <span class="spacer"></span>
@@ -914,7 +921,7 @@
         <ReadyTable items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
           onToggle={toggle} onActivate={activate} onReveal={reveal} onMenu={openMenu} />
       {:else}
-        {@render heroBlock(106)}
+        {@render heroBlock(96)}
         {@render pasteField()}
         {@render list()}
       {/if}
@@ -956,8 +963,8 @@
 
 {#if settingsOpen}
   <Panel title="Settings" page={mobile} onClose={() => (settingsOpen = false)}>
-    <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} engine={engineSettings}
-      onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />
+    <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} desktop={platform === 'desktop' || platform === 'preview'} onError={message => notify(message, 'error')} engine={engineSettings}
+      onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} />
     <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
   </Panel>
 {/if}

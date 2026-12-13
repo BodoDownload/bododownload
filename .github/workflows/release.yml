@@ -119,6 +119,7 @@ jobs:
           - **macOS (Apple Silicon)** — open the `-macos-arm64.dmg` and drag BodoDownload to Applications.
           - **Linux (ARM64)** — `sudo apt install ./bododownload-…-linux-arm64.deb`.
           - **Android** — install the `.apk`, or get it from Google Play. The `.aab` is the Play upload.
+          - **Browser extension** (Chrome, Edge, Brave, Opera, Opera GX, Vivaldi) — unzip `-browser-extension.zip`, open the browser's extensions page, turn on Developer mode and choose *Load unpacked*. Open BodoDownload once so the browser can reach it.
           EOF
           )"
 
@@ -543,11 +544,48 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" "$RUNNER_TEMP/out" dist
 
+  extension:
+    needs: [version, create-release]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.create-release.result == 'success' || inputs.dry_run || github.event_name == 'pull_request') }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+      - name: Zip the browser extension
+        run: |
+          node --test browser/chrome/test/handoff.test.mjs
+          scripts/package-extension.sh "$VERSION" "$RUNNER_TEMP/out/bododownload-$TAG-browser-extension.zip"
+
+      - name: Attach to the release
+        if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/out/*.zip --repo "$RELEASES_REPO" --clobber
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ inputs.dry_run || github.event_name == 'pull_request' }}
+        with:
+          name: release-extension
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+
   # Runs only once every platform is attached, so the release is never public with a file missing.
   # A failed build leaves the draft; re-run the failed job and this one follows.
   publish:
     if: ${{ !(inputs.dry_run || github.event_name == 'pull_request') }}
-    needs: [version, android, macos, windows, linux]
+    needs: [version, android, macos, windows, linux, extension]
     runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 5
     permissions:

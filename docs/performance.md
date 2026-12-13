@@ -35,7 +35,8 @@ The original BodoDownload engine took a 21.393 s median on the four-request slow
 - BodoDownload batches up to 1 MiB per active HTTP request. On Unix the file writer uses vectored I/O, so each request can write multiple received chunks together.
 - The engine sets the staging file’s logical length for a known-size range transfer, then records which byte ranges have been written. It flushes the staging file and persists offsets together every four seconds, at pause, and before publication. The final filename appears after all ranges complete. The initial implementation flushed on each range’s own schedule.
 - When at least three comparable requests are running and one is far behind, the engine can reopen that request from its last acknowledged write. If one large tail remains after the other requests finish, the engine can split the unfinished suffix using its durable checkpoint. Both paths preserve the validator checks.
-- The default cap is eight requests for eligible files. Smaller files and servers without safe byte ranges use fewer. The Add URL dialog and Settings still offer a lower manual cap.
+- The default cap is eight requests for eligible files. Smaller files and servers without safe byte ranges use fewer. The Add URL dialog and Settings accept 1 to 64.
+- A server that caps connections per client and answers extra ranges with 429 or 503 does not fail the download. A refused range waits for one of its siblings to finish instead of spending a retry, so the download settles at whatever the server allows.
 
 ## Method and limits
 
@@ -167,3 +168,15 @@ python3 scripts/bench-compare.py \
   --baseline /path/to/prior/transfer_probe \
   --profile capped --profile late-pair --streams 8 --runs 4 --slow-rate-mib 2.5
 ```
+
+## Up to 64 connections
+
+On montana (macOS 27.2, APFS), the release `transfer_probe` example downloaded from a local Python range server over HTTP/1.1 loopback. Every output matched the source SHA-256 and was deleted.
+
+| Server profile | File | 8 connections | 64 connections |
+| --- | --- | --- | --- |
+| 2 MiB/s per connection, no limit on connections | 256 MiB | 16.03 s | 2.08 s |
+| 2 MiB/s per connection, 4 connections allowed, 503 + `Retry-After: 1` beyond that | 64 MiB | 9.0–10.0 s | 8.05 s |
+| Unthrottled | 1 GiB | 0.41 s | 0.67 s |
+
+Many connections pay off when a server throttles each one. Against a fast origin they only add overhead, so eight stays the default. Before this change, the capped server failed 64-connection downloads with `HTTP 503 after retrying`.

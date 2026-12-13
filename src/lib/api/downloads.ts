@@ -162,7 +162,7 @@ export async function addDownload(request: AddRequest): Promise<Download> {
   await new Promise(resolve => setTimeout(resolve, 900));
   if (url.hostname.endsWith('.invalid')) throw new Error("Couldn't reach " + url.hostname + '.');
   const fileName = request.fileName ?? suggestedName(request.url) ?? 'download.bin';
-  const count = Math.min(request.connections ?? DEFAULT_REQUEST_LIMIT, 8);
+  const count = Math.min(request.connections ?? DEFAULT_REQUEST_LIMIT, 64);
   const item = sample(crypto.randomUUID(), fileName, url.host, 1250, Array<number>(count).fill(0), 'queued', 0);
   Object.assign(item, { directory: request.directory, url: request.url });
   samples.unshift(item);

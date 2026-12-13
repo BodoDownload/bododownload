@@ -33,9 +33,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const DEFAULT_CONNECTIONS: usize = 8;
-const MAX_CONNECTIONS: usize = 8;
-const GLOBAL_STREAMS: usize = 16;
-const STREAMS_PER_ORIGIN: usize = 8;
+/// The most connections one download may open. A server that refuses ranges still gets one.
+pub const MAX_CONNECTIONS: usize = 64;
+/// One download can use its full cap against a single server, with room left over for others.
+const GLOBAL_STREAMS: usize = 128;
+const STREAMS_PER_ORIGIN: usize = MAX_CONNECTIONS;
 /// How long a range request keeps its connection before it steps aside for a waiting download.
 const YIELD_AFTER: Duration = Duration::from_secs(4);
 

@@ -217,6 +217,23 @@ fn ipc_error(error: LanError) -> ApiError {
     error.api_error()
 }
 
+/// Android 17 keeps apps off the local network until the person allows it. `ask` is for
+/// something the person just did, where the system dialog may appear; background checks only
+/// look, so a poll never puts a dialog on screen.
+async fn reach_network(app: &AppHandle, ask: bool) -> Result<()> {
+    #[cfg(target_os = "android")]
+    if !crate::android::local_network(app, ask).await {
+        return Err(ipc_error(LanError::InvalidInput(
+            "BodoDownload needs local network access to reach your computer. Allow it in \
+             Android Settings › Apps › BodoDownload › Permissions."
+                .into(),
+        )));
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, ask);
+    Ok(())
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub(crate) async fn lan_start_host(
@@ -306,10 +323,12 @@ pub(crate) async fn lan_revoke_peer(devices: State<'_, Devices>, peer_id: String
 
 #[tauri::command]
 pub(crate) async fn lan_pair_device(
+    app: AppHandle,
     devices: State<'_, Devices>,
     invite: PairingInvite,
     device_name: String,
 ) -> Result<DeviceInfo> {
+    reach_network(&app, true).await?;
     let device = bododownload_lan::pair(invite, device_name)
         .await
         .map_err(ipc_error)?;
@@ -328,9 +347,11 @@ pub(crate) fn lan_forget_device(devices: State<'_, Devices>, device_id: String) 
 
 #[tauri::command]
 pub(crate) async fn lan_device_space(
+    app: AppHandle,
     devices: State<'_, Devices>,
     device_id: String,
 ) -> Result<SpaceStatus> {
+    reach_network(&app, false).await?;
     devices
         .client(&device_id)?
         .status()
@@ -340,10 +361,12 @@ pub(crate) async fn lan_device_space(
 
 #[tauri::command]
 pub(crate) async fn lan_probe_download_size(
+    app: AppHandle,
     devices: State<'_, Devices>,
     device_id: String,
     url: String,
 ) -> Result<Option<u64>> {
+    reach_network(&app, true).await?;
     devices
         .client(&device_id)?
         .probe_size(&url)
@@ -353,10 +376,12 @@ pub(crate) async fn lan_probe_download_size(
 
 #[tauri::command]
 pub(crate) async fn lan_send_download(
+    app: AppHandle,
     devices: State<'_, Devices>,
     device_id: String,
     request: RemoteRequest,
 ) -> Result<RemoteDownload> {
+    reach_network(&app, true).await?;
     devices
         .client(&device_id)?
         .submit(request)
@@ -366,10 +391,12 @@ pub(crate) async fn lan_send_download(
 
 #[tauri::command]
 pub(crate) async fn lan_remote_download(
+    app: AppHandle,
     devices: State<'_, Devices>,
     device_id: String,
     download_id: String,
 ) -> Result<RemoteDownload> {
+    reach_network(&app, false).await?;
     devices
         .client(&device_id)?
         .download(&download_id)
@@ -389,10 +416,12 @@ pub(crate) async fn lan_find_local_copy(
 
 #[tauri::command]
 pub(crate) async fn lan_find_peer_copy(
+    app: AppHandle,
     devices: State<'_, Devices>,
     device_id: String,
     query: CopyQuery,
 ) -> Result<Option<KnownCopy>> {
+    reach_network(&app, true).await?;
     devices
         .client(&device_id)?
         .find_copy(query)
@@ -408,6 +437,7 @@ pub(crate) async fn lan_save_peer_copy(
     copy: KnownCopy,
     destination: Option<PathBuf>,
 ) -> Result<SavedCopy> {
+    reach_network(&app, true).await?;
     let directory = local_destination(&app, destination)?;
     bododownload_lan::save_peer_copy(
         &devices.client(&device_id)?,

@@ -26,6 +26,19 @@ val keyProperties = Properties().apply {
 
 android {
     compileSdk = 36
+    // CI signs every test build with the same debug key, so a new test APK installs over the
+    // last one and keeps its data. Without it, Gradle's own debug key is new on each runner.
+    val testKeystore = System.getenv("BODODOWNLOAD_DEBUG_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
+    if (testKeystore != null) {
+        signingConfigs {
+            create("test") {
+                storeFile = testKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
     if (keyProperties.getProperty("storeFile") != null) {
         signingConfigs {
             create("release") {
@@ -51,6 +64,7 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
+            signingConfigs.findByName("test")?.let { signingConfig = it }
             packaging {
                 jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
                 jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")

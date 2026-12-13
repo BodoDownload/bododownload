@@ -38,7 +38,7 @@
   import { pausableStates, rateLabel, readError } from '$lib/format/transfer';
   import { applyTheme, resolveTheme, type Appearance } from '$lib/design/theme';
 
-  type Tab = 'all' | 'progress' | 'ready';
+  type Tab = 'all' | 'ready';
   type Pending = { key: string; url: string; error?: string };
 
   // ───────── Data
@@ -728,7 +728,6 @@
         {#if Number.isFinite(stats.seconds) && stats.active}<Stat tip="Finishes at"><IconClock size={16} />{finishClock(stats.seconds)}</Stat>{/if}
         {#if stats.speed}<Stat tip="Speed"><IconGauge size={16} />{rateLabel(stats.speed)}</Stat>{/if}
         {#if stats.left}<Stat tip="Left to download"><IconDown size={16} />{units(stats.left)}</Stat>{/if}
-        <Stat tip="In progress"><IconStack size={16} />{inProgress}</Stat>
       </div>
     {/if}
   </div>
@@ -863,7 +862,7 @@
     {#if !loading && !pending.length && !(sent.length && tab !== 'ready')}
       <div class="empty">
         <Octopus size={64} variant="glyph" />
-        <h2>{tab === 'progress' ? 'Nothing coming in.' : 'Nothing here yet.'}</h2>
+        <h2>Nothing here yet.</h2>
         <p>Paste a link above and it shows up here.</p>
       </div>
     {/if}
@@ -897,8 +896,7 @@
     {@render selectionBar()}
   {:else}
     <nav class="dock" aria-label="Main">
-      <button type="button" class="tab" aria-pressed={tab === 'all'} aria-label={'Everything, ' + downloads.length} onclick={() => (tab = 'all')}><IconList size={19} />{downloads.length}</button>
-      <button type="button" class="tab" aria-pressed={tab === 'progress'} aria-label={'In progress, ' + inProgress} onclick={() => (tab = 'progress')}><IconDown size={19} />{inProgress}</button>
+      <button type="button" class="tab" aria-pressed={tab === 'all'} aria-label={'Downloads, ' + downloads.length} onclick={() => (tab = 'all')}><IconList size={19} />{downloads.length}</button>
       <button type="button" class="tab" aria-pressed={tab === 'ready'} aria-label={'Ready, ' + completed.length} onclick={() => (tab = 'ready')}><IconCheck size={19} />{completed.length}</button>
       <button type="button" class="tab icon" aria-label="Settings" onclick={() => (settingsOpen = true)}><IconSettings size={20} /></button>
     </nav>
@@ -907,8 +905,7 @@
   <div class="app">
     <header class="topbar">
       <nav class="tabs" aria-label="Show">
-        <button type="button" aria-pressed={tab === 'all'} onclick={() => (tab = 'all')} data-tip="Everything"><IconList size={17} />{downloads.length}</button>
-        <button type="button" aria-pressed={tab === 'progress'} onclick={() => (tab = 'progress')} data-tip="In progress"><IconDown size={17} />{inProgress}</button>
+        <button type="button" aria-pressed={tab === 'all'} onclick={() => (tab = 'all')} data-tip="Downloads"><IconList size={17} />{downloads.length}</button>
         <button type="button" aria-pressed={tab === 'ready'} onclick={() => (tab = 'ready')} data-tip="Ready"><IconCheck size={17} />{completed.length}</button>
       </nav>
       <span class="spacer"></span>
@@ -967,7 +964,7 @@
 {#if settingsOpen}
   <Panel title="Settings" page={mobile} onClose={() => (settingsOpen = false)}>
     <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} desktop={platform === 'desktop' || platform === 'preview'} onError={message => notify(message, 'error')} engine={engineSettings}
-      onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} onHold={(held) => applySettings(holdQueue(held))} />
+      onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} />
     <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
   </Panel>
 {/if}

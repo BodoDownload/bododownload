@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { Button, Segmented, Stepper, Switch } from '$lib/ui';
+  import { Button, Segmented, Stepper } from '$lib/ui';
   import { onDestroy } from 'svelte';
-  import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconGauge, IconHold, IconInfinity, IconLayers, IconMinus, IconMoon, IconStreams, IconSun } from '$lib/icons';
+  import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconGauge, IconInfinity, IconLayers, IconMinus, IconMoon, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
   import { browserConnector, openExtensionPage } from '$lib/api/browser';
 
-  let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, desktop, engine, onMaxActive, onSpeedLimit, onHold, onError }: {
+  let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, desktop, engine, onMaxActive, onSpeedLimit, onError }: {
     themeId: string;
     appearance: Appearance;
     connections: number;
@@ -17,7 +17,6 @@
     engine?: EngineSettings;
     onMaxActive: (count: number) => void;
     onSpeedLimit: (bytesPerSecond: number | null) => void;
-    onHold: (held: boolean) => void;
     onError: (message: string) => void;
   } = $props();
 
@@ -135,10 +134,6 @@
           {/if}
         {/snippet}
       </Segmented>
-    </div>
-    <div class="srow">
-      <span class="sl" id="hold-label"><IconHold size={18} /><span>Hold the queue<small>{engine.queueHeld ? 'Up next waits until you release it.' : 'Up next starts as soon as there is room.'}</small></span></span>
-      <Switch checked={engine.queueHeld} labelledby="hold-label" onchange={(next) => onHold(next)} />
     </div>
   {/if}
   <div class="srow">

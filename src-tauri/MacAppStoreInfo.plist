@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>BodoDownload saves your downloads and resumes unfinished files in the Downloads folder.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Pair with your other devices to send downloads and copy files over your local network.</string>
+</dict>
+</plist>

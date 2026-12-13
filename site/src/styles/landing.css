@@ -478,10 +478,6 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 .yes svg, .no svg { width: 18px; margin: auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.2; }
 [aria-busy="true"] { opacity: .68; cursor: progress; }
 .fine { font-size: 12px; color: #625f56; margin-top: 16px; }
-.race { background: #fff; border-radius: 28px; padding: 32px; margin-bottom: 20px; display: grid; gap: 14px; }
-.race figcaption { font-size: 14px; color: #625f56; }
-.race-row { display: grid; grid-template-columns: 160px 1fr 80px; gap: 16px; align-items: center; font-weight: 600; }
-.race-row b { height: 14px; border-radius: 999px; background: var(--accent); width: var(--w); }
 .faqx .faq { margin-top: 32px; max-width: 900px; }
 .faq details { border-top: 1px solid rgba(0, 0, 0, 0.1); }
 .faq details:last-child { border-bottom: 1px solid rgba(0, 0, 0, 0.1); }

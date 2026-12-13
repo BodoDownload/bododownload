@@ -17,22 +17,21 @@ const description = 'BodoDownload has no account, no analytics and no tracking. 
 
     <h2>The short version</h2>
     <p>
-      BodoDownload has no account, shows no ads and contains no analytics, tracking or crash reporting. It doesn’t send us
-      anything. Your downloads, your history and your settings stay on your device.
+      BodoDownload has no account, shows no ads and contains no analytics, tracking or crash reporting. Your download history and settings stay on your device.
     </p>
 
     <h2>What the app connects to</h2>
     <ul>
       <li><strong>The servers you download from.</strong> When you add a link, the app connects to that link’s server to fetch the file. That server sees your IP address, as it would if you downloaded the file in a browser.</li>
       <li><strong>Your own devices, if you pair them.</strong> Pairing connects your phone and computer directly over your local network. Links and files you send between them go device to device, encrypted, and never through us.</li>
-      <li><strong>Nothing else.</strong> The app doesn’t check in with us, look for updates in the background or report how you use it.</li>
+      <li><strong>Updates.</strong> The app checks GitHub Releases for a signed list of available versions. Direct desktop installs can download updates in the background. Store editions may also check the store for an available version. These services receive your IP address and request details. The app compares versions on your device without sending your download links or history.</li>
     </ul>
 
     <h2>What stays on your device</h2>
     <p>
       To pause and resume, the app stores each download’s link, file name, size, destination and progress, plus your settings
       and the devices you paired. This lives in the app’s own folder on your device. Removing a download from the list removes
-      its record; uninstalling the app removes all of it.
+      its record. Uninstalling the app may leave settings and downloaded files behind.
     </p>
 
     <h2>Permissions on Android</h2>
@@ -47,14 +46,14 @@ const description = 'BodoDownload has no account, no analytics and no tracking. 
     <p>
       When you turn it on, the extension offers to hand eligible downloads to BodoDownload on the same computer. It passes the
       download’s link and file name straight to the app on your computer, never to us. It doesn’t read your pages, your
-      history or your passwords.
+      browsing history or your passwords.
     </p>
 
     <h2>This website</h2>
     <p>
       We serve the site, fonts and images through Cloudflare Pages. We don’t run analytics or set tracking cookies.
       Cloudflare receives your IP address and browser details to deliver the site and protect it from abuse.
-      When you request an installer, your browser contacts GitHub to check the latest release and download the file.
+      When you request an installer, your browser downloads the file from GitHub Releases.
       GitHub handles those requests under its <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.
     </p>
 

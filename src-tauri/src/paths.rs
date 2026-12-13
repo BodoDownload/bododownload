@@ -40,6 +40,10 @@ pub(crate) fn prepare_download_request(app: &AppHandle, mut request: AddRequest)
 
 #[cfg(not(target_os = "android"))]
 pub(crate) fn prepare_download_request(_app: &AppHandle, request: AddRequest) -> Result<AddRequest, String> {
+    #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+    if PathBuf::from(&request.directory) != download_directory(_app)? {
+        _app.state::<crate::store_folders::Folders>().remember(&request.directory)?;
+    }
     Ok(request)
 }
 

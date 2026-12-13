@@ -8,7 +8,8 @@ import Highlights from '../components/Highlights.astro';
 import Controls from '../components/Controls.astro';
 import Devices from '../components/Devices.astro';
 import DownloadCards from '../components/DownloadCards.astro';
-import { IDM_BENCH, SITE } from '../consts';
+import WindowsComparison from '../components/WindowsComparison.astro';
+import { DOWNLOADS, SITE } from '../consts';
 import '../styles/landing.css';
 
 const title = 'Free Download Manager for Large Files | BodoDownload';
@@ -21,6 +22,10 @@ const faq = [
     a: 'Paste a direct HTTP or HTTPS link to a file, such as a disk image, ZIP archive or video. If a link needs a signed-in browser session, you may need to download it in your browser.',
   },
   {
+    q: 'Can I choose which browser downloads go to BodoDownload?',
+    a: 'Yes. In the desktop app, open Settings › Browser and choose “Get it” to install the extension. By default, it asks you to confirm eligible downloads. Closing the prompt cancels the download. To send only the links you choose, turn off “Catch downloads” in the extension. Then right-click a link and choose “Download with BodoDownload”.',
+  },
+  {
     q: 'How can I tell if a download will resume?',
     a: 'Look for “Can resume” when BodoDownload checks the link. If you see “Restarts if paused”, the server won’t let the app safely continue from a saved position.',
   },
@@ -30,15 +35,15 @@ const faq = [
   },
   {
     q: 'Does using more connections always help?',
-    a: 'No. If one connection already fills your bandwidth, adding more can slow things down. If the server limits each connection separately, downloading several parts at once can help. The default is 8 connections per file. You can raise the limit to 64.',
+    a: 'No. If one connection already uses all your bandwidth, adding more can slow things down. When the server limits each connection separately, downloading several parts at once can help. In Settings › Transfers, set “Connections per download” to any number from 1 to 64. The default is 8.',
   },
   {
     q: 'How do I pair my phone and computer?',
-    a: 'On your computer, turn on “Receive from your devices” in Settings and choose “Add a device”. On Android, open Settings, choose “Download on”, then “Add a computer” and scan the QR code. Both devices need to be on the same local network.',
+    a: 'Connect both devices to the same local network. In BodoDownload, open Settings › Devices › Pair a device on your computer and your Android phone. On the phone, tap “Scan the code” and scan the QR code on the computer. You can also copy the pairing code from the computer, paste it on the phone and tap “Pair”.',
   },
   {
     q: 'Which version should I install?',
-    a: 'Choose the 64-bit installer for Windows 10 or 11, the disk image for a Mac with Apple silicon, the ARM64 .deb package for Linux or the ARM64 APK for Android. BodoDownload is currently in alpha.',
+    a: `Choose ${new Intl.ListFormat('en', { type: 'disjunction' }).format(DOWNLOADS.filter(d => d.published).map(d => d.choice))}. BodoDownload is currently in alpha.`,
   },
   {
     q: 'Who can see my download history?',
@@ -67,6 +72,8 @@ const compare: { label: string; bodo: Cell; idm: Cell }[] = [
   { label: 'Mac', bodo: true, idm: false },
   { label: 'Linux', bodo: true, idm: false },
   { label: 'Android', bodo: true, idm: false },
+  { label: 'Default connections per file', bodo: '8', idm: '8' },
+  { label: 'Maximum connections per file', bodo: '64', idm: '32' },
   { label: 'Parallel downloads', bodo: true, idm: true },
   { label: 'Resume interrupted files', bodo: true, idm: true },
   { label: 'Send links from Android to desktop', bodo: true, idm: false },
@@ -97,7 +104,6 @@ const schema = [
   },
 ];
 
-const fmt = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString());
 ---
 <Base title={title} description={description} schema={schema}>
   <nav class="lnav" id="lnav" aria-label="On this page">
@@ -219,13 +225,7 @@ const fmt = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString());
       </div>
       <div class="cmp-content" aria-live="polite">
         <div class="cmp-set" data-for="idm">
-          {IDM_BENCH && (
-            <figure class="race">
-              <figcaption>{IDM_BENCH.file} · {IDM_BENCH.network}</figcaption>
-              <div class="race-row"><span>BodoDownload</span><b style={`--w:${(IDM_BENCH.bodoSeconds / Math.max(IDM_BENCH.bodoSeconds, IDM_BENCH.idmSeconds)) * 100}%`}></b><span>{fmt(IDM_BENCH.bodoSeconds)} s</span></div>
-              <div class="race-row"><span>IDM {IDM_BENCH.idmVersion}</span><b style={`--w:${(IDM_BENCH.idmSeconds / Math.max(IDM_BENCH.bodoSeconds, IDM_BENCH.idmSeconds)) * 100}%`}></b><span>{fmt(IDM_BENCH.idmSeconds)} s</span></div>
-            </figure>
-          )}
+          <WindowsComparison />
           <div class="cmpx-card">
             <div class="cmpx-cols" role="table" aria-label="BodoDownload compared with Internet Download Manager">
               <div class="cmpx-row cmpx-headrow" role="row">
@@ -250,7 +250,7 @@ const fmt = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString());
         <div class="cmp-set cmpx-card" data-for="browser" hidden>
           <h3>When is a download manager worth it?</h3>
           <p>For a small file, clicking a link in your browser may be all you need. For a batch of large files, BodoDownload lets you decide how many run at once, set a shared speed limit and check which files can resume before you start.</p>
-          <p>Already in Chrome? The optional extension can pass public download links to the app. Keep a download in Chrome by closing the prompt.</p>
+          <p>Already in Chrome? The <a href="#browser-extension">browser extension</a> can pass public download links to BodoDownload. Closing the prompt cancels that download. Turn off “Catch downloads” in the extension to download in Chrome instead.</p>
         </div>
         <div class="cmp-set" data-for="mdm" hidden>
           <div class="cmpx-card" role="table" aria-label="Median download times using eight connections">

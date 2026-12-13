@@ -3,6 +3,7 @@
   "plugins": { "updater": null },
   "bundle": {
     "targets": ["app"],
+    "resources": null,
     "category": "Utility",
     "createUpdaterArtifacts": false,
     "macOS": {

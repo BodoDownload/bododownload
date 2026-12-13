@@ -3,8 +3,8 @@ import { ticks } from '../ticks';
 import Glyph from './Glyph.astro';
 const moments = [
   {
-    id: 'browser', title: 'Start in Chrome.',
-    text: 'With the extension on, click a public file link. BodoDownload fills in the name and address. Choose a folder or close the prompt to continue in Chrome.',
+    id: 'browser', title: 'Start in your browser.',
+    text: 'The extension sends eligible downloads to BodoDownload. Check the file name and folder, then choose “Start download”.',
   },
   {
     id: 'resume', title: 'Wi-Fi cut out at 82%?',
@@ -44,7 +44,7 @@ const moments = [
                   <strong>New download</strong>
                   <div class="art-input"><Glyph name="link"/>https://example.org/alpine-trails.zip</div>
                   <div class="art-file"><i class="file-icon"><Glyph name="archive" /></i>
-                    <div>alpine-trails.zip<small>4.8 GB · Can resume</small></div>
+                    <div>alpine-trails.zip<small>4.8 GB · From Chrome</small></div>
                   </div>
                   <div class="sheet-foot"><Glyph name="folder"/> Downloads <span>Start download</span></div>
                 </div>

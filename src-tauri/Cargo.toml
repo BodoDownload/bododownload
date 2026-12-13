@@ -9,7 +9,7 @@ publish = false
 [features]
 default = ["desktop-updater"]
 desktop-updater = ["dep:tauri-plugin-updater"]
-mac-app-store = ["dep:objc2-foundation"]
+mac-app-store = ["dep:objc2", "dep:objc2-foundation"]
 
 [lib]
 name = "bododownload_lib"
@@ -56,7 +56,8 @@ trash = "=5.4.0"
 winreg = "0.56"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSLocale", "NSString"], optional = true }
+objc2 = { version = "0.6", optional = true }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSError", "NSLocale", "NSString", "NSURL"], optional = true }
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-clipboard-manager = "2.5"
 

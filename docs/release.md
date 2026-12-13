@@ -13,8 +13,16 @@ Linux, Android and extension builds hand it artifacts with a two-day retention p
 
 Every release includes `BodoDownload-browser-extension.zip` and the same ZIP under a versioned
 filename. The extension job runs its browser handoff tests and uses `scripts/package-extension.sh`
-to stamp the release version without changing the extension ID. The desktop app links to
-[installation instructions](https://bododownload.com/#browser-extension).
+to stamp the release version without changing the extension ID. Direct desktop installers
+also include the unpacked **BodoDownload Extension** folder. **Settings → Browser → Show folder**
+reveals it for manual installation. Android and Mac App Store packages exclude it.
+See [installation instructions](https://bododownload.com/#browser-extension).
+
+Once the matching extension is published, set the optional Actions variable
+`BODODOWNLOAD_CHROME_STORE_URL` to the canonical HTTPS Chrome Web Store detail URL.
+The native app checks the host and extension ID against its native messaging registration.
+Users still confirm installation in their browser. A missing or invalid listing keeps
+manual setup available.
 
 ## Cutting a release
 

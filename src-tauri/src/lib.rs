@@ -16,6 +16,8 @@ mod incoming;
 mod notification_batch;
 mod lan;
 mod paths;
+#[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+mod store_folders;
 mod updates;
 
 #[tauri::command]
@@ -356,7 +358,11 @@ pub fn run() {
         .setup(|app| {
             updates::setup(app.handle());
             let directory = paths::state_directory(app)?;
+            #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+            let folders = store_folders::Folders::restore(&directory);
             let engine = Engine::open(directory.clone())?;
+            #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+            app.manage(folders.for_queue(&engine));
             #[cfg(target_os = "android")]
             paths::remove_unlisted_downloads(app.handle(), &engine);
             app.manage(engine.clone());

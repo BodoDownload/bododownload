@@ -51,6 +51,7 @@ permissions:
 env:
   # Embed only the public key in the platform builds. Signing happens in the publish job.
   TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+  BODODOWNLOAD_CHROME_STORE_URL: ${{ vars.BODODOWNLOAD_CHROME_STORE_URL }}
   MINIMUM_VERSION: ${{ inputs.minimum_version || '0.0.0' }}
   DRY_RUN: ${{ (inputs.dry_run || github.event_name == 'pull_request') && 'true' || 'false' }}
 

@@ -1,12 +1,14 @@
 # Mac App Store package
 
-The Apple silicon App Store build uses the same application ID as the direct macOS build, `com.bybodo.bododownload`. It runs inside the App Sandbox. Its data container and queue can differ from a direct installation. Test the two channels separately.
+The Apple silicon App Store build requires macOS 12 or later and uses the same application ID as the direct macOS build, `com.bybodo.bododownload`. It runs inside the App Sandbox. Its data container and queue can differ from a direct installation. Test the two channels separately.
 
 ## Prepare the Mac
 
 Use Xcode, the Apple silicon Rust target, Python 3, pnpm and the repository dependencies. Run `pnpm install --frozen-lockfile` in the repository root. For a distribution build, the keychain must contain the ByBodo team’s Apple Distribution and Mac Installer Distribution certificates with their corresponding private keys. The Mac App Store Connect provisioning profile must match the app ID and the signing certificate. Keep it outside the repository.
 
 Build locally with an unused output path. Match the version to App Store Connect and increment the build number for each upload.
+
+If more than one keychain holds a copy of the signing identity, set `KEYCHAIN_PATH` to the absolute path of the unlocked signing keychain. The script uses that keychain for both signatures and leaves the default keychain unchanged.
 
 ```sh
 export MAC_APP_STORE_PROFILE="$HOME/.appstoreconnect/BodoDownload.provisionprofile"
@@ -16,6 +18,13 @@ python3 scripts/build-mac-app-store.py --version 0.1.0 --build 1 --output /tmp/B
 ```
 
 The script checks the profile, signing identities, bundle metadata, sandbox entitlements and package signature. It builds with `--no-default-features --features mac-app-store`, checks the dependency tree for the absence of the desktop updater, signs the app and runs `productbuild`. The script stops after local validation. App Store Connect upload, TestFlight distribution and review submission are separate actions.
+
+To run Apple's server-side validation with a configured App Store Connect API key, use the signed package and the path to the private key.
+
+```sh
+xcrun altool --validate-app /tmp/BodoDownload-0.1.0.pkg \
+  --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID" --p8-file-path "$ASC_KEY_PATH"
+```
 
 ## Test the sandbox
 

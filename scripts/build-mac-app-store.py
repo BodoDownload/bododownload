@@ -17,6 +17,7 @@ TEAM = "J4S8Q93R7C"
 APP_ID = "com.bybodo.bododownload"
 TARGET = "aarch64-apple-darwin"
 CONFIG = "src-tauri/tauri.macos-store.conf.json"
+KEYCHAIN = os.environ.get("KEYCHAIN_PATH")
 
 
 def require(condition, message):
@@ -29,7 +30,8 @@ def capture(*command):
 
 
 def identity(pattern, certificates=None):
-    matches = re.findall(r'([A-F0-9]{40}) "([^"]+)"', capture("security", "find-identity", "-v").decode())
+    identities = capture("security", "find-identity", "-v", *([KEYCHAIN] if KEYCHAIN else []))
+    matches = re.findall(r'([A-F0-9]{40}) "([^"]+)"', identities.decode())
     for digest, name in matches:
         if name.startswith(pattern) and name.endswith(f"({TEAM})") and (certificates is None or digest in certificates):
             print(f"Found {name}", flush=True)
@@ -61,6 +63,8 @@ def build(args):
     suffix = ".app" if args.sandbox_test else ".pkg"
     require(output.suffix == suffix and not output.exists(), f"Choose an unused {suffix} output path")
     env = dict(os.environ)
+    env["MACOSX_DEPLOYMENT_TARGET"] = "12.0"
+    keychain = ["--keychain", KEYCHAIN] if KEYCHAIN and not args.sandbox_test else []
     identifier = APP_ID + ".sandboxtest" if args.sandbox_test else APP_ID
     entitlements = plistlib.loads((ROOT / "src-tauri/MacAppStore.entitlements").read_bytes())
     if args.sandbox_test:
@@ -97,12 +101,13 @@ def build(args):
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         require(info["CFBundleIdentifier"] == identifier and info["CFBundleVersion"] == args.build
                 and info["CFBundleShortVersionString"] == args.version
+                and info.get("LSMinimumSystemVersion") == "12.0"
                 and info.get("NSLocalNetworkUsageDescription"), "Unexpected bundled app metadata")
         if not args.sandbox_test:
             shutil.copyfile(profile, app / "Contents/embedded.provisionprofile")
         rights = work / "sign.entitlements"
         rights.write_bytes(plistlib.dumps(entitlements))
-        subprocess.run(["codesign", "--force", "--options", "runtime", "--sign", signer,
+        subprocess.run(["codesign", "--force", "--options", "runtime", "--sign", signer, *keychain,
                         "--entitlements", rights, app], check=True, timeout=60)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
         actual = plistlib.loads(capture("codesign", "-d", "--entitlements", "-", "--xml", app))
@@ -111,7 +116,7 @@ def build(args):
             shutil.copytree(app, output, symlinks=True)
         else:
             package = work / "BodoDownload.pkg"
-            subprocess.run(["xcrun", "productbuild", "--component", app, "/Applications", "--sign",
+            subprocess.run(["xcrun", "productbuild", "--component", app, "/Applications", *keychain, "--sign",
                             installer, package], check=True, timeout=120)
             subprocess.run(["pkgutil", "--check-signature", package], check=True)
             shutil.copyfile(package, output)

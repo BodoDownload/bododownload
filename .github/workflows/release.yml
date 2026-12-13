@@ -307,6 +307,26 @@ jobs:
             --config "{\"version\":\"$VERSION\"}" -- --locked
           git diff --exit-code -- Cargo.lock pnpm-lock.yaml
 
+      # Tauri notarizes the app inside the disk image. The signed DMG needs its own
+      # ticket before the outer image will pass offline Gatekeeper verification.
+      - name: Notarize and staple the disk image
+        if: ${{ env.SIGNED == '1' }}
+        env:
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          shopt -s nullglob
+          images=("$CARGO_TARGET_DIR/$TARGET/release/bundle/dmg/"*.dmg)
+          (( ${#images[@]} == 1 )) || { echo "::error::Expected one signed DMG"; exit 1; }
+          image="${images[0]}"
+          codesign --verify --strict "$image"
+          if ! xcrun stapler validate "$image" >/dev/null 2>&1; then
+            xcrun notarytool submit "$image" --key "$APPLE_API_KEY_PATH" --key-id "$NOTARY_KEY_ID" \
+              --issuer "$NOTARY_ISSUER" --wait --timeout 20m --output-format json > "$RUNNER_TEMP/notary.json"
+            jq -e '.status == "Accepted"' "$RUNNER_TEMP/notary.json" || { cat "$RUNNER_TEMP/notary.json"; exit 1; }
+            xcrun stapler staple "$image"
+          fi
+
       - name: Check the DMG and collect it
         run: |
           shopt -s nullglob

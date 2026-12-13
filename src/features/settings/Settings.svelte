@@ -196,7 +196,7 @@
         <li>Open your browser’s Extensions page and enable <strong>Developer mode</strong>.</li>
         <li>Choose <strong>Load unpacked</strong> and select the <strong>BodoDownload Extension</strong> folder. You can copy its location below.</li>
       </ol>
-      <input class="input" aria-label="Extension folder path" readonly value={connector.folder} onfocus={event => event.currentTarget.select()} />
+      <input class="input" aria-label="Extension folder path" readonly value={connector.folder.replace(/^\\\\\?\\(?=[a-z]:\\)/i, '')} onfocus={event => event.currentTarget.select()} />
     </details>
   {/if}
 </section>

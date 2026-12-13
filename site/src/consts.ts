@@ -13,7 +13,7 @@ export const SITE = {
 
 // Match the release workflow's platforms input when building the static site.
 // A package link should work without an API lookup or JavaScript in the browser.
-const platforms = (import.meta.env.BODODOWNLOAD_PLATFORMS || 'windows,linux,android').split(',');
+const platforms = (import.meta.env.BODODOWNLOAD_PLATFORMS || 'all').split(',');
 export const DOWNLOADS = [
   { os: 'windows', name: 'Windows', choice: 'the x64 installer for Windows 10 or 11', detail: '10 or 11 · x64 installer', file: 'BodoDownload-windows-x64-setup.exe' },
   { os: 'macos', name: 'macOS', choice: 'the disk image for a Mac with Apple silicon', detail: 'Apple silicon · disk image', file: 'BodoDownload-macos-arm64.dmg' },

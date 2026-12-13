@@ -1,5 +1,6 @@
 <script lang="ts">
   import { middleTruncate } from '$lib/format/flow';
+  import './downloads.css';
 
   // A file name cut in the middle, never at the end: the head shrinks with an ellipsis, the tail (with the extension) always shows.
   let { name, max = 60 }: { name: string; max?: number } = $props();

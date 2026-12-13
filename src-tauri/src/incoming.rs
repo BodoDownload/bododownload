@@ -5,6 +5,7 @@ use serde::Serialize;
 pub(crate) struct IncomingDownload {
     pub(crate) url: String,
     pub(crate) file_name: Option<String>,
+    pub(crate) total_bytes: Option<u64>,
     pub(crate) offer_id: Option<String>,
     pub(crate) expires_at_ms: Option<u64>,
 }
@@ -59,6 +60,7 @@ pub(crate) mod desktop {
             offers.active.as_ref().map(|offer| IncomingDownload {
                 url: offer.url.clone(),
                 file_name: offer.file_name.clone(),
+                total_bytes: offer.total_bytes,
                 offer_id: Some(offer.id.clone()),
                 expires_at_ms: Some(offer.expires_at_ms),
             })

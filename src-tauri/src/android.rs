@@ -24,6 +24,16 @@ struct SaveCopyResult {
     saved: bool,
 }
 
+#[derive(Serialize)]
+struct LocalNetworkArgs {
+    ask: bool,
+}
+
+#[derive(Deserialize)]
+struct LocalNetwork {
+    granted: bool,
+}
+
 #[derive(Deserialize)]
 struct SharedLink {
     url: Option<String>,
@@ -189,4 +199,16 @@ pub(crate) fn keep_transfers_active(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Whether BodoDownload may reach paired computers. Android 17 keeps apps off the local network
+/// until the person allows it; `ask` shows the system dialog when Android still offers it. Older
+/// Android versions always allow it.
+pub(crate) async fn local_network(app: &AppHandle, ask: bool) -> bool {
+    let handle = app.state::<AndroidIntegration<tauri::Wry>>().handle.clone();
+    handle
+        .run_mobile_plugin_async::<LocalNetwork>("localNetwork", LocalNetworkArgs { ask })
+        .await
+        // An older build of the Android side has no answer; let the connection decide.
+        .map_or(true, |answer| answer.granted)
 }

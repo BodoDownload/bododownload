@@ -21,7 +21,7 @@ pnpm run dev
 
 ## Browser download handoff
 
-For desktop Chrome, build BodoDownload and register its executable with `python3 scripts/register-browser-host.py /absolute/path/to/bododownload`. On macOS place the app in Applications and use the executable inside its `Contents/MacOS` directory. On Windows use the `.exe`. Then open `chrome://extensions`, enable Developer mode, and load `browser/chrome` as an unpacked extension. Open the extension menu and enable **Offer public downloads in BodoDownload**.
+The browser extension in `browser/chrome` works in Chrome, Edge, Brave, Opera, Opera GX and Vivaldi. The desktop app registers itself with each installed browser every time it starts, so open it once first. Then open the browser's extensions page, turn on Developer mode, choose **Load unpacked** and pick `browser/chrome` (or unzip the release's `-browser-extension.zip`). Turn on **Catch downloads** in the extension, or right-click a link and choose **Download with BodoDownload**. `scripts/package-extension.sh` builds the zip.
 
 Clicking an eligible HTTP(S) download opens the BodoDownload confirmation with the link and filename filled in. Chrome resumes if you close the confirmation or if BodoDownload cannot start the file. Links that require a signed-in browser session stay in Chrome if the direct request fails.
 

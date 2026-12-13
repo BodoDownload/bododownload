@@ -1,21 +1,36 @@
 <script lang="ts">
-  import { Segmented, Stepper, Switch } from '$lib/ui';
-  import { onDestroy } from 'svelte';
-  import { IconCheck, IconDesktop, IconGauge, IconHold, IconInfinity, IconLayers, IconMoon, IconStreams, IconSun } from '$lib/icons';
+  import { Button, Segmented, Stepper } from '$lib/ui';
+  import { onDestroy, tick } from 'svelte';
+  import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconGauge, IconInfinity, IconLayers, IconMinus, IconMoon, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
+  import { browserConnector, openExtensionPage } from '$lib/api/browser';
 
-  let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, engine, onMaxActive, onSpeedLimit, onHold }: {
+  let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, desktop, engine, onMaxActive, onSpeedLimit, onError }: {
     themeId: string;
     appearance: Appearance;
     connections: number;
     shownThemeId: string;
     native: boolean;
+    /** Show what only the desktop app has, such as the browser extension. */
+    desktop: boolean;
     engine?: EngineSettings;
     onMaxActive: (count: number) => void;
     onSpeedLimit: (bytesPerSecond: number | null) => void;
-    onHold: (held: boolean) => void;
+    onError: (message: string) => void;
   } = $props();
+
+  // Asking also registers again, so a browser installed since the app started shows up.
+  let browsers = $state<string[]>();
+  $effect(() => {
+    if (!desktop) return;
+    browserConnector().then(value => { browsers = value.browsers; }, () => { browsers = []; });
+  });
+  const listFormat = new Intl.ListFormat(undefined, { type: 'conjunction' });
+
+  function getExtension() {
+    openExtensionPage().catch(error => onError(error instanceof Error ? error.message : String(error)));
+  }
 
   const MB = 1_000_000;
   const PRESETS = [10, 50];
@@ -34,7 +49,7 @@
     onSpeedLimit(Math.round(mb * MB));
   }
 
-  const MIN = 1, MAX = 16;
+  const MIN = 1, MAX = 64;
   // Closing Settings with Escape, or a click that doesn't move focus (WebKit doesn't focus clicked
   // buttons), skips blur, so save what was typed on close. Steppers do the same for themselves.
   onDestroy(() => {
@@ -45,6 +60,41 @@
   const GROUPS: [string, string][] = [['color', 'Colour'], ['grad', 'Gradient'], ['mono', 'Monochrome']];
   const MODES: [Appearance, string, typeof IconSun][] = [['auto', 'Auto', IconDesktop], ['light', 'Light', IconSun], ['dark', 'Dark', IconMoon]];
   let shown = $derived(THEMES.find(theme => theme.id === shownThemeId));
+
+  // Collapsed, the picker is one row: a few themes that show the range, with the one in use always
+  // among them, then a tile that opens the rest.
+  const FEATURED = ['lime', 'lime-night', 'aurora', 'sakura', 'mono'];
+  let allThemes = $state(false);
+  let featured = $derived.by(() => {
+    const ids = FEATURED.includes(shownThemeId) || !THEMES.some(theme => theme.id === shownThemeId) ? FEATURED : [...FEATURED.slice(0, -1), shownThemeId];
+    return ids.map(id => THEMES.find(theme => theme.id === id)!).filter(Boolean);
+  });
+  // Opening or closing the full grid grows or shrinks the picker instead of jumping, and the
+  // tiles that appear settle in a short cascade. A second tap mid-way starts from where it is.
+  const ORDER = GROUPS.flatMap(([group]) => THEMES.filter(theme => theme.group === group)).map(theme => theme.id);
+  let picker = $state<HTMLDivElement>();
+  let toggled = $state(false);
+  let resize: Animation | undefined;
+  let resizing = $state(false);
+  async function showAll(next: boolean) {
+    const from = picker?.offsetHeight;
+    resize?.cancel();
+    allThemes = next;
+    toggled = true;
+    await tick();
+    if (!picker || from === undefined || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const css = getComputedStyle(picker);
+    resizing = true;
+    resize = picker.animate([{ height: `${from}px` }, { height: `${picker.offsetHeight}px` }], {
+      duration: parseFloat(css.getPropertyValue('--dur-row-move')),
+      easing: css.getPropertyValue('--ease-out'),
+    });
+    resize.onfinish = resize.oncancel = () => (resizing = false);
+  }
+  function pick(theme: (typeof THEMES)[number]) {
+    themeId = theme.id;
+    if (appearance !== 'auto') appearance = theme.mode;
+  }
 </script>
 
 <section class="set" aria-labelledby="set-appearance">
@@ -52,20 +102,33 @@
   <Segmented label="Light or dark" value={appearance} onchange={(next) => (appearance = next)}
     options={MODES.map(([value, label, icon]) => ({ value, label, icon }))} />
   <div class="srow"><span class="sl">Theme</span><span class="swatch-name">{shown?.name}</span></div>
-  {#each GROUPS as [group, label]}
-    <span class="swatch-group" aria-hidden="true">{label}</span>
-    <div role="radiogroup" aria-label={label + ' themes'} class="swatches">
-      {#each THEMES.filter(theme => theme.group === group) as theme (theme.id)}
-        <button type="button" class="swatch" role="radio" aria-checked={themeId === theme.id || shownThemeId === theme.id}
-          aria-label={theme.name} data-tip={theme.name} style:background={theme.wall}
-          onclick={() => { themeId = theme.id; if (appearance !== 'auto') appearance = theme.mode; }}>
-          <i style:background={theme.color.accent}></i>
-          {#if shownThemeId === theme.id}<span style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:{theme.color.ink}"><IconCheck size={18} stroke={3} /></span>{/if}
-        </button>
-      {/each}
+  {#snippet swatch(theme: (typeof THEMES)[number], order: number)}
+    <button type="button" class="swatch" style:--i={order} role="radio" aria-checked={themeId === theme.id || shownThemeId === theme.id}
+      aria-label={theme.name} data-tip={theme.name} style:background={theme.wall} onclick={() => pick(theme)}>
+      <i style:background={theme.color.accent}></i>
+      {#if shownThemeId === theme.id}<span class="on" style:color={theme.color.ink}><IconCheck size={18} stroke={3} /></span>{/if}
+    </button>
+  {/snippet}
+  <div class="picker" class:animated={toggled} class:resizing bind:this={picker}>
+  {#if allThemes}
+    {#each GROUPS as [group, label], index}
+      <span class="swatch-group" style:--i={ORDER.findIndex(id => THEMES.find(theme => theme.id === id)?.group === group)} aria-hidden="true">{label}</span>
+      <div role="radiogroup" aria-label={label + ' themes'} class="swatches">
+        {#each THEMES.filter(theme => theme.group === group) as theme (theme.id)}{@render swatch(theme, ORDER.indexOf(theme.id))}{/each}
+        {#if index === GROUPS.length - 1}
+          <button type="button" class="swatch more" style:--i={ORDER.length} aria-expanded="true" aria-label="Show fewer themes" data-tip="Fewer" onclick={() => showAll(false)}><IconMinus size={18} /></button>
+        {/if}
+      </div>
+    {/each}
+    <p class="swatch-note" style:--i={ORDER.length}>Auto pairs Lime with Lime Night and Mono with Mono Dark to follow your system.</p>
+  {:else}
+    <div role="radiogroup" aria-label="Themes" class="swatches">
+      {#each featured as theme, index (theme.id)}{@render swatch(theme, index)}{/each}
+      <button type="button" class="swatch more" style:--i={featured.length} aria-expanded="false" aria-label={'Show all ' + THEMES.length + ' themes'} data-tip="All themes"
+        onclick={() => showAll(true)}>+{THEMES.length - featured.length}</button>
     </div>
-  {/each}
-  <p style="font-size: 12.5px; color: var(--mute)">Auto pairs Lime with Lime Night and Mono with Mono Dark to follow your system.</p>
+  {/if}
+  </div>
 </section>
 
 <section class="set" aria-labelledby="set-transfers">
@@ -96,10 +159,6 @@
         {/snippet}
       </Segmented>
     </div>
-    <div class="srow">
-      <span class="sl" id="hold-label"><IconHold size={18} /><span>Hold the queue<small>{engine.queueHeld ? 'Up next waits until you release it.' : 'Up next starts as soon as there is room.'}</small></span></span>
-      <Switch checked={engine.queueHeld} labelledby="hold-label" onchange={(next) => onHold(next)} />
-    </div>
   {/if}
   <div class="srow">
     <span class="sl"><IconStreams size={18} /><span>Connections per download<small>Applies to new downloads. Servers may allow fewer.</small></span></span>
@@ -108,6 +167,20 @@
   </div>
 </section>
 
+{#if desktop}
+<section class="set" aria-labelledby="set-browser">
+  <h3 id="set-browser">Browser</h3>
+  <div class="srow">
+    <span class="sl"><IconBrowser size={18} /><span>Browser extension<small>
+      {#if browsers === undefined}Looking for browsers…
+      {:else if browsers.length}Works with {listFormat.format(browsers)}
+      {:else}Open Chrome, Edge, Opera or Brave once, then come back{/if}
+    </small></span></span>
+    <Button size="sm" onclick={getExtension}>Get it<IconExternal size={16} /></Button>
+  </div>
+</section>
+{/if}
+
 <style>
   .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 10px; }
   .swatch { position: relative; aspect-ratio: 1; border-radius: 14px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent); overflow: hidden; }
@@ -115,6 +188,25 @@
   .swatch i { position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; border-radius: 6px; box-shadow: 0 0 0 1.5px color-mix(in srgb, #fff 90%, transparent); } /* design-lint: allow ring over theme previews */
   .swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
   .swatch-name { font-size: 13px; color: var(--ink-2); }
+  .swatch .on { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .swatch.more { display: flex; align-items: center; justify-content: center; background: var(--fill); color: var(--ink-2); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; box-shadow: none; }
+  @media (hover: hover) and (pointer: fine) { .swatch.more:hover { background: var(--fill-2); color: var(--ink); } }
+  .swatch-note { font-size: 12.5px; color: var(--mute); }
+  .swatch.more { transition: transform var(--dur-press) var(--ease-out); }
+  .swatch.more:active { transform: scale(0.95); }
+  /* Rings on the chosen theme sit outside the tiles, so clip only while the height moves. */
+  .picker.resizing { overflow: clip; }
+  /* Only after the person opens or closes the grid: opening Settings already has its own motion.
+     Each tile starts 30 ms after the one before, the first six only, so the cascade stays short. */
+  .picker.animated :is(.swatch, .swatch-group, .swatch-note) {
+    animation: swatch-in var(--dur-row-enter) var(--ease-out) backwards;
+    animation-delay: calc(min(var(--i, 0), 6) * 30ms);
+  }
+  @keyframes swatch-in { from { opacity: 0; transform: scale(0.92); } }
+  @media (prefers-reduced-motion: reduce) {
+    .picker.animated :is(.swatch, .swatch-group, .swatch-note) { animation-name: swatch-fade; animation-delay: 0ms; }
+  }
+  @keyframes swatch-fade { from { opacity: 0; } }
 
   :global(.speed-limit) { width: 100%; }
   .segin input { width: 100%; height: 100%; border: 0; background: transparent; text-align: center; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0 6px; }

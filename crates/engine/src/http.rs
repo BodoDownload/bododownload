@@ -11,10 +11,12 @@ use reqwest::{Response, StatusCode, Url};
 use std::fs::File as StdFile;
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, BufReader};
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
@@ -26,6 +28,44 @@ const MAX_CHECKPOINT_DELAY: Duration = Duration::from_secs(16);
 const RETRIES: u32 = 3;
 /// Bytes compared at each end of a saved range when a fresh link names the same entity.
 const REPLACEMENT_SAMPLE: u64 = 64 * 1024;
+
+/// What the ranges of one wave know about each other: how many are receiving a body right now,
+/// and a signal whenever one of them stops.
+#[derive(Default)]
+struct Peers {
+    receiving: AtomicUsize,
+    /// How many ranges have stopped receiving so far.
+    ended: AtomicUsize,
+    freed: Notify,
+}
+
+impl Peers {
+    fn receiving(&self) -> usize {
+        self.receiving.load(Ordering::Acquire)
+    }
+
+    fn ended(&self) -> usize {
+        self.ended.load(Ordering::Acquire)
+    }
+}
+
+/// Counts one range as receiving until it ends, however it ends.
+struct Receiving<'a>(&'a Peers);
+
+impl<'a> Receiving<'a> {
+    fn new(peers: &'a Peers) -> Self {
+        peers.receiving.fetch_add(1, Ordering::AcqRel);
+        Self(peers)
+    }
+}
+
+impl Drop for Receiving<'_> {
+    fn drop(&mut self) {
+        self.0.receiving.fetch_sub(1, Ordering::AcqRel);
+        self.0.ended.fetch_add(1, Ordering::AcqRel);
+        self.0.freed.notify_waiters();
+    }
+}
 
 struct Limited {
     response: Response,
@@ -711,6 +751,7 @@ async fn transfer_wave(
     let mut next_checkpoint = started + CHECKPOINT_INTERVAL;
     let mut workers = JoinSet::new();
     let mut request_stops = Vec::new();
+    let peers = Arc::new(Peers::default());
     let wave_stop = stop.child_token();
     let mut check_skew = allow_redistribution
         && record.download.segments.len() >= 3
@@ -731,6 +772,7 @@ async fn transfer_wave(
         request_stops.push((index, first_request.clone()));
         let id = record.download.id.clone();
         let reserve = record.remote.as_ref().map(|remote| remote.reserve_bytes);
+        let peers = Arc::clone(&peers);
         workers.spawn(async move {
             let file = open_stage(&stage, true, false, &stop).await?;
             let guard = reserve.map(|reserve| (stage.as_path(), reserve));
@@ -742,13 +784,22 @@ async fn transfer_wave(
                 &first_request,
                 file,
                 &mut progress,
+                &peers,
             )
             .await;
             if matches!(result, Err(Error::Stopped)) && !stop.is_cancelled() {
                 // The first response is gone. Continue on a fresh request from the last acknowledged write.
                 let file = open_stage(&stage, true, false, &stop).await?;
-                return transfer_range(&engine, &validator, &segment, &stop, file, &mut progress)
-                    .await;
+                return transfer_range(
+                    &engine,
+                    &validator,
+                    &segment,
+                    &stop,
+                    file,
+                    &mut progress,
+                    &peers,
+                )
+                .await;
             }
             result
         });
@@ -827,6 +878,7 @@ async fn transfer_range(
     stop: &CancellationToken,
     mut file: File,
     progress: &mut Progress<'_>,
+    peers: &Peers,
 ) -> Result<()> {
     let url = Url::parse(&validator.resource).map_err(|_| Error::InvalidUrl)?;
     file.seek(io::SeekFrom::Start(segment.start + progress.written))
@@ -835,7 +887,34 @@ async fn transfer_range(
     let mut attempt = 0;
 
     loop {
-        let result = receive_range(engine, &url, validator, segment, stop, &file, progress).await;
+        // Listen before asking, so a peer that ends while this request is refused still wakes it.
+        let freed = peers.freed.notified();
+        tokio::pin!(freed);
+        freed.as_mut().enable();
+        let ended = peers.ended();
+        let result = receive_range(
+            engine, &url, validator, segment, stop, &file, progress, peers,
+        )
+        .await;
+        // The server is refusing this range. If it is sending our others, it caps connections per
+        // client: take the next slot one of ours frees instead of spending a retry, so the
+        // download settles at whatever the server allows.
+        if let Err(Error::RetryStatus(429 | 503, retry_after)) = &result {
+            if connection_capped(peers, ended, stop).await? {
+                if peers.receiving() > 0 {
+                    let delay = retry_after
+                        .unwrap_or(Duration::from_secs(1))
+                        .clamp(Duration::from_millis(250), Duration::from_secs(30));
+                    tokio::select! {
+                        biased;
+                        _ = stop.cancelled() => return Err(Error::Stopped),
+                        _ = &mut freed => {}
+                        _ = tokio::time::sleep(delay) => {}
+                    }
+                }
+                continue;
+            }
+        }
         match result {
             // Another download got this connection; queue again from the last written byte.
             Err(Error::Yielded) => {}
@@ -848,6 +927,22 @@ async fn transfer_range(
     }
 }
 
+/// Whether a refused range is one too many for a server that caps connections per client, rather
+/// than a server in trouble: some of our ranges are receiving, or one just let go of its slot.
+/// A refusal can race the acceptance of its peers, so look once more after a short pause.
+async fn connection_capped(peers: &Peers, ended: usize, stop: &CancellationToken) -> Result<bool> {
+    if peers.receiving() > 0 || peers.ended() != ended {
+        return Ok(true);
+    }
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => return Err(Error::Stopped),
+        _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+    }
+    Ok(peers.receiving() > 0 || peers.ended() != ended)
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn receive_range(
     engine: &Engine,
     url: &Url,
@@ -856,11 +951,13 @@ async fn receive_range(
     stop: &CancellationToken,
     file: &Arc<StdFile>,
     progress: &mut Progress<'_>,
+    peers: &Peers,
 ) -> Result<()> {
     let start = segment.start + progress.written;
     let end = segment.end;
     let mut response =
         get_range(engine, url, validator, start, end, Some(progress.id), stop).await?;
+    let _receiving = Receiving::new(peers);
     progress
         .copy(
             &mut response.response,

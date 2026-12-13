@@ -41,6 +41,7 @@ export type AddRequest = {
 export type IncomingDownload = {
   url: string;
   fileName: string | null;
+  totalBytes: number | null;
   offerId: string | null;
   expiresAtMs: number | null;
 };
@@ -162,21 +163,28 @@ export async function addDownload(request: AddRequest): Promise<Download> {
   await new Promise(resolve => setTimeout(resolve, 900));
   if (url.hostname.endsWith('.invalid')) throw new Error("Couldn't reach " + url.hostname + '.');
   const fileName = request.fileName ?? suggestedName(request.url) ?? 'download.bin';
-  const count = Math.min(request.connections ?? DEFAULT_REQUEST_LIMIT, 8);
+  const count = Math.min(request.connections ?? DEFAULT_REQUEST_LIMIT, 64);
   const item = sample(crypto.randomUUID(), fileName, url.host, 1250, Array<number>(count).fill(0), 'queued', 0);
   Object.assign(item, { directory: request.directory, url: request.url });
   samples.unshift(item);
   return item;
 }
 
-export function takeIncomingDownload(): Promise<IncomingDownload | null> {
-  return invoke('take_incoming_download');
+let previewOfferShown = false;
+
+export async function takeIncomingDownload(): Promise<IncomingDownload | null> {
+  if (native) return invoke('take_incoming_download');
+  // Preview only: index.html#offer shows one sample browser download.
+  if (location.hash !== '#offer' || previewOfferShown) return null;
+  previewOfferShown = true;
+  return { url: 'https://releases.example.com/BodoDownload_0.1.0_x64-setup.exe', fileName: 'BodoDownload_0.1.0_x64-setup.exe', totalBytes: 4_622_886, offerId: 'preview', expiresAtMs: null };
 }
 
 export function acceptBrowserDownload(offerId: string, request: AddRequest): Promise<Download | null> {
   return invoke('accept_browser_download', { offerId, request });
 }
 
+/** Cancels a browser offer the person did not start: the browser does not download it either. */
 export function declineBrowserDownload(offerId: string): Promise<void> {
   return invoke('decline_browser_download', { offerId });
 }

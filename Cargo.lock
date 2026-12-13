@@ -475,6 +475,7 @@ dependencies = [
  "tokio",
  "trash",
  "url",
+ "winreg",
 ]
 
 [[package]]

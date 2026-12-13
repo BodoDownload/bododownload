@@ -28,7 +28,8 @@
   [data-size='field'] { height: 46px; }
   [data-size='xl'] { height: 52px; }
   .wide { flex: 1 1 auto; width: 100%; }
-  [data-variant='primary'] { background: var(--chrome); color: var(--on-chrome); }
+  /* Ink, not --chrome: dark themes dim chrome for toasts, which made the main action look secondary. */
+  [data-variant='primary'] { background: var(--ink); color: var(--bg); }
   [data-variant='accent'] { background: var(--accent); color: var(--on-accent); }
   [data-variant='danger'] { background: var(--danger); color: var(--on-danger); }
   [data-variant='on-chrome'] { background: color-mix(in srgb, var(--on-chrome) 14%, transparent); color: inherit; }

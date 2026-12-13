@@ -688,11 +688,6 @@ async fn slow_stream_refresh_resumes_only_its_unwritten_bytes_before_peers_finis
     );
 
     let requests = fixture.requests.lock().unwrap();
-    assert_eq!(
-        requests.len(),
-        5,
-        "expected four initial ranges and one retry: {requests:?}"
-    );
     for index in 0..4 {
         let original = (index * RANGE_SIZE, (index + 1) * RANGE_SIZE);
         assert_eq!(
@@ -700,16 +695,40 @@ async fn slow_stream_refresh_resumes_only_its_unwritten_bytes_before_peers_finis
                 .iter()
                 .filter(|&&request| request == original)
                 .count(),
-            1
+            1,
+            "each initial range is requested once: {requests:?}"
         );
     }
-    let &(start, end) = requests
+    // The slow range is retried from its first unwritten byte. Whether that tail goes back as one
+    // request or is split across connections that already finished depends on timing (a slow
+    // Windows runner splits it), so check what matters: the pieces cover the unwritten tail
+    // exactly once and skip the written prefix.
+    let mut retries: Vec<(usize, usize)> = requests
         .iter()
-        .find(|&&(start, end)| start > 0 && end == RANGE_SIZE)
-        .expect("the replacement must retain its original end");
+        .copied()
+        .filter(|&(start, end)| end % RANGE_SIZE != 0 || start % RANGE_SIZE != 0)
+        .collect();
+    retries.sort_unstable();
     assert!(
-        start >= MIB && start < end,
-        "the written prefix should be skipped: {start}..{end}"
+        !retries.is_empty(),
+        "the slow range must be retried: {requests:?}"
+    );
+    let start = retries[0].0;
+    assert!(
+        start >= MIB && start < RANGE_SIZE,
+        "the written prefix should be skipped: {requests:?}"
+    );
+    let mut next = start;
+    for &(piece_start, piece_end) in &retries {
+        assert_eq!(
+            piece_start, next,
+            "retries must not overlap or leave gaps: {requests:?}"
+        );
+        next = piece_end;
+    }
+    assert_eq!(
+        next, RANGE_SIZE,
+        "retries must end at the slow range's end: {requests:?}"
     );
 }
 

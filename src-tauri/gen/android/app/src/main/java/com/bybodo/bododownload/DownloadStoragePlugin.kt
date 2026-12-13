@@ -9,7 +9,10 @@ import android.webkit.MimeTypeMap
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
+import app.tauri.PermissionState
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -32,7 +35,16 @@ class SystemBarsArgs {
     var dark: Boolean = false
 }
 
-@TauriPlugin
+@InvokeArg
+class LocalNetworkArgs {
+    var ask: Boolean = false
+}
+
+@TauriPlugin(
+    permissions = [
+        Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = LOCAL_NETWORK),
+    ],
+)
 class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
     private val copying = AtomicBoolean()
     private val exporter = Executors.newSingleThreadExecutor()
@@ -98,6 +110,29 @@ class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(result)
     }
 
+    /**
+     * Whether BodoDownload may reach paired computers. Android 17 blocks the local network until
+     * the person allows it; with `ask` the system dialog is shown when it can still be.
+     */
+    @Command
+    fun localNetwork(invoke: Invoke) {
+        val args = invoke.parseArgs(LocalNetworkArgs::class.java)
+        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_SDK || localNetworkGranted()) {
+            invoke.resolve(JSObject().put("granted", true))
+        } else if (args.ask) {
+            requestPermissionForAlias(LOCAL_NETWORK, invoke, "localNetworkAnswered")
+        } else {
+            invoke.resolve(JSObject().put("granted", false))
+        }
+    }
+
+    @PermissionCallback
+    private fun localNetworkAnswered(invoke: Invoke) {
+        invoke.resolve(JSObject().put("granted", localNetworkGranted()))
+    }
+
+    private fun localNetworkGranted() = getPermissionState(LOCAL_NETWORK) == PermissionState.GRANTED
+
     @Command
     fun installSource(invoke: Invoke) {
         try {
@@ -162,3 +197,8 @@ class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 }
+
+private const val LOCAL_NETWORK = "localNetwork"
+
+/** Android 17, the first release that asks for local network access. */
+private const val LOCAL_NETWORK_SDK = 37

@@ -26,7 +26,7 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 
 ## Main window
 
-- **Top bar** holds the Everything, In progress, and Ready tabs with counts, plus Pause all, Select all, and Settings.
+- **Top bar** holds the Downloads and Ready tabs with counts, plus Pause all, Select all, and Settings.
 - **Hero** shows the octopus, the BodoDownload wordmark, the time until everything is here, and chips for finish time, speed, data left, and the in-progress count. A speed sparkline appears once it has data.
 - **Paste field** adds a link to the default folder with the default connection count. A skeleton row appears at once and is replaced by the real row. The ⋯ button opens the full New download dialog with the link filled in.
 - **Sections** are Downloading, Needs you, Paused, Up next, and Recently done (the last three, with See all). Each header has a round checkbox that selects the section.
@@ -39,9 +39,9 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 
 ## Android phone
 
-- **Dock** floats at the bottom with Everything, In progress, Ready, and Settings. While selecting, it turns into the selection bar.
+- **Dock** floats at the bottom with Downloads, Ready, and Settings. While selecting, it turns into the selection bar.
 - **Rows** follow the finger: swipe left reveals Delete, swipe right reveals Show in folder or Save (finished) or Copy link. Past 55 % of the width, or a fast flick, runs the action. Long-press opens an action sheet with Select, Pause/Resume/Retry (or Fresh link), Link, Details, and Delete.
-- **Details, Settings, and New download** open as full-screen pages with a back button. Android Back closes the topmost layer, then selection, then returns to Everything.
+- **Details, Settings, and New download** open as full-screen pages with a back button. Android Back closes the topmost layer, then selection, then returns to Downloads.
 - **File storage** starts in the app's private area. Save copy opens Android's system location picker; the completed transfer stays if the user closes it.
 - The interface respects safe areas, the keyboard inset, and the reduced-motion preference.
 
@@ -81,7 +81,7 @@ Use concise instructions beside the failed item and preserve that item in the qu
 
 ### Configure
 
-Settings hold appearance (Auto/Light/Dark and the theme) and the default connection count, typed or stepped. The OS Downloads folder is the starting destination. The engine starts with a request cap of eight and uses fewer when the file or server requires it. Manual overrides sit under Advanced in the Add URL dialog. A global rate limit can be evaluated if users routinely need to share a link. The demonstration identifies simulated controls.
+Settings hold appearance (Auto/Light/Dark and the theme) and the default connection count, typed or stepped. The OS Downloads folder is the starting destination. The engine starts with a request cap of eight, accepts up to 64, and uses fewer when the file or server requires it. Manual overrides sit under Advanced in the Add URL dialog. A global rate limit can be evaluated if users routinely need to share a link. The demonstration identifies simulated controls.
 
 ## Platform behavior and accessibility
 

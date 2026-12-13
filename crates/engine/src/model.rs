@@ -3,7 +3,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const MIN_RANGE_BYTES: u64 = 4 * 1024 * 1024;
 const MIN_TAIL_BYTES: u64 = 8 * 1024 * 1024;
-const MAX_STORED_SEGMENTS: usize = 64;
+/// Enough for a 64-connection download to keep splitting its slowest tails near the end.
+const MAX_STORED_SEGMENTS: usize = 256;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

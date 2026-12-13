@@ -3,23 +3,91 @@ import { Picture } from 'astro:assets';
 import Base from '../layouts/Base.astro';
 import Octopus from '../components/Octopus.astro';
 import DownloadCards from '../components/DownloadCards.astro';
-import desktop from '../assets/app-desktop.png';
-import phone from '../assets/app-phone.png';
 import { DOWNLOADS, IDM_BENCH, SITE } from '../consts';
+import '../styles/landing.css';
+
+import deskLime from '../assets/shots/desk-lime-night.png';
+import deskOcean from '../assets/shots/desk-ocean.png';
+import deskNebula from '../assets/shots/desk-nebula.png';
+import deskSakura from '../assets/shots/desk-sakura.png';
+import deskMono from '../assets/shots/desk-mono.png';
+import phoneLime from '../assets/shots/phone-lime-night.png';
+import phoneOcean from '../assets/shots/phone-ocean.png';
+import phoneNebula from '../assets/shots/phone-nebula.png';
+import phoneSakura from '../assets/shots/phone-sakura.png';
+import phoneMono from '../assets/shots/phone-mono.png';
 
 const title = 'BodoDownload: Ink-credibly fast download manager';
 const description =
-  'A fast download manager for Windows, Mac, Linux and Android. Up to eight connections per file, and downloads that resume after a dropped connection.';
+  'A fast, free download manager for Windows, Mac, Linux and Android. Up to 64 connections per file, and downloads that resume after a dropped connection.';
+
+// Five of the app's 19 themes, in the order the picker shows them.
+const themes = [
+  { id: 'lime-night', name: 'Lime Night', swatch: '#c6f36d', desk: deskLime, phone: phoneLime },
+  { id: 'ocean', name: 'Ocean', swatch: '#5ad1ff', desk: deskOcean, phone: phoneOcean },
+  { id: 'nebula', name: 'Nebula', swatch: '#ff79d1', desk: deskNebula, phone: phoneNebula },
+  { id: 'sakura', name: 'Sakura', swatch: '#ff9db5', desk: deskSakura, phone: phoneSakura },
+  { id: 'mono', name: 'Mono', swatch: '#ffffff', desk: deskMono, phone: phoneMono },
+];
 
 const highlights = [
-  { id: 'lanes', caption: 'Up to eight connections on every file. Big downloads finish in a fraction of the time.' },
+  { id: 'lanes', caption: 'Up to 64 connections on every file. Big downloads finish in a fraction of the time.' },
   { id: 'paste', caption: 'Paste a link and it starts. One box, one queue, nothing to set up.' },
   { id: 'resume', caption: 'Wi-Fi dropped? It keeps every byte it already has and picks up right there.' },
   { id: 'phone', caption: 'Send a link from your phone. Your computer downloads it.' },
   { id: 'private', caption: 'No account. No ads. No tracking. It talks only to the servers you download from.' },
 ];
-// Non-uniform, so the eight lanes never fill in lockstep.
-const lanes = [2.6, 3.3, 2.2, 3.7, 2.9, 2.4, 3.1, 2.7];
+// Non-uniform, so the lanes never fill in lockstep.
+const laneTimes = [2.6, 3.3, 2.2, 3.7, 2.9, 2.4, 3.1, 2.7];
+
+// Measured on montana (macOS 27.2, APFS) with the release engine against a local range server
+// that caps every connection at 2 MiB/s. 256 MiB file, SHA-256 checked. See docs/performance.md.
+const speed = [
+  { n: 8, s: 16.04 },
+  { n: 16, s: 8.04 },
+  { n: 32, s: 4.07 },
+  { n: 64, s: 2.07 },
+];
+
+// Each "Compare with" choice states only facts about BodoDownload, or measured results.
+const compareWith = [
+  {
+    id: 'browser',
+    label: 'Your browser',
+    stats: [
+      { pre: 'Up to', big: '64 connections', post: 'on every file' },
+      { pre: 'Picks up', big: 'where it stopped', post: 'after a dropped connection' },
+      { pre: 'Sends', big: 'from your phone', post: 'to your computer' },
+    ],
+  },
+  {
+    id: 'idm',
+    label: 'Internet Download Manager',
+    stats: [
+      { pre: 'Runs on', big: '4 systems', post: 'Windows, Mac, Linux, Android' },
+      { pre: 'Free', big: 'for personal use', post: 'no trial, no licence key' },
+      { pre: 'Public', big: 'source code', post: 'read every line' },
+    ],
+  },
+  {
+    id: 'mdm',
+    label: 'Mister Download Manager',
+    stats: [
+      { pre: 'Up to', big: '2.9× faster', post: '1 GiB on a local server', note: 2 },
+      { pre: 'Up to', big: '1.2× faster', post: 'a real 68 MB download', note: 3 },
+      { pre: 'Up to', big: '64 connections', post: 'on every file' },
+    ],
+  },
+];
+
+const controls = [
+  { icon: 'pause', title: 'Pause and resume.', body: 'Stop any download and continue later, even after a restart. Nothing already received is lost.' },
+  { icon: 'gauge', title: 'Speed limit.', body: 'Cap BodoDownload so a big file never slows down your call or your game.' },
+  { icon: 'queue', title: 'A queue that runs itself.', body: 'Choose how many run at once. The rest wait their turn and start on their own.' },
+  { icon: 'select', title: 'Select, then act.', body: 'Pick one or a hundred downloads and pause, resume or delete them together.' },
+  { icon: 'browser', title: 'Catches browser downloads.', body: 'The extension for Chrome, Edge, Brave, Opera and Opera GX hands every download to BodoDownload.' },
+  { icon: 'tray', title: 'Lives in your tray.', body: 'Close the window and downloads keep going. Progress and a quick menu stay one click away.' },
+];
 
 type Cell = true | false | string;
 const compare: { label: string; bodo: Cell; idm: Cell }[] = [
@@ -49,7 +117,7 @@ const faq = [
   },
   {
     q: 'Why is it faster than my browser?',
-    a: 'A browser usually fetches a file over one connection. BodoDownload asks for several parts at once, up to eight, which uses more of your bandwidth on servers that allow it. In our local tests a 1 GiB file finished in under half a second.',
+    a: 'A browser usually fetches a file over one connection. BodoDownload asks for several parts at once, eight by default and up to 64, which uses more of your bandwidth on servers that allow it. If a server limits connections, BodoDownload slows down to match instead of failing.',
   },
   {
     q: 'Is it an alternative to Internet Download Manager (IDM)?',
@@ -65,7 +133,7 @@ const faq = [
   },
   {
     q: 'Why an octopus?',
-    a: 'Eight arms, eight connections. The octopus grabs every part of your file at once and doesn’t let go until it’s all there.',
+    a: 'Eight arms, and it never lets go. The octopus grabs every part of your file at once and holds on until it’s all there.',
   },
 ];
 
@@ -94,443 +162,362 @@ const schema = [
 ];
 
 const fmt = (s: number) => (s < 10 ? s.toFixed(1) : Math.round(s).toString());
+const icons: Record<string, string> = {
+  pause: 'M8 5v14M16 5v14',
+  gauge: 'M12 14l4-4M4.9 19a9 9 0 1 1 14.2 0',
+  queue: 'M4 6h16M4 12h10M4 18h6',
+  select: 'M4 12l5 5L20 6',
+  browser: 'M3 5h18v14H3zM3 9h18M7 7h.01M10 7h.01',
+  tray: 'M4 14l2-9h12l2 9M4 14v5h16v-5M4 14h5l1 2h4l1-2h5',
+};
 ---
 <Base title={title} description={description} schema={schema} theme="dark">
-  <!-- Hero: one beam of light, one octopus, one line. -->
-  <section class="hero" aria-labelledby="hero-h">
-    <div class="stage" aria-hidden="true">
-      <div class="lamp"></div>
-      <div class="beam"></div>
-      <div class="hero-art"><Octopus variant="art" size={360} class="px" /></div>
-      <div class="floor"></div>
+  <!-- Local nav: a floating pill that takes over once the hero title scrolls away. -->
+  <nav class="lnav" id="lnav" aria-label="On this page">
+    <div class="lnav-pill">
+      <a class="lnav-title" href="#top">BodoDownload</a>
+      <div class="lnav-end">
+        <a class="lnav-link" href="#compare">Compare</a>
+        <a class="lnav-buy" href="#download" data-primary>Download</a>
+      </div>
     </div>
-    <div class="hero-foot wrap">
+  </nav>
+
+  <!-- Hero: a chrome word, the octopus in front of it, the line underneath. -->
+  <section class="hero" id="top" aria-labelledby="hero-h">
+    <div class="hero-stage" aria-hidden="true">
+      <p class="hero-word">FAST</p>
+      <div class="hero-art"><Octopus variant="art" size={420} class="px" /></div>
+      <div class="hero-floor"></div>
+    </div>
+    <div class="hero-foot wrapx">
       <div class="hero-title">
-        <p class="kicker">BodoDownload</p>
+        <p class="hero-eyebrow">BodoDownload</p>
         <h1 id="hero-h">Ink-credibly fast.</h1>
       </div>
       <div class="buy">
         <p>Free for personal use.<span class="buy-os"><br />Windows, Mac, Linux and Android.</span></p>
-        <a class="btn btn-small" id="primary-download" href="#download">Download</a>
+        <a class="buy-btn" id="primary-download" href="#download" data-primary>Download</a>
       </div>
     </div>
   </section>
 
-  <!-- Highlights: a sideways carousel that plays itself. -->
-  <section class="highlights" aria-labelledby="hl-h">
-    <div class="wrap hl-head">
-      <h2 class="h2" id="hl-h">Get the highlights.</h2>
-    </div>
-    <div class="hl-track" id="hl-track" tabindex="0" aria-label="Highlights. Scroll sideways for more.">
-      <ul role="list">
+  <!-- Highlights: a gallery that plays itself, driven by a floating control pill. -->
+  <section class="band hl" aria-labelledby="hl-h">
+    <header class="wrapx sec-head">
+      <h2 class="h-sec reveal" id="hl-h">Get the highlights.</h2>
+      <a class="arrow-link reveal" href="#lanes">Watch a file split <span aria-hidden="true">›</span></a>
+    </header>
+    <div class="hl-viewport" id="hl-viewport" tabindex="0" aria-label="Highlights. Scroll sideways for more.">
+      <ul class="hl-track" role="list">
         {highlights.map((h, i) => (
-          <li class={`hl-card hl-${h.id}`} data-i={i} aria-roledescription="slide" aria-label={`${i + 1} of ${highlights.length}`}>
+          <li class="hl-card" data-i={i} aria-label={`Highlight ${i + 1} of ${highlights.length}`}>
             <p class="hl-cap">{h.caption}</p>
-            <div class="hl-art" aria-hidden="true">
-              {h.id === 'lanes' && (
-                <div class="lanes">
-                  {lanes.map((d, n) => (
-                    <div class="lane" style={`--d:${d}s; --at:${[72, 48, 90, 35, 64, 81, 42, 57][n]}%`}></div>
-                  ))}
-                </div>
-              )}
-              {h.id === 'paste' && (
-                <Picture src={desktop} formats={['avif', 'webp']} widths={[640, 960, 1280]} sizes="(min-width: 960px) 760px, 82vw" alt="The BodoDownload window with a link box at the top and the queue below it." class="hl-shot" />
-              )}
-              {h.id === 'resume' && (
-                <div class="resume">
-                  <span class="resume-num">62%</span>
-                  <div class="resume-bar"><i></i><b></b></div>
-                  <div class="resume-legend"><span>Kept</span><span>Connection dropped</span><span>Picks up here</span></div>
-                </div>
-              )}
-              {h.id === 'phone' && (
-                <Picture src={phone} formats={['avif', 'webp']} widths={[300, 600]} sizes="300px" alt="BodoDownload on an Android phone." class="hl-phone" />
-              )}
-              {h.id === 'private' && (
-                <div class="private">
-                  <Octopus variant="art" size={220} class="px" />
-                  <ul role="list"><li>No account</li><li>No ads</li><li>No tracking</li></ul>
-                </div>
-              )}
-            </div>
+            {h.id === 'lanes' && (
+              <div class="vis vis-lanes" aria-hidden="true">
+                {laneTimes.map((t, j) => <i><b style={`animation-duration:${t}s;animation-delay:${-j * 0.37}s`}></b></i>)}
+              </div>
+            )}
+            {h.id === 'paste' && (
+              <div class="vis vis-shot">
+                <Picture src={deskOcean} widths={[640, 960, 1280]} sizes="(max-width: 900px) 84vw, 880px" formats={['avif', 'webp']} alt="BodoDownload on a computer, with two downloads in progress and a box to paste a link" loading="lazy" />
+              </div>
+            )}
+            {h.id === 'resume' && (
+              <div class="vis vis-resume" aria-hidden="true">
+                <div class="rs-file"><span>fedora-workstation-43.iso</span></div>
+                <div class="rs-bar"><b></b></div>
+                <div class="rs-chip"><span class="rs-off">Connection lost · 62% kept</span><span class="rs-on">Back online · resuming</span></div>
+              </div>
+            )}
+            {h.id === 'phone' && (
+              <div class="vis vis-phone">
+                <Picture src={phoneNebula} widths={[390, 780]} sizes="300px" formats={['avif', 'webp']} alt="BodoDownload on an Android phone" loading="lazy" pictureAttributes={{ class: 'ph-img' }} />
+                <span class="ph-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
+                <Picture src={deskLime} widths={[640, 960]} sizes="(max-width: 900px) 50vw, 520px" formats={['avif', 'webp']} alt="The same download arriving on a computer" loading="lazy" pictureAttributes={{ class: 'ph-desk' }} />
+              </div>
+            )}
+            {h.id === 'private' && (
+              <div class="vis vis-private" aria-hidden="true">
+                <Octopus variant="art" size={240} class="px" />
+                <ul><li>No account</li><li>No ads</li><li>No tracking</li></ul>
+              </div>
+            )}
           </li>
         ))}
       </ul>
     </div>
-    <div class="hl-controls" id="hl-controls" data-paused>
-      <div class="dots">
+    <div class="aap" id="hl-aap">
+      <div class="aap-dots" role="group" aria-label="Choose a highlight">
         {highlights.map((_, i) => (
-          <button type="button" class="dot" data-go={i} aria-label={`Show highlight ${i + 1}`} aria-current={i === 0 ? 'true' : undefined}></button>
+          <button type="button" class="aap-dot" data-i={i} aria-label={`Show highlight ${i + 1}`} aria-current={i === 0 ? 'true' : undefined}><span></span></button>
         ))}
       </div>
-      <button type="button" class="play" id="hl-play" aria-label="Play highlights">
-        <svg class="i-play" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4L12 7z" fill="currentColor" /></svg>
-        <svg class="i-pause" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5h3v11H3zM8 1.5h3v11H8z" fill="currentColor" /></svg>
+      <button type="button" class="aap-play" id="hl-play" aria-label="Pause the highlights">
+        <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+        <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>
       </button>
     </div>
   </section>
 
-  <!-- The pitch, lit up line by line as it scrolls in, then the numbers. -->
-  <section class="pitch wrap" aria-labelledby="pitch-h">
-    <p class="kicker">The download manager</p>
-    <h2 id="pitch-h">Built to finish.</h2>
-    <p class="glow">
-      BodoDownload is <b>made for big files.</b> It splits each one across up to eight connections, <b>picks up where it
-      stopped</b> when your connection drops, and runs your whole queue by itself. It’s free for personal use,{' '}
-      <b>runs on Windows, Mac, Linux and Android,</b> and <b>never asks you to sign in.</b>
-    </p>
-    <dl class="stats">
-      <div><dt>Up to</dt><dd><strong>8</strong> connections</dd><dd class="note">on every file</dd></div>
-      <div><dt>Exactly</dt><dd><strong>0</strong> restarts</dd><dd class="note">after a dropped connection</dd></div>
-      <div><dt>1 GiB in</dt><dd><strong>0.47</strong> seconds</dd><dd class="note">median of five runs, local test server</dd></div>
-    </dl>
+  <!-- Why: the one-paragraph pitch, and a "Compare with" picker that swaps the stats. -->
+  <section class="why" id="why" aria-labelledby="why-h">
+    <div class="wrapx why-in">
+      <p class="eyebrow eyebrow-c reveal">Why BodoDownload</p>
+      <h2 class="h-xxl reveal" id="why-h">Downloads, done.</h2>
+      <p class="why-lead reveal">BodoDownload is built for one job: <b>getting the whole file, fast.</b> It splits every download across <b>up to 64 connections</b>, keeps each byte when your Wi-Fi drops and <b>picks up right where it stopped.</b> Send a link from your phone and your computer starts it. It runs on <b>Windows, Mac, Linux and Android</b>, with no account, no ads and no tracking.</p>
+      <div class="why-rule reveal"></div>
+      <div class="cmp-pick reveal">
+        <label for="cmp-select">Compare with</label>
+        <div class="select">
+          <select id="cmp-select">
+            {compareWith.map((c) => <option value={c.id}>{c.label}</option>)}
+          </select>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </div>
+      </div>
+      <div class="cmp-stats" aria-live="polite">
+        {compareWith.map((c, i) => (
+          <dl class="cmp-set" data-for={c.id} hidden={i !== 0}>
+            {c.stats.map((s) => (
+              <div class="cmp-stat">
+                <dt><small>{s.pre}</small> <strong>{s.big}</strong></dt>
+                <dd>{s.post}{s.note && <sup><a href={`#fn-${s.note}`} aria-label={`Footnote ${s.note}`}>{s.note}</a></sup>}</dd>
+              </div>
+            ))}
+          </dl>
+        ))}
+      </div>
+    </div>
+    <div class="why-shot">
+      <Picture src={deskLime} widths={[960, 1280, 2560]} sizes="(max-width: 900px) 92vw, 1040px" formats={['avif', 'webp']} alt="The BodoDownload window: a link box, active downloads and a queue" loading="lazy" />
+    </div>
   </section>
 
-  <!-- BodoDownload next to IDM. -->
-  <section class="compare wrap" id="compare" aria-labelledby="compare-h">
-    <p class="kicker">Compare</p>
-    <h2 class="h2" id="compare-h">BodoDownload vs. IDM</h2>
-    <p class="lede">Internet Download Manager made fast downloads popular on Windows. BodoDownload does the same job, everywhere you are.</p>
-
-    {IDM_BENCH && (
-      <figure class="race" aria-label={`Downloading ${IDM_BENCH.file}: BodoDownload took ${fmt(IDM_BENCH.bodoSeconds)} seconds, IDM took ${fmt(IDM_BENCH.idmSeconds)} seconds.`}>
-        <div class="lane-row">
-          <span class="who">BodoDownload</span>
-          <div class="track"><i class="bodo" style={`--t:${IDM_BENCH.bodoSeconds / IDM_BENCH.idmSeconds}`}></i></div>
-          <span class="time">{fmt(IDM_BENCH.bodoSeconds)} s</span>
-        </div>
-        <div class="lane-row">
-          <span class="who">IDM {IDM_BENCH.idmVersion}</span>
-          <div class="track"><i class="idm"></i></div>
-          <span class="time">{fmt(IDM_BENCH.idmSeconds)} s</span>
-        </div>
-        <figcaption>{IDM_BENCH.file}, {IDM_BENCH.network}, {IDM_BENCH.machine}. Median of five runs each, measured {IDM_BENCH.measuredOn}.</figcaption>
-      </figure>
-    )}
-
-    <div class="table" role="table" aria-label="BodoDownload compared with Internet Download Manager">
-      <div class="row head" role="row">
-        <span role="columnheader"><span class="sr">Feature</span></span>
-        <span role="columnheader" class="us">BodoDownload</span>
-        <span role="columnheader">IDM</span>
+  <!-- Design: a product viewer with a theme picker in the floating pill. -->
+  <section class="band pv" id="design" aria-labelledby="pv-h">
+    <header class="wrapx sec-head">
+      <div>
+        <p class="eyebrow reveal">Design</p>
+        <h2 class="h-sec reveal" id="pv-h">Make it yours.</h2>
       </div>
-      {compare.map((c) => (
-        <div class="row" role="row">
-          <span role="rowheader">{c.label}</span>
-          {[c.bodo, c.idm].map((v, n) => (
-            <span role="cell" class={n === 0 ? 'us' : undefined}>
-              {v === true ? <><svg class="yes" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg><span class="sr">Yes</span></>
-              : v === false ? <><span class="no" aria-hidden="true">—</span><span class="sr">No</span></>
-              : v}
-            </span>
+    </header>
+    <div class="pv-stage" id="pv-stage" data-size="desk">
+      <div class="pv-desk">
+        {themes.map((t, i) => (
+          <Picture src={t.desk} widths={[960, 1280, 2560]} sizes="(max-width: 900px) 92vw, 1040px" formats={['avif', 'webp']} alt={`BodoDownload on a computer in the ${t.name} theme`} loading="lazy" pictureAttributes={{ class: i === 0 ? 'on' : '', 'data-theme-img': t.id }} />
+        ))}
+      </div>
+      <div class="pv-phone">
+        {themes.map((t, i) => (
+          <Picture src={t.phone} widths={[390, 780]} sizes="320px" formats={['avif', 'webp']} alt={`BodoDownload on a phone in the ${t.name} theme`} loading="lazy" pictureAttributes={{ class: i === 0 ? 'on' : '', 'data-theme-img': t.id }} />
+        ))}
+      </div>
+    </div>
+    <p class="pv-caption" id="pv-caption" aria-live="polite">Lime Night. One of 19 themes, from Lime to E-ink.</p>
+    <div class="aap pv-aap" id="pv-aap">
+      <div class="pv-item" data-item="theme" data-open>
+        <button type="button" class="pv-head" aria-expanded="true" aria-controls="pv-swatches">
+          <span class="pv-dot" id="pv-dot" style={`--sw:${themes[0].swatch}`}></span><span class="pv-label">Themes</span>
+        </button>
+        <div class="pv-body" id="pv-swatches" role="radiogroup" aria-label="Theme">
+          {themes.map((t, i) => (
+            <button type="button" role="radio" class="pv-sw" data-theme-pick={t.id} data-name={t.name} style={`--sw:${t.swatch}`} aria-checked={i === 0 ? 'true' : 'false'} aria-label={t.name}></button>
+          ))}
+          <span class="pv-name" id="pv-name">Lime Night</span>
+        </div>
+      </div>
+      <div class="pv-item" data-item="size">
+        <button type="button" class="pv-head" aria-expanded="false" aria-controls="pv-sizes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13v10H3zM7 19h5M18 9h3v10h-3z" /></svg><span class="pv-label">Desktop &amp; phone</span>
+        </button>
+        <div class="pv-body" id="pv-sizes" role="radiogroup" aria-label="Device">
+          <button type="button" role="radio" class="pv-seg" data-size-pick="desk" aria-checked="true">Desktop</button>
+          <button type="button" role="radio" class="pv-seg" data-size-pick="phone" aria-checked="false">Phone</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Split: pinned while one bar becomes 8 lanes, then 64. -->
+  <section class="split" id="lanes" aria-labelledby="split-h">
+    <div class="split-pin">
+      <div class="split-copy">
+        <p class="eyebrow">Parallel connections</p>
+        <h2 class="split-h" id="split-h">One file.<br />Sixty-four lanes.</h2>
+      </div>
+      <div class="split-lanes" aria-hidden="true">
+        {Array.from({ length: 64 }, (_, i) => <i style={`--i:${i}`}><b></b></i>)}
+      </div>
+      <p class="split-count" aria-hidden="true"><span id="split-n">1</span> <small id="split-unit">connection</small></p>
+    </div>
+  </section>
+
+  <section class="specs" aria-label="Connection details">
+    <div class="wrapx">
+      <p class="specs-lead reveal">Most downloaders ask a server for a file once, then wait. <b>BodoDownload asks for many parts at the same time</b> and stitches them back together as they land. When one part slows down, a fresh connection takes it over. When a server says “too many”, <b>it backs off to whatever the server allows</b> instead of giving up.</p>
+      <div class="specs-grid">
+        <div class="spec-big reveal"><small>Up to</small><strong>64</strong><span>connections per file</span></div>
+        <div class="spec-big reveal"><small>By default</small><strong>8</strong><span>connections, right for most servers</span></div>
+        <dl class="spec-list reveal">
+          <div><dt>Parallel ranges</dt><dd>Each connection downloads its own slice of the file.</dd></div>
+          <div><dt>Slow-part takeover</dt><dd>A stalled slice is handed to a fresh connection.</dd></div>
+          <div><dt>Polite back-off</dt><dd>Servers that cap connections get exactly as many as they allow.</dd></div>
+          <div><dt>Whole or nothing</dt><dd>The file appears in your folder only once every byte has arrived.</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- Speed tabs: pick a connection count, watch the measured time. -->
+  <section class="speed" id="speed" aria-labelledby="speed-h">
+    <div class="wrapx speed-in">
+      <h2 class="h-xl reveal" id="speed-h">More lanes.<br />Less waiting.</h2>
+      <p class="speed-lead reveal">Some servers <b>limit how fast each connection can go.</b> That’s where more connections pay off most. Same 256 MB file, same server, more lanes:</p>
+      <div class="speed-stage reveal" aria-hidden="true">
+        <div class="speed-lanes" id="speed-lanes"></div>
+        <div class="speed-clock"><span id="speed-clock">2.1</span><small>s</small></div>
+        <span class="speed-note">Replayed at double speed</span>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Connections" id="speed-seg">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        {speed.map((s, i) => (
+          <button type="button" role="radio" data-n={s.n} data-s={s.s} aria-checked={i === speed.length - 1 ? 'true' : 'false'}>{s.n}</button>
+        ))}
+      </div>
+      <p class="speed-cap" id="speed-cap" aria-live="polite">
+        <b>64 connections.</b> Finished in 2.1 seconds, 7.7× sooner than with 8.<sup><a href="#fn-1">1</a></sup>
+      </p>
+    </div>
+  </section>
+
+  <!-- Control: a gallery of caption tiles. -->
+  <section class="band ctl" aria-labelledby="ctl-h">
+    <header class="wrapx sec-head">
+      <h2 class="h-sec reveal" id="ctl-h">You’re in control.</h2>
+    </header>
+    <div class="tiles-viewport" id="ctl-viewport">
+      <ul class="tiles" role="list">
+        {controls.map((c) => (
+          <li class="tile">
+            <span class="tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={icons[c.icon]} /></svg></span>
+            <p><b>{c.title}</b> {c.body}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+    <div class="wrapx paddles">
+      <button type="button" class="paddle" data-dir="-1" aria-label="Previous" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
+      <button type="button" class="paddle" data-dir="1" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
+    </div>
+  </section>
+
+  <!-- Resume: a big two-line statement and a card underneath. -->
+  <section class="finish" aria-labelledby="finish-h">
+    <div class="wrapx">
+      <p class="eyebrow eyebrow-c reveal">Resume</p>
+      <h2 class="h-xxl reveal" id="finish-h">Lost connection.<br />Not lost progress.</h2>
+    </div>
+    <div class="finish-card wrapx reveal">
+      <span class="finish-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 20h.01" /></svg></span>
+      <h3>Built to finish.</h3>
+      <div class="finish-cols">
+        <p>When Wi-Fi drops, a laptop sleeps or the app closes, BodoDownload keeps <b>every byte it already received.</b> When the connection is back, it asks the server for the rest and carries on. If a link has expired, paste a fresh one and the same download continues.</p>
+        <div class="finish-stat"><small>Restarts from zero</small><strong>0</strong><span>when the server supports resuming</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Family: phone, computer and browser working together. -->
+  <section class="band family" aria-labelledby="family-h">
+    <div class="wrapx">
+      <p class="eyebrow eyebrow-c reveal">Everywhere</p>
+      <h2 class="h-xxl reveal" id="family-h">Your phone.<br />Your computer.<br />One queue.</h2>
+      <p class="family-lead reveal">Pair your phone with your computer once by scanning a code. Then <b>send any link from your phone</b> and your computer downloads it over your home network. The browser extension catches downloads as you click them, so <b>every file lands in BodoDownload.</b></p>
+    </div>
+    <div class="family-shots">
+      <Picture src={deskOcean} widths={[960, 1280]} sizes="(max-width: 900px) 70vw, 760px" formats={['avif', 'webp']} alt="BodoDownload on a computer" loading="lazy" pictureAttributes={{ class: 'fs-desk' }} />
+      <Picture src={phoneOcean} widths={[390, 780]} sizes="260px" formats={['avif', 'webp']} alt="BodoDownload on a phone, paired with the computer" loading="lazy" pictureAttributes={{ class: 'fs-phone' }} />
+    </div>
+  </section>
+
+  <!-- The light half of the page, like the store half of a product page. -->
+  <div class="light">
+    <section class="cmpx wrapx" id="compare" aria-labelledby="compare-h">
+      <div class="sec-head-row">
+        <h2 class="h-sec reveal" id="compare-h">BodoDownload vs. IDM</h2>
+        <a class="arrow-link reveal" href="#faq">Questions <span aria-hidden="true">›</span></a>
+      </div>
+      <p class="sec-lead reveal">Internet Download Manager made fast downloads popular on Windows. BodoDownload does the same job, everywhere you are.</p>
+      {IDM_BENCH && (
+        <figure class="race">
+          <figcaption>{IDM_BENCH.file} · {IDM_BENCH.network}</figcaption>
+          <div class="race-row"><span>BodoDownload</span><b style={`--w:${(IDM_BENCH.bodoSeconds / Math.max(IDM_BENCH.bodoSeconds, IDM_BENCH.idmSeconds)) * 100}%`}></b><span>{fmt(IDM_BENCH.bodoSeconds)} s</span></div>
+          <div class="race-row"><span>IDM {IDM_BENCH.idmVersion}</span><b style={`--w:${(IDM_BENCH.idmSeconds / Math.max(IDM_BENCH.bodoSeconds, IDM_BENCH.idmSeconds)) * 100}%`}></b><span>{fmt(IDM_BENCH.idmSeconds)} s</span></div>
+        </figure>
+      )}
+      <div class="cmpx-card reveal">
+        <div class="cmpx-cols" role="table" aria-label="BodoDownload compared with Internet Download Manager">
+          <div class="cmpx-row cmpx-headrow" role="row">
+            <span role="columnheader"><span class="sr">Feature</span></span>
+            <span role="columnheader">BodoDownload</span>
+            <span role="columnheader">IDM</span>
+          </div>
+          {compare.map((r) => (
+            <div class="cmpx-row" role="row">
+              <span role="rowheader">{r.label}</span>
+              {[r.bodo, r.idm].map((c) => (
+                <span role="cell">
+                  {c === true ? <span class="yes" aria-label="Yes">✓</span> : c === false ? <span class="no" aria-label="No">—</span> : c}
+                </span>
+              ))}
+            </div>
           ))}
         </div>
-      ))}
-    </div>
-    <p class="fine">IDM details from internetdownloadmanager.com, December 2026. IDM is a trademark of Tonec Inc.</p>
-  </section>
+      </div>
+      <p class="fine">IDM details from internetdownloadmanager.com, December 2026. IDM is a trademark of Tonec Inc.</p>
+    </section>
 
-  <!-- The product, growing into view. -->
-  <section class="show wrap" aria-labelledby="show-h">
-    <h2 class="h2" id="show-h">Paste a link. That’s it.</h2>
-    <p class="lede">One box at the top takes any link. The queue runs by itself, and anything that needs you waits in one place with one button to fix it.</p>
-    <div class="zoom">
-      <Picture src={desktop} formats={['avif', 'webp']} widths={[640, 960, 1280, 1920]} sizes="(min-width: 1160px) 1120px, 92vw"
-        alt="BodoDownload on a computer: two files downloading at 84 and 12 MB/s, two that need attention, and 2 minutes left in total." />
-    </div>
-  </section>
+    <section class="dl wrapx" id="download" aria-labelledby="download-h">
+      <div class="sec-head-row">
+        <h2 class="h-sec reveal" id="download-h">Get BodoDownload.</h2>
+        <a class="arrow-link reveal" href={SITE.releases}>All releases <span aria-hidden="true">›</span></a>
+      </div>
+      <p class="sec-lead reveal">Free for personal use, with no account. Pick your system.</p>
+      <div class="reveal"><DownloadCards /></div>
+    </section>
 
-  <section class="section wrap" id="download" aria-labelledby="download-h">
-    <div class="section-head">
-      <p class="kicker">Download</p>
-      <h2 class="h2" id="download-h">Get BodoDownload.</h2>
-      <p class="lede">Free for personal use, with no account. Pick your system.</p>
-    </div>
-    <DownloadCards />
-  </section>
+    <section class="values wrapx" aria-labelledby="values-h">
+      <h2 class="h-sec reveal" id="values-h">Our values lead the way.</h2>
+      <ul class="values-grid" role="list">
+        <li class="value reveal"><span class="value-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" /></svg></span><h3>Private by design.</h3><p>No analytics, no crash reporting, no account. Your downloads and settings stay on your device.</p><a href="/privacy/">Read the privacy policy ›</a></li>
+        <li class="value reveal"><span class="value-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5" /></svg></span><h3>Open to read.</h3><p>Every line of the app and its engine is public, so you can check exactly what it does.</p><a href={SITE.source}>See the source ›</a></li>
+        <li class="value reveal"><span class="value-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-9.3-9A5.2 5.2 0 0 1 12 6a5.2 5.2 0 0 1 9.3 6c-2.3 4.6-9.3 9-9.3 9z" /></svg></span><h3>Free for people.</h3><p>Free for personal use, with no ads, no upsells and no trial that runs out.</p><a href="/terms/">Read the terms ›</a></li>
+      </ul>
+    </section>
 
-  <section class="section wrap" aria-labelledby="faq-h">
-    <div class="section-head">
-      <p class="kicker">Questions</p>
-      <h2 class="h2" id="faq-h">Good to know.</h2>
-    </div>
-    <div class="faq">
-      {faq.map(({ q, a }) => (
-        <details>
-          <summary><h3>{q}</h3></summary>
-          <p>{a}</p>
-        </details>
-      ))}
-    </div>
-  </section>
+    <section class="faqx wrapx" id="faq" aria-labelledby="faq-h">
+      <h2 class="h-sec reveal" id="faq-h">Good to know.</h2>
+      <div class="faq">
+        {faq.map(({ q, a }) => (
+          <details>
+            <summary><h3>{q}</h3><span class="faq-plus" aria-hidden="true"></span></summary>
+            <p>{a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <section class="notes wrapx" aria-label="Footnotes">
+      <ol>
+        <li id="fn-1">Measured on a Mac mini (macOS 27.2, APFS) with the release engine. A local test server limited every connection to 2 MiB/s. 256 MiB file, every result checked with SHA-256. 8 connections: 16.04 s, 16: 8.04 s, 32: 4.07 s, 64: 2.07 s. Servers without a per-connection limit gain less.</li>
+        <li id="fn-2">Same Mac, 1 GiB file over a local loopback connection, eight connections each, median of the trials: BodoDownload 0.474 s, Mister Download Manager v0.5.2 1.386 s.</li>
+        <li id="fn-3">Same Mac, a 68,196,737-byte public download from dl.google.com, eight connections, four alternating trials each: median 1.023 s versus 1.254 s. Your speed depends on your network and the server.</li>
+      </ol>
+    </section>
+  </div>
 </Base>
 
-<script is:inline>
-  // Point the main button at the visitor's own system. Without JavaScript it scrolls to all four.
-  (() => {
-    const ua = navigator.userAgent;
-    const os = /Android/i.test(ua) ? 'android' : /Win/i.test(ua) ? 'windows' : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) ? 'mac' : /Linux/i.test(ua) ? 'linux' : null;
-    if (!os) return;
-    const card = document.querySelector(`.dl-card[data-os="${os}"]`);
-    const btn = document.getElementById('primary-download');
-    if (!card || !btn) return;
-    card.setAttribute('data-match', '');
-    btn.href = card.getAttribute('href');
-    btn.textContent = `Download for ${card.querySelector('.dl-name').textContent}`;
-  })();
-
-  // Highlights: the active dot's fill is a CSS animation; when it ends, the next card comes in.
-  // It plays only while on screen, stops for good once the visitor takes over, and never
-  // plays on its own for reduced motion.
-  (() => {
-    const track = document.getElementById('hl-track');
-    const controls = document.getElementById('hl-controls');
-    const play = document.getElementById('hl-play');
-    if (!track || !controls || !play) return;
-    const cards = [...track.querySelectorAll('.hl-card')];
-    const dots = [...controls.querySelectorAll('.dot')];
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let index = 0, wanted = !reduce, onScreen = false, auto = false;
-
-    const sync = () => {
-      const paused = !(wanted && onScreen);
-      controls.toggleAttribute('data-paused', paused);
-      play.setAttribute('aria-label', wanted ? 'Pause highlights' : 'Play highlights');
-    };
-    const mark = (i) => {
-      index = i;
-      dots.forEach((d, n) => (n === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current')));
-      cards.forEach((c, n) => c.toggleAttribute('data-active', n === i));
-    };
-    const go = (i) => {
-      auto = true;
-      const card = cards[(i + cards.length) % cards.length];
-      track.scrollTo({ left: card.offsetLeft - parseFloat(getComputedStyle(track).scrollPaddingLeft || '0'), behavior: reduce ? 'auto' : 'smooth' });
-      mark(cards.indexOf(card));
-      setTimeout(() => (auto = false), 700);
-    };
-
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting && !auto) mark(cards.indexOf(e.target));
-    }, { root: track, threshold: 0.6 });
-    cards.forEach((c) => io.observe(c));
-    new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; sync(); }, { threshold: 0.35 }).observe(track);
-
-    controls.addEventListener('animationend', (e) => { if (e.target.classList.contains('dot')) go(index + 1); });
-    dots.forEach((d, n) => d.addEventListener('click', () => go(n)));
-    play.addEventListener('click', () => { wanted = !wanted; sync(); });
-    // Swiping or scrolling the track by hand hands control to the visitor.
-    ['pointerdown', 'wheel', 'keydown'].forEach((t) => track.addEventListener(t, () => { wanted = false; sync(); }, { passive: true }));
-
-    mark(0);
-    sync();
-  })();
+<script>
+  import '../scripts/landing';
 </script>
-
-<style>
-  /* Hero */
-  .hero { position: relative; min-height: calc(100svh - 72px); display: grid; align-items: end; overflow: hidden; isolation: isolate; }
-  .stage { position: absolute; inset: 0; z-index: -1; display: grid; justify-items: center; }
-  .lamp {
-    position: absolute; top: 4%; width: 96px; height: 22px; border-radius: 50%;
-    background: #f6ffe4; box-shadow: 0 0 40px 14px rgba(230, 255, 190, 0.55), 0 0 120px 40px rgba(198, 243, 109, 0.25);
-  }
-  .beam {
-    position: absolute; top: 5%; height: 62%; width: min(560px, 90vw);
-    background: linear-gradient(to bottom, rgba(240, 255, 210, 0.42), rgba(198, 243, 109, 0.12) 62%, transparent);
-    clip-path: polygon(45% 0, 55% 0, 100% 100%, 0 100%); filter: blur(14px);
-  }
-  .hero-art { position: absolute; top: 27%; }
-  .hero-art :global(svg) { width: clamp(220px, 28vw, 360px); height: auto; filter: drop-shadow(0 30px 60px rgba(198, 243, 109, 0.18)); }
-  .floor {
-    position: absolute; top: calc(27% + clamp(200px, 25vw, 320px)); width: min(620px, 92vw); height: 70px; border-radius: 50%;
-    background: radial-gradient(closest-side, rgba(198, 243, 109, 0.22), transparent);
-  }
-  .hero-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; padding-bottom: 48px; }
-  .kicker { font-size: clamp(17px, 1.6vw, 21px); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
-  h1 { font-size: clamp(52px, 7.4vw, 96px); line-height: 1.04; font-weight: 700; letter-spacing: -0.055em; margin-top: 4px; }
-  .buy {
-    display: flex; align-items: center; gap: 22px; padding: 12px 12px 12px 22px; border-radius: 20px;
-    background: rgba(40, 40, 42, 0.72); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-    font-size: 14px; line-height: 1.35; color: var(--ink-2);
-  }
-  .buy .btn { white-space: nowrap; }
-
-  /* Hero entrance: the light comes on, then the octopus and the line. Marketing, rare: longer is fine. */
-  @keyframes light { from { opacity: 0; } }
-  @keyframes land { from { opacity: 0; transform: translateY(28px) scale(0.96); } }
-  .lamp, .beam, .floor { animation: light 1.1s var(--ease-out) backwards; }
-  .beam { animation-delay: 120ms; }
-  .floor { animation-delay: 380ms; }
-  .hero-art { animation: land 900ms var(--ease-out) 260ms backwards; }
-  .hero-title { animation: land 800ms var(--ease-out) 460ms backwards; }
-  .buy { animation: land 800ms var(--ease-out) 560ms backwards; }
-
-  /* As the page scrolls on, the stage dims and sinks a little. */
-  @supports (animation-timeline: scroll()) {
-    @keyframes stage-out { to { opacity: 0.25; transform: translateY(-6%) scale(0.94); } }
-    .stage { animation: stage-out linear both; animation-timeline: scroll(root); animation-range: 0 100svh; }
-  }
-
-  /* Highlights */
-  .highlights { padding-top: 120px; background: #101011; padding-bottom: 72px; }
-  .hl-head { margin-bottom: 36px; }
-  .hl-track {
-    --pad: max(20px, (100vw - var(--wrap)) / 2);
-    overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--pad);
-    scrollbar-width: none; overscroll-behavior-x: contain;
-  }
-  .hl-track::-webkit-scrollbar { display: none; }
-  .hl-track ul { display: flex; gap: 20px; padding: 0 var(--pad); margin: 0; list-style: none; width: max-content; }
-  .hl-card {
-    position: relative; scroll-snap-align: start; width: min(880px, 84vw); aspect-ratio: 16 / 10; border-radius: 28px;
-    background: radial-gradient(120% 90% at 50% 100%, #1f2a10 0%, #121213 60%); overflow: hidden;
-    display: flex; flex-direction: column; align-items: center;
-  }
-  .hl-cap { max-width: 520px; padding: 40px 28px 0; text-align: center; font-size: clamp(17px, 1.7vw, 22px); line-height: 1.35; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
-  .hl-art { flex: 1; width: 100%; display: grid; place-items: center; padding: 24px 32px 0; min-height: 0; }
-
-  .lanes { width: min(620px, 100%); display: grid; gap: 10px; }
-  .lane { position: relative; height: 18px; border-radius: 99px; background: #262628; overflow: hidden; }
-  .lane::before {
-    content: ''; position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(var(--at));
-    animation: fill var(--d) linear infinite; animation-play-state: paused;
-  }
-  .hl-card[data-active] .lane::before { animation-play-state: running; }
-  @keyframes fill { from { transform: scaleX(0.04); } to { transform: scaleX(1); } }
-
-  .hl-art :global(.hl-shot) { width: 100%; max-width: 760px; height: auto; border-radius: 18px 18px 0 0; align-self: end; box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.5); }
-  .hl-paste .hl-art, .hl-phone .hl-art { place-items: end center; padding-bottom: 0; }
-  .hl-art :global(.hl-phone) { width: 260px; height: auto; border-radius: 34px 34px 0 0; border: 7px solid #2c2c2e; border-bottom: 0; transform: translateY(12%); }
-
-  .resume { width: min(620px, 100%); display: grid; gap: 18px; }
-  .resume-num { font-size: clamp(64px, 9vw, 120px); font-weight: 700; letter-spacing: -0.06em; line-height: 1; }
-  .resume-bar { position: relative; height: 22px; border-radius: 99px; background: #262628; overflow: hidden; }
-  .resume-bar i { position: absolute; inset: 0 38% 0 0; background: var(--accent); }
-  .resume-bar b { position: absolute; top: 0; bottom: 0; left: 62%; width: 4px; background: #000; }
-  .resume-legend { display: flex; justify-content: space-between; font-size: 14px; color: var(--mute); }
-
-  .private { display: flex; align-items: center; gap: 40px; }
-  .private ul { margin: 0; padding: 0; list-style: none; font-size: clamp(26px, 3.4vw, 44px); font-weight: 700; letter-spacing: -0.04em; line-height: 1.15; }
-  .private li:nth-child(2) { color: var(--ink-2); }
-  .private li:nth-child(3) { color: var(--mute); }
-
-  .hl-controls { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 28px; }
-  .dots { display: flex; padding: 0 12px; height: 56px; align-items: center; border-radius: 99px; background: rgba(66, 66, 69, 0.72); }
-  /* Each dot is a 24px target; the visible pill is drawn inside it. */
-  .dot { position: relative; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; transition: width 320ms var(--ease-out); }
-  .dot::before, .dot::after { content: ''; position: absolute; left: 8px; right: 8px; top: 8px; height: 8px; border-radius: 99px; }
-  .dot::before { background: #a1a1a6; transition: background-color 200ms ease; }
-  .dot[aria-current] { width: 64px; }
-  .dot[aria-current]::before { background: #6e6e73; }
-  .dot::after { display: none; }
-  .dot[aria-current]::after { display: block; background: #f5f5f7; transform-origin: left; animation: dot-fill 5s linear both; }
-  .hl-controls[data-paused] .dot[aria-current]::after { animation-play-state: paused; }
-  @keyframes dot-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-  .play {
-    width: 56px; height: 56px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
-    background: rgba(66, 66, 69, 0.72); color: var(--ink); transition: transform var(--dur-press) var(--ease-out);
-  }
-  .play:active { transform: scale(0.94); }
-  .play .i-play, .hl-controls[data-paused] .play .i-pause { display: none; }
-  .hl-controls[data-paused] .play .i-play { display: block; }
-
-  /* Pitch */
-  .pitch { padding-top: 160px; text-align: center; }
-  .pitch .kicker { color: var(--mute); }
-  .pitch h2 { margin-top: 18px; font-size: clamp(48px, 8vw, 96px); line-height: 1.04; font-weight: 700; letter-spacing: -0.055em; }
-  .glow { max-width: 760px; margin: 36px auto 0; font-size: clamp(19px, 2vw, 22px); line-height: 1.5; color: var(--mute); text-wrap: pretty; }
-  .glow b { font-weight: 600; color: var(--ink); }
-  @supports (animation-timeline: view()) {
-    @keyframes dim-in { from { color: #3a3a3c; } }
-    .glow, .glow b { animation: dim-in linear both; animation-timeline: view(); animation-range: entry 40% cover 45%; }
-  }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin: 72px auto 0; padding-top: 56px; border-top: 1px solid var(--line); max-width: 980px; }
-  .stats dt { font-size: 15px; color: var(--mute); }
-  .stats dd { margin: 4px 0 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
-  .stats strong { font-size: clamp(40px, 5vw, 56px); letter-spacing: -0.05em; color: var(--accent); }
-  .stats .note { margin-top: 6px; font-size: 14px; font-weight: 400; color: var(--mute); letter-spacing: 0; }
-
-  /* Compare */
-  .compare { padding-top: 160px; display: grid; gap: 14px; }
-  .compare .kicker { color: var(--mute); }
-  .compare .lede { max-width: 640px; }
-  .race { margin: 32px 0 8px; display: grid; gap: 16px; padding: 32px; border-radius: 28px; background: var(--surface); }
-  .lane-row { display: grid; grid-template-columns: 140px 1fr 70px; align-items: center; gap: 16px; font-weight: 600; }
-  .track { height: 14px; border-radius: 99px; background: var(--fill); overflow: hidden; }
-  .track i { display: block; height: 100%; border-radius: inherit; transform-origin: left; }
-  .track .bodo { background: var(--accent); transform: scaleX(var(--t)); }
-  .track .idm { background: #6e6e73; }
-  .time { text-align: right; font-variant-numeric: tabular-nums; }
-  .race figcaption { font-size: 13px; color: var(--mute); }
-  @supports (animation-timeline: view()) {
-    @keyframes race { from { transform: scaleX(0); } }
-    .track i { animation: race linear both; animation-timeline: view(); animation-range: entry 60% cover 40%; }
-  }
-
-  .table { margin-top: 32px; border-radius: 28px; background: var(--surface); padding: 8px 32px; }
-  .row { display: grid; grid-template-columns: 1fr 200px 200px; gap: 16px; align-items: center; min-height: 60px; padding-block: 12px; border-top: 1px solid var(--line); font-size: 16px; }
-  .row.head { border-top: 0; font-weight: 700; font-size: 17px; }
-  .row [role='cell'], .row.head [role='columnheader'] { text-align: center; justify-self: center; }
-  .row [role='rowheader'] { color: var(--ink-2); }
-  .row .us { color: var(--ink); font-weight: 600; }
-  .row.head .us { color: var(--accent); }
-  .yes { color: var(--accent); }
-  .no { color: #5a5a5e; font-weight: 700; }
-  .fine { font-size: 13px; color: var(--mute); margin-top: 6px; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-  /* Product shot, scaling up as it arrives. */
-  .show { padding-top: 160px; text-align: center; display: grid; justify-items: center; gap: 16px; }
-  .show .lede { max-width: 640px; }
-  .zoom { margin-top: 40px; width: 100%; border-radius: 28px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 40px 120px rgba(198, 243, 109, 0.08); }
-  .zoom :global(img) { width: 100%; height: auto; }
-  @supports (animation-timeline: view()) {
-    @keyframes grow { from { transform: scale(0.86); opacity: 0.4; } }
-    .zoom { animation: grow linear both; animation-timeline: view(); animation-range: entry 0% cover 45%; }
-  }
-
-  .section .kicker { color: var(--mute); }
-  .faq { display: grid; gap: 10px; max-width: 860px; }
-  details { border-radius: 18px; background: var(--surface); }
-  summary { list-style: none; cursor: pointer; padding: 20px 56px 20px 24px; position: relative; }
-  summary::-webkit-details-marker { display: none; }
-  summary h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-  summary::after { content: ''; position: absolute; right: 24px; top: 50%; width: 10px; height: 10px; border-right: 2px solid var(--mute); border-bottom: 2px solid var(--mute); transform: translateY(-70%) rotate(45deg); transition: transform 200ms var(--ease-out); }
-  details[open] summary::after { transform: translateY(-30%) rotate(-135deg); }
-  details p { padding: 0 24px 22px; color: var(--ink-2); }
-
-  @media (hover: hover) and (pointer: fine) {
-    .dot:not([aria-current]):hover::before { background: #d2d2d7; }
-    .play:hover { background: rgba(86, 86, 90, 0.8); }
-  }
-
-  @media (max-width: 760px) {
-    .hero-foot { flex-direction: column; align-items: stretch; padding-bottom: 28px; }
-    .hero-art { top: 22%; }
-    .floor { top: calc(22% + 200px); }
-    .buy { justify-content: space-between; }
-    .buy-os { display: none; }
-    .hl-card { aspect-ratio: 4 / 5; }
-    .hl-cap { padding-top: 28px; }
-    .private { flex-direction: column; gap: 20px; }
-    .private :global(svg) { width: 140px; }
-    .stats { grid-template-columns: 1fr; gap: 28px; }
-    .pitch, .compare, .show { padding-top: 112px; }
-    .table { padding: 4px 18px; }
-    .row { grid-template-columns: 1fr 88px 88px; gap: 8px; font-size: 15px; }
-    .row.head { font-size: 14px; }
-    .lane-row { grid-template-columns: 1fr 60px; }
-    .lane-row .track { grid-column: 1 / -1; grid-row: 2; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .lamp, .beam, .floor, .hero-art, .hero-title, .buy { animation: light 600ms ease backwards; }
-    .stage, .zoom, .glow, .glow b, .track i { animation: none; }
-    .lane::before, .dot[aria-current]::after { animation: none; }
-    .dot[aria-current]::after { transform: scaleX(1); }
-    .dot, .dot::before, .play, summary::after { transition: none; }
-    .play:active { transform: none; }
-  }
-</style>

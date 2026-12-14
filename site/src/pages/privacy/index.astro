@@ -11,7 +11,7 @@ const description = 'BodoDownload has no account, no analytics and no tracking. 
     <p class="updated">Updated {updated}</p>
 
     <p>
-      This policy covers the BodoDownload apps for Windows, macOS, Linux and Android, the BodoDownload browser extension, and
+      This policy covers the BodoDownload apps for Windows, macOS, Linux, Android, iPhone and iPad, the BodoDownload browser extension, and
       this website, bododownload.com. {SITE.company} (“we”) makes them and is responsible for them.
     </p>
 
@@ -23,7 +23,7 @@ const description = 'BodoDownload has no account, no analytics and no tracking. 
     <h2>What the app connects to</h2>
     <ul>
       <li><strong>The servers you download from.</strong> When you add a link, the app connects to that link’s server to fetch the file. That server sees your IP address, as it would if you downloaded the file in a browser.</li>
-      <li><strong>Your own devices, if you pair them.</strong> Pairing connects your phone and computer directly over your local network. Links and files you send between them go device to device, encrypted, and never through us.</li>
+      <li><strong>Your own devices, if you pair them.</strong> When you send a file link to a paired computer, it downloads the file directly from the source and reports progress to your device. Links, progress updates and any file copies you choose to share travel over an encrypted connection on your local network. They never pass through ByBodo.</li>
       <li><strong>Updates.</strong> The app checks GitHub Releases for a signed list of available versions. Direct desktop installs can download updates in the background. Store editions may also check the store for an available version. These services receive your IP address and request details. The app compares versions on your device without sending your download links or history.</li>
     </ul>
 
@@ -42,6 +42,17 @@ const description = 'BodoDownload has no account, no analytics and no tracking. 
       <li><strong>Nearby devices / local network</strong> (on newer Android versions), only to reach a computer you paired with.</li>
     </ul>
 
+    <h2>On iPhone and iPad</h2>
+    <p>
+      The app asks for camera access to scan a pairing code and local network access to reach your computer.
+      You can enter the code by hand instead of using the camera.
+    </p>
+    <p>
+      BodoDownload checks available space before starting a download of a known size. It stores downloads in the app
+      and excludes that folder from device backups. If you choose <strong>Save to Files</strong>, iOS saves a separate
+      copy to the location you select. If you choose a cloud provider, that provider handles the copy.
+    </p>
+
     <h2>The browser extension</h2>
     <p>
       Catch downloads is on by default. The extension checks each new download’s URL, name, size, status and safety
@@ -55,7 +66,7 @@ const description = 'BodoDownload has no account, no analytics and no tracking. 
       can recover an interrupted handoff. It clears the temporary record when the handoff or recovery finishes.
     </p>
     <p>
-      The extension doesn’t send this information to ByBodo, read the contents of web pages or access your passwords.
+      The extension handles file links and download events locally. It doesn’t send them to ByBodo, read the rest of the page or track your typing.
     </p>
 
     <h2>This website</h2>

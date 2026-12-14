@@ -45,11 +45,10 @@ if (!available.length) throw new Error('No release packages match BODODOWNLOAD_P
   </details>
 </section>
 <p class="dl-note">
+  The iPhone and iPad app is in testing. You can <a href={`${SITE.source}/blob/main/docs/ios.md`}>build it from source</a>.
   {other.length ? (
     <>Using {new Intl.ListFormat('en', { type: 'disjunction' }).format(other)}? You can <a href={SITE.source}>build from source</a> while we prepare the installer.</>
-  ) : (
-    <>Prefer to <a href={SITE.source}>build from source</a>? The code is on GitHub.</>
-  )}
+  ) : null}
 </p>
 
 <style>

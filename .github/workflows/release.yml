@@ -435,9 +435,26 @@ jobs:
           $version = (Get-Item $setup[0]).VersionInfo.ProductVersion
           if ($version -notlike "$env:VERSION*") { throw "the installer is version $version, not $env:VERSION" }
           $suffix = ''
+          # Tauri restores the unsigned Cargo output. Check the executable inside NSIS.
+          # Unpack the full 7-Zip CLI locally because 7zr alone cannot read NSIS.
+          $check = Join-Path $env:RUNNER_TEMP 'check-nsis'
+          New-Item -ItemType Directory -Path $check | Out-Null
+          $tools = @{
+            '7zr.exe' = 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc'
+            '7z2606-x64.exe' = '9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec'
+          }
+          foreach ($name in $tools.Keys) {
+            $path = Join-Path $check $name
+            Invoke-WebRequest "https://github.com/ip7z/7zip/releases/download/26.06/$name" -OutFile $path -MaximumRetryCount 2
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash -ne $tools[$name]) { throw "Unexpected hash for $name" }
+          }
+          & "$check\7zr.exe" e -y "-o$check" "$check\7z2606-x64.exe" 7z.exe 7z.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Could not unpack 7-Zip' }
+          & "$check\7z.exe" e -tNsis -y "-o$check" $setup[0].FullName bododownload.exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath "$check\bododownload.exe" -PathType Leaf)) { throw 'Could not extract bododownload.exe from NSIS' }
           if ($env:SIGNED -eq '1') {
-            foreach ($f in @($setup[0].FullName, "$bundle\bododownload.exe")) {
-              $s = Get-AuthenticodeSignature $f
+            foreach ($f in @($setup[0].FullName, "$check\bododownload.exe")) {
+              $s = Get-AuthenticodeSignature -LiteralPath $f
               if ($s.Status -ne 'Valid') { throw "$f`: the signature reads $($s.Status)" }
               Write-Output "$f signed by $($s.SignerCertificate.Subject)"
             }

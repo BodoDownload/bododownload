@@ -22,7 +22,12 @@ pub(crate) mod desktop {
     use tokio::time::Instant;
 
     #[derive(Default)]
-    pub(crate) struct Inbox(Mutex<Offers>);
+    pub(crate) struct Inbox {
+        offers: Mutex<Offers>,
+        // A server can refuse a request before add_with_expected_length returns.
+        // Serialize failure reporting with the decision to return it to Chrome.
+        pub(crate) admission: tokio::sync::Mutex<()>,
+    }
 
     #[derive(Default)]
     struct Offers {
@@ -41,7 +46,7 @@ pub(crate) mod desktop {
         }
 
         fn enqueue(&self, offer: Offer) {
-            let mut offers = self.0.lock().expect("browser inbox poisoned");
+            let mut offers = self.offers.lock().expect("browser inbox poisoned");
             offers.pending.retain(Offer::is_live);
             if offers
                 .pending
@@ -59,7 +64,7 @@ pub(crate) mod desktop {
         }
 
         pub(crate) fn next(&self) -> Option<IncomingDownload> {
-            let mut offers = self.0.lock().expect("browser inbox poisoned");
+            let mut offers = self.offers.lock().expect("browser inbox poisoned");
             if offers.active.as_ref().is_some_and(Offer::is_live) {
                 return None;
             }
@@ -76,8 +81,31 @@ pub(crate) mod desktop {
             })
         }
 
+        pub(crate) async fn reportable_failure(
+            &self,
+            engine: &Engine,
+            id: &str,
+        ) -> Option<Download> {
+            let failed = engine.download(id).ok()?;
+            let pending = {
+                let offers = self.offers.lock().expect("browser inbox poisoned");
+                offers.claiming
+                    && offers
+                        .active
+                        .as_ref()
+                        .is_some_and(|offer| offer.captured && offer.url == failed.url)
+            };
+            if pending {
+                drop(self.admission.lock().await);
+            }
+            engine
+                .download(id)
+                .ok()
+                .filter(|job| job.state == DownloadState::Failed)
+        }
+
         pub(crate) fn is_active(&self, id: &str) -> bool {
-            let offers = self.0.lock().expect("browser inbox poisoned");
+            let offers = self.offers.lock().expect("browser inbox poisoned");
             offers
                 .active
                 .as_ref()
@@ -85,7 +113,7 @@ pub(crate) mod desktop {
         }
 
         pub(crate) fn claim(&self, id: &str) -> Option<Offer> {
-            let mut offers = self.0.lock().expect("browser inbox poisoned");
+            let mut offers = self.offers.lock().expect("browser inbox poisoned");
             if offers.claiming {
                 return None;
             }
@@ -100,7 +128,7 @@ pub(crate) mod desktop {
         }
 
         pub(crate) fn restore(&self, offer: &Offer) {
-            let mut offers = self.0.lock().expect("browser inbox poisoned");
+            let mut offers = self.offers.lock().expect("browser inbox poisoned");
             if offers
                 .active
                 .as_ref()
@@ -113,7 +141,7 @@ pub(crate) mod desktop {
         /// The native close button cancels only the visible offer. The person never
         /// saw any of the pending offers, so return those to the browser.
         pub(crate) fn close_window(&self) -> bool {
-            let mut offers = self.0.lock().expect("browser inbox poisoned");
+            let mut offers = self.offers.lock().expect("browser inbox poisoned");
             if let Some(offer) = offers.active.take() {
                 let _ = offer.finish("cancelled");
             }
@@ -126,7 +154,7 @@ pub(crate) mod desktop {
         /// A second launch can deliver another offer between the last frontend
         /// check and window teardown. Once committed to exit, decline later arrivals.
         pub(crate) fn idle(&self, exiting: bool) -> bool {
-            let mut offers = self.0.lock().expect("browser inbox poisoned");
+            let mut offers = self.offers.lock().expect("browser inbox poisoned");
             if offers
                 .active
                 .iter()
@@ -160,15 +188,20 @@ pub(crate) mod desktop {
                 let _ = offer.finish("cancelled");
                 return None;
             }
-            if download.state == DownloadState::Failed
-                || matches!((offer.total_bytes, download.total_bytes), (Some(a), Some(b)) if a != b)
+            // A right-click offer has no paused Chrome request. Keep errors
+            // retriable in the app when there is nothing to return to Chrome.
+            if offer.captured
+                && (download.state == DownloadState::Failed
+                    || matches!((offer.total_bytes, download.total_bytes), (Some(a), Some(b)) if a != b))
             {
                 break;
             }
-            if matches!(
-                download.state,
-                DownloadState::Preparing | DownloadState::Downloading
-            ) && download.bytes_written == 0
+            if offer.captured
+                && matches!(
+                    download.state,
+                    DownloadState::Preparing | DownloadState::Downloading
+                )
+                && download.bytes_written == 0
                 && Instant::now() < deadline
             {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -181,7 +214,11 @@ pub(crate) mod desktop {
         }
         // The host may have disconnected, or the window may have closed while
         // the queue was being saved. Never keep an unacknowledged job running.
-        let _ = engine.cancel(id);
+        if engine.cancel(id).is_ok() {
+            // This attempt never became an app download. Discard its canceled
+            // entry without touching a completed file or user-owned history.
+            let _ = engine.remove(id);
+        }
         let _ = offer.finish("declined");
         None
     }
@@ -279,6 +316,7 @@ pub(crate) mod desktop {
         async fn refusal_or_wrong_length_returns_the_offer_to_the_browser() {
             for response in [
                 "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
+                "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n",
                 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nlogin",
             ] {
                 let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -286,6 +324,12 @@ pub(crate) mod desktop {
                 let mut offer = Offer::fixture(dir.path());
                 offer.url = format!("http://{}/file", server.local_addr().unwrap());
                 let engine = Engine::open(dir.path().join("state")).unwrap();
+                let inbox = Inbox::default();
+                inbox.enqueue(offer.clone());
+                assert!(inbox.next().is_some());
+                let guard = inbox.admission.lock().await;
+                assert!(inbox.claim(&offer.id).is_some());
+                let mut events = engine.transfer_events();
                 let job = add(&engine, &dir, &offer).await;
                 let origin = tokio::spawn(async move {
                     let (mut client, _) = server.accept().await.unwrap();
@@ -293,14 +337,24 @@ pub(crate) mod desktop {
                     assert!(client.read(&mut buf).await.unwrap() > 0);
                     client.write_all(response.as_bytes()).await.unwrap();
                 });
-                let receipt = tokio::time::timeout(
-                    Duration::from_secs(3),
-                    acknowledge_transfer(&engine, &job.id, &offer),
-                )
-                .await
-                .unwrap();
+                let event = tokio::time::timeout(Duration::from_secs(3), events.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(event.state, DownloadState::Failed);
+                let notification = inbox.reportable_failure(&engine, &event.id);
+                tokio::pin!(notification);
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(10), &mut notification)
+                        .await
+                        .is_err()
+                );
+                let receipt = acknowledge_transfer(&engine, &job.id, &offer).await;
+                drop(guard);
+                assert!(notification.await.is_none());
                 origin.await.unwrap();
                 assert!(receipt.is_none());
+                assert!(engine.list().is_empty());
                 assert_eq!(
                     fs::read_to_string(dir.path().join("result")).unwrap(),
                     "declined"
@@ -320,10 +374,7 @@ pub(crate) mod desktop {
             assert!(acknowledge_transfer(&engine, &job.id, &offer)
                 .await
                 .is_none());
-            assert_eq!(
-                engine.download(&job.id).unwrap().state,
-                DownloadState::Canceled
-            );
+            assert!(engine.list().is_empty());
             assert!(!dir.path().join("result").exists());
         }
 

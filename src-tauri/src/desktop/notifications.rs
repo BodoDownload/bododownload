@@ -53,7 +53,21 @@ pub(super) fn setup(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
             match events.recv().await {
                 Ok(event) => {
                     let all_done = batch.finished(&event);
-                    show_transfer_notification(&app, &event);
+                    if event.state == DownloadState::Failed {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let inbox = app.state::<crate::incoming::desktop::Inbox>();
+                            if inbox
+                                .reportable_failure(&app.state::<Engine>(), &event.id)
+                                .await
+                                .is_some()
+                            {
+                                show_transfer_notification(&app, &event);
+                            }
+                        });
+                    } else {
+                        show_transfer_notification(&app, &event);
+                    }
                     if all_done {
                         let _ = app
                             .notification()

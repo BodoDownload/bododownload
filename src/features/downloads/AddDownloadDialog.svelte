@@ -12,7 +12,7 @@
   } from '$lib/api/downloads';
   import { readError } from '$lib/format/transfer';
 
-  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], compact = false, onSent, onAdded, onBrowserFallback, onUseBrowser }: {
+  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], compact = false, onSent, onAdded, onBrowserFallback }: {
     open: boolean;
     platform: RuntimePlatform | undefined;
     mobile: boolean;
@@ -25,7 +25,6 @@
     onSent?: (item: Sent) => void;
     onAdded: (item: Download) => void;
     onBrowserFallback: () => void;
-    onUseBrowser?: () => void;
   } = $props();
 
   let browserSeconds = $state(0);
@@ -398,9 +397,6 @@
         </div>
 
         <ModalFooter note={platform === 'preview' && !mobile ? 'Simulated transfer' : undefined}>
-          {#if incoming?.captured && onUseBrowser}
-            <Button class="use-browser" disabled={adding || choosingFolder} onclick={onUseBrowser}>Use browser</Button>
-          {/if}
           {#if !mobile}<Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<Button {...props}>
             Cancel
           </Button>{/snippet}</Dialog.Close>{/if}
@@ -410,9 +406,6 @@
 </Modal>
 
 <style>
-  :global(.offer-window .foot) { flex-wrap: wrap; }
-  :global(.offer-window .foot .btn) { padding-inline: 13px; }
-  :global(.offer-window .foot .use-browser) { margin-right: auto; }
   .form-fields.folded :global(.fold) { display: none; }
   details.advanced.flat > summary { display: none; }
   .more { align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 6px 0; border: 0; background: none; font: 600 13px var(--font); color: var(--ink-2); cursor: pointer; text-align: left; }

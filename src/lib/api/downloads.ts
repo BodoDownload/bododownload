@@ -195,8 +195,8 @@ export function acceptBrowserDownload(offerId: string, request: AddRequest): Pro
   return invoke('accept_browser_download', { offerId, request });
 }
 
-export async function declineBrowserDownload(offerId: string, useBrowser = false): Promise<void> {
-  if (native) await invoke('decline_browser_download', { offerId, useBrowser });
+export async function declineBrowserDownload(offerId: string): Promise<void> {
+  if (native) await invoke('decline_browser_download', { offerId });
 }
 
 /** Removes a download from the list. With deleteFile, its output or partial file goes to the Trash. */

@@ -166,6 +166,7 @@ async fn accept_browser_download(
 ) -> Result<Option<Download>, String> {
     let mut request = paths::prepare_download_request(&app, request)?;
     let inbox = app.state::<incoming::desktop::Inbox>();
+    let _admission = inbox.admission.lock().await;
     let Some(offer) = inbox.claim(&offer_id) else {
         return Ok(None);
     };
@@ -185,13 +186,9 @@ async fn accept_browser_download(
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
-fn decline_browser_download(app: AppHandle, offer_id: String, use_browser: Option<bool>) {
+fn decline_browser_download(app: AppHandle, offer_id: String) {
     if let Some(offer) = app.state::<incoming::desktop::Inbox>().claim(&offer_id) {
-        let _ = offer.finish(if use_browser.unwrap_or(false) {
-            "declined"
-        } else {
-            "cancelled"
-        });
+        let _ = offer.finish("cancelled");
     }
 }
 

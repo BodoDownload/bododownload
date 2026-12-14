@@ -16,7 +16,6 @@
   let open = $state(false);
   let anyAccepted = false;
   let handled = false;
-  let useBrowser = false;
   let checking = false;
   let dialog = $state<ReturnType<typeof AddDownloadDialog>>();
   let connections = $state(DEFAULT_REQUEST_LIMIT);
@@ -45,7 +44,6 @@
       readPreferences();
       incoming = draft;
       handled = false;
-      useBrowser = false;
       open = true;
       return;
     }
@@ -59,7 +57,7 @@
     void (async () => {
       if (!handled && draft.offerId) {
         const expired = draft.expiresAtMs != null && Date.now() >= draft.expiresAtMs;
-        await declineBrowserDownload(draft.offerId, useBrowser || expired).catch(console.warn);
+        if (!expired) await declineBrowserDownload(draft.offerId).catch(console.warn);
       }
       incoming = undefined;
       await next();
@@ -73,7 +71,7 @@
     let timer: ReturnType<typeof setTimeout>;
     function withdraw() {
       if (!active || !open || incoming !== draft) return;
-      useBrowser = true;
+      handled = true;
       dialog?.dismissFromBack();
       // A native directory picker or an in-flight submission can defer dismissal.
       clearTimeout(timer);
@@ -117,7 +115,7 @@
 
 <AddDownloadDialog bind:this={dialog} bind:open compact platform="desktop" mobile={false} defaultConnections={connections}
   {incoming} onSent={() => {}} onAdded={() => { handled = anyAccepted = true; }}
-  onUseBrowser={() => { useBrowser = true; open = false; }} onBrowserFallback={() => { handled = true; }} />
+  onBrowserFallback={() => { handled = true; }} />
 
 <style>
   .brand { position: fixed; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 var(--space-5); z-index: 72; }

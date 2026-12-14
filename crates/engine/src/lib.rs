@@ -205,12 +205,13 @@ impl Engine {
             }));
         let builder = if h2_only {
             // Concurrent streams must share the first handshake on a cold pool.
-            // Give the secondary sessions room for two 8 MiB streams in flight
-            // on fast links. Leave the general-purpose client unchanged.
+            // Limit how much the three secondary connections can queue
+            // simultaneously on Windows. Keep room for two streams per session.
+            let stream = if cfg!(windows) { 2 } else { 8 } * 1024 * 1024;
             builder
                 .http2_prior_knowledge()
-                .http2_initial_connection_window_size(16 * 1024 * 1024)
-                .http2_initial_stream_window_size(8 * 1024 * 1024)
+                .http2_initial_connection_window_size(2 * stream)
+                .http2_initial_stream_window_size(stream)
         } else {
             builder
         };

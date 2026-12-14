@@ -530,6 +530,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bododownload-native"
+version = "0.1.0"
+dependencies = [
+ "bododownload-engine",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "brotli"
 version = "9.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

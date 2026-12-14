@@ -8,7 +8,7 @@ Release builds check for an update at launch and every six hours. The transfer q
 | Direct Apple silicon app | Download the signed app archive in the background. Replace the app on the next launch and reopen it. |
 | Linux ARM64 and sideloaded Android ARM64 | Offer the matching versioned Debian package or APK. The user opens the installer. |
 | Google Play | Open the Play listing for the installed package. The Android package manager identifies the installer. |
-| [Mac App Store](mac-app-store.md) | Check Apple's listing and open the App Store. This build excludes the desktop installer. |
+| [Mac App Store](mac-app-store.md) and [iOS](ios.md) | Check Apple's listing and open the App Store. This build excludes the desktop installer. |
 
 The app offers **Restart now** when an update is ready and no transfer is active. The engine checks again before restarting. A normal launch installs the staged update before opening the queue. A launch handling a live browser download defers installation. The user can continue to download and quit normally. A failed installer falls back to the manual package on subsequent checks for that version.
 
@@ -16,7 +16,7 @@ The app offers **Restart now** when an update is ready and no transfer is active
 
 The [Release workflow](release.md) accepts a `minimum_version` input. Use `0.0.0` for optional updates. For example, publishing `1.4.0` with a minimum of `1.2.0` lets people on `1.2.0` or newer defer. Older versions show a required prompt without a Later button. Escape, Android Back and clicking outside cannot dismiss it. This is an in-app policy after a successful check. An offline launch continues to work.
 
-Only raise the minimum after the update is available to affected users. In particular, finish the Google Play rollout first. Mac App Store builds check the store listing for the device's region and require a version only when Apple lists a release meeting the signed minimum. Direct builds ignore releases that omit their platform.
+Only raise the minimum after the update is available to affected users. In particular, finish the Google Play rollout first. Apple store builds check the store listing for the device's region and require a version only when Apple lists a release meeting the signed minimum. Direct builds ignore releases that omit their platform.
 
 ## Release contract
 
@@ -28,6 +28,6 @@ The client reads [latest.json](https://github.com/BodoDownload/bododownload/rele
 * Direct desktop clients verify the package and its signed version before staging and again before installing, using [Tauri's updater](https://v2.tauri.app/plugin/updater/). A cache entry contains the original signed feed and package, written with an atomic rename. Installation consumes the entry once. The automatic package limit is 128 MiB.
 * Other store distributions can set `BODODOWNLOAD_STORE_URL` to their HTTPS listing at compile time. Disable the default desktop updater feature when building a store package.
 
-Update checks send no download list, URLs, or file contents. They make ordinary HTTPS requests to GitHub Releases and, for Mac App Store builds, Apple's software lookup service.
+Update checks send no download list, URLs, or file contents. They make ordinary HTTPS requests to GitHub Releases and, for Apple store builds, Apple's software lookup service.
 
 Run `cargo test --locked -p bododownload updates::` for release policy, signature and cache tests. On macOS also run `cargo test --locked -p bododownload --no-default-features --features mac-app-store updates::` for store version and rollout checks.

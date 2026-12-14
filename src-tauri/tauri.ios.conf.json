@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "plugins": { "updater": null },
+  "bundle": {
+    "resources": null,
+    "iOS": {
+      "developmentTeam": "J4S8Q93R7C",
+      "bundleVersion": "1",
+      "minimumSystemVersion": "15.0"
+    }
+  },
+  "app": {
+    "security": { "capabilities": ["main", "ios-pairing"] },
+    "windows": [{ "label": "main", "title": "BodoDownload" }]
+  }
+}

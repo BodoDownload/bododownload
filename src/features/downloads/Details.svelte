@@ -3,7 +3,7 @@
   import KindTile from '$features/downloads/KindTile.svelte';
   import { IconCopy, IconFolder, IconLink, IconPause, IconPlay, IconRetry, IconSave, IconTrash } from '$lib/icons';
   import { KIND_LABEL, kindOf, secondsLeft, timeLeft } from '$lib/format/flow';
-  import { coverage, progress, sourceHost, units, type Download, type RuntimePlatform } from '$lib/api/downloads';
+  import { coverage, progress, sourceHost, units, type Download, isPhone, type RuntimePlatform } from '$lib/api/downloads';
   import { pausableStates, rateLabel, stateLabels } from '$lib/format/transfer';
 
   let { item, busy, platform, onCommand, onReveal, onCopy, onCancel, onFreshLink }: {
@@ -42,7 +42,7 @@
     <Button variant="primary" disabled={busy} onclick={() => onCommand('resume', item)}><IconRetry size={16} />Retry</Button>
   {:else if item.state === 'completed'}
     <Button variant="primary" disabled={busy} onclick={() => onReveal(item)}>
-      {#if platform === 'android'}<IconSave size={16} />Save to Files…{:else}<IconFolder size={16} />Show in folder{/if}
+      {#if isPhone(platform)}<IconSave size={16} />Save to Files…{:else}<IconFolder size={16} />Show in folder{/if}
     </Button>
   {/if}
   {#if onFreshLink && (item.state === 'failed' || item.state === 'paused')}
@@ -88,7 +88,7 @@
   <dl class="facts">
     <dt>Kind</dt><dd>{KIND_LABEL[kindOf(item.fileName)]}</dd>
     <dt>From</dt><dd>{sourceHost(item.url)}</dd>
-    <dt>Saved to</dt><dd>{platform === 'android' ? 'App storage' : item.directory}</dd>
+    <dt>Saved to</dt><dd>{isPhone(platform) ? 'App storage' : item.directory}</dd>
   </dl>
 </section>
 

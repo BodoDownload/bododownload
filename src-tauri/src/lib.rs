@@ -12,6 +12,8 @@ mod browser_host;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop;
 mod incoming;
+#[cfg(target_os = "ios")]
+mod ios;
 #[cfg(not(target_os = "ios"))]
 mod notification_batch;
 mod lan;
@@ -306,8 +308,7 @@ async fn show_download(
     }
     #[cfg(target_os = "ios")]
     {
-        let _ = (app, engine, id);
-        Err("Opening downloaded files is unavailable on this platform.".into())
+        ios::save_copy(app, completed_file(&engine, &id)?).await.map(|_| ())
     }
 }
 
@@ -321,7 +322,11 @@ async fn save_download_copy(
     {
         android::save_copy(app, completed_file(&engine, &id)?).await
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    {
+        ios::save_copy(app, completed_file(&engine, &id)?).await
+    }
+    #[cfg(desktop)]
     {
         let _ = (app, engine, id);
         Err("Use Show in folder to access the downloaded file.".into())
@@ -351,7 +356,9 @@ pub fn run() {
     #[cfg(desktop_updater)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "android")]
-    let builder = android_notifications::install(builder.plugin(android::init()).plugin(tauri_plugin_barcode_scanner::init()));
+    let builder = android_notifications::install(builder.plugin(android::init()));
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -360,10 +367,17 @@ pub fn run() {
             let directory = paths::state_directory(app)?;
             #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
             let folders = store_folders::Folders::restore(&directory);
+            #[cfg(not(target_os = "ios"))]
             let engine = Engine::open(directory.clone())?;
+            #[cfg(target_os = "ios")]
+            let engine = {
+                let downloads = paths::download_directory(app.handle())?;
+                ios::exclude_from_backup(&downloads)?;
+                Engine::open_in_container(directory.clone(), &downloads)?
+            };
             #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
             app.manage(folders.for_queue(&engine));
-            #[cfg(target_os = "android")]
+            #[cfg(mobile)]
             paths::remove_unlisted_downloads(app.handle(), &engine);
             app.manage(engine.clone());
             app.manage(lan::Devices::new(directory));

@@ -69,7 +69,7 @@
   .head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: 6px; }
   .title { flex: 1; font-size: 20px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
 
-  .full-page { inset: 0; left: 0; top: 0; transform: none; width: auto; max-height: none; height: auto; overscroll-behavior: contain; border-radius: 0; padding: calc(env(safe-area-inset-top) + 12px) var(--space-4) calc(24px + var(--keyboard-inset, 0px)); background: var(--bg); box-shadow: none; animation: page-in var(--dur-drawer) var(--ease-drawer); }
+  .full-page { inset: 0; left: 0; top: 0; transform: none; width: auto; max-height: none; height: auto; overscroll-behavior: contain; border-radius: 0; padding: calc(env(safe-area-inset-top) + 12px) calc(var(--space-4) + env(safe-area-inset-right)) calc(24px + var(--keyboard-inset, 0px)) calc(var(--space-4) + env(safe-area-inset-left)); background: var(--bg); box-shadow: none; animation: page-in var(--dur-drawer) var(--ease-drawer); }
   .full-page .head { gap: 10px; margin-bottom: 0; }
   .full-page .title { flex: none; font-size: 22px; }
   @keyframes page-in { from { transform: translateX(100%); } }

@@ -62,6 +62,7 @@ impl Devices {
 
 /// The address this device has on the local network: the one the OS would use to reach a
 /// private address. Connecting a UDP socket sends nothing.
+#[cfg(desktop)]
 fn local_address() -> Option<std::net::Ipv4Addr> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.168.255.254:9").ok()?;
@@ -76,7 +77,7 @@ fn local_address() -> Option<std::net::Ipv4Addr> {
 pub(crate) fn lan_device_name() -> String {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        if cfg!(target_os = "ios") { "iPhone".into() } else { "Android phone".into() }
+        if cfg!(target_os = "ios") { "iOS device".into() } else { "Android phone".into() }
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {

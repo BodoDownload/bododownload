@@ -25,11 +25,31 @@ struct Queue {
 
 pub(crate) struct Store {
     directory: PathBuf,
+    container: Option<PathBuf>,
     _lock: File,
 }
 
 impl Store {
+    /// A container shares its storage budget with the queue journal itself.
+    /// Reject an oversized transfer before consuming the remaining space.
+    pub(crate) fn check_container_space(&self, required: u64) -> Result<()> {
+        if let Some(directory) = &self.container {
+            let available = fs2::available_space(directory)?;
+            if required > available {
+                return Err(Error::InsufficientSpace { required, available });
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn open(directory: PathBuf) -> Result<(Self, Vec<Record>)> {
+        Self::open_at(directory, None)
+    }
+
+    pub(crate) fn open_at(
+        directory: PathBuf,
+        downloads_dir: Option<&Path>,
+    ) -> Result<(Self, Vec<Record>)> {
         fs::create_dir_all(&directory)?;
         let lock = OpenOptions::new()
             .read(true)
@@ -48,6 +68,7 @@ impl Store {
         })?;
         let store = Self {
             directory,
+            container: downloads_dir.map(Path::to_owned),
             _lock: lock,
         };
         let mut downloads = match File::open(store.directory.join("queue.json")) {
@@ -62,6 +83,15 @@ impl Store {
             Err(error) => return Err(error.into()),
         };
         let mut changed = false;
+        if let Some(root) = downloads_dir {
+            let root = root.to_string_lossy();
+            for record in &mut downloads {
+                if record.download.directory != root {
+                    record.download.directory = root.to_string();
+                    changed = true;
+                }
+            }
+        }
         downloads.retain_mut(|record| {
             if !record.removal_pending {
                 return true;
@@ -431,6 +461,38 @@ mod tests {
         assert_eq!(records[0].download.state, DownloadState::Completed);
         assert!(records[0].download.added_at_ms.is_none());
         assert!(records[0].download.completed_at_ms.is_some());
+        assert_eq!(fs::read(final_path(&records[0])).unwrap(), b"alpha");
+    }
+
+    #[test]
+    fn container_checks_the_download_volume_before_writing() {
+        let queue = tempfile::tempdir().unwrap();
+        let files = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open_at(queue.path().to_owned(), Some(files.path())).unwrap();
+        store.check_container_space(1).unwrap();
+        assert!(matches!(
+            store.check_container_space(u64::MAX),
+            Err(Error::InsufficientSpace { .. })
+        ));
+    }
+
+    #[test]
+    fn container_move_is_recovered_before_publication() {
+        let queue = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let a = parent.path().join("old");
+        let b = parent.path().join("new");
+        fs::create_dir(&a).unwrap();
+        let (store, _) = Store::open(queue.path().to_owned()).unwrap();
+        let record = journaled_file(&a);
+        store.save(std::slice::from_ref(&record)).unwrap();
+        fs::rename(stage_path(&record), final_path(&record)).unwrap();
+        fs::rename(a, &b).unwrap();
+        drop(store);
+        let (store, records) = Store::open_at(queue.path().to_owned(), Some(&b)).unwrap();
+        assert_eq!(records[0].download.state, DownloadState::Completed);
+        drop(store);
+        let (_, records) = Store::open(queue.path().to_owned()).unwrap();
         assert_eq!(fs::read(final_path(&records[0])).unwrap(), b"alpha");
     }
 

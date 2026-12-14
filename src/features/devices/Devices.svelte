@@ -4,7 +4,7 @@
   import { Dialog } from 'bits-ui';
   import { IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconDown, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
   import PairQr from '$features/devices/PairQr.svelte';
-  import { chooseDirectory, units, type RuntimePlatform } from '$lib/api/downloads';
+  import { chooseDirectory, units, isPhone, type RuntimePlatform } from '$lib/api/downloads';
   import {
     INVITE_SECONDS, createInvite, deviceSpace, encodeInvite, forgetDevice, incomingPeers, lanError, listDevices, pairDevice,
     parseInvite, receiveStatus, revokePeer, setReceiving, type Device, type Peer, type ReceiveStatus,
@@ -342,7 +342,7 @@
       <Switch checked={receive.enabled} labelledby="receive-label" disabled={switching} onchange={() => toggleReceiving()} />
     </div>
   {/if}
-  <Button class="devices-add" onclick={openPair}>{#if platform === 'android'}<IconScan size={18} />{:else}<IconPlus size={18} />{/if} Pair a device</Button>
+  <Button class="devices-add" onclick={openPair}>{#if isPhone(platform)}<IconScan size={18} />{:else}<IconPlus size={18} />{/if} Pair a device</Button>
 </section>
 
 <Modal bind:open={pairOpen} title="Pair a device" page={mobile} size="sm" raised busy={adding}>
@@ -378,7 +378,7 @@
   {:else}
     <form novalidate onsubmit={(event) => { event.preventDefault(); void pair(); }}>
       <Dialog.Description class="pair-lead">On the other computer, open BodoDownload › Settings › Pair a device. Both need the same Wi-Fi.</Dialog.Description>
-      {#if platform === 'android'}
+      {#if isPhone(platform)}
         <Button variant="primary" size="xl" wide disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</Button>
         <p class="or"><span>or paste it</span></p>
       {/if}

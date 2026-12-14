@@ -171,7 +171,16 @@ struct Inner {
 
 impl Engine {
     pub fn open(state_directory: PathBuf) -> Result<Self> {
-        let (store, records) = Store::open(state_directory)?;
+        Self::from_store(Store::open(state_directory)?)
+    }
+
+    /// Rebind an app-private queue to its current container before recovering
+    /// interrupted transfers. The OS can move the entire container on update.
+    pub fn open_in_container(state_directory: PathBuf, downloads: &std::path::Path) -> Result<Self> {
+        Self::from_store(Store::open_at(state_directory, Some(downloads))?)
+    }
+
+    fn from_store((store, records): (Store, Vec<Record>)) -> Result<Self> {
         let settings = store.load_settings()?;
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(12))
@@ -708,6 +717,10 @@ impl Engine {
         let resume = validator.is_some() && validator == current.validator && has_stage;
         if current.preserve_on_resume && !resume {
             return Err(Error::ReplacementMismatch);
+        }
+        if let Some(total) = length {
+            let written = if resume { current.download.bytes_written } else { 0 };
+            self.inner.store.check_container_space(total.saturating_sub(written))?;
         }
         self.update(&mut queue, index, |record| {
             if !resume {

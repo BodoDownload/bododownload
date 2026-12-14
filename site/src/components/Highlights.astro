@@ -3,12 +3,20 @@ import { ticks } from '../ticks';
 import Glyph from './Glyph.astro';
 const moments = [
   {
-    id: 'browser', title: 'Start in your browser.',
-    text: 'The extension sends eligible downloads to BodoDownload. Check the file name and folder, then choose “Start download”.',
+    id: 'parallel', title: 'Speed up the slowest part.',
+    text: 'BodoDownload can fetch several parts of a file at once. If one falls behind, the app can divide what’s left among connections that finished early.',
+  },
+  {
+    id: 'send', title: 'Leave room on your phone.',
+    text: 'Send a link from Android to a paired computer on the same local network. Your computer saves the file. Your phone shows the progress.',
   },
   {
     id: 'resume', title: 'Wi-Fi cut out at 82%?',
     text: 'BodoDownload saves your progress. Once you’re back online, it checks the file and requests just the missing 18% if the server supports resume.',
+  },
+  {
+    id: 'browser', title: 'Start in your browser.',
+    text: 'The extension sends eligible downloads to BodoDownload. Check the file name and folder, then choose “Start download”.',
   },
   {
     id: 'refresh', title: 'Replace an expired link.',
@@ -34,6 +42,42 @@ const moments = [
         <li class="hl-card" data-scene={id} aria-label={`Feature ${i + 1} of ${moments.length}`}>
           <div class="hl-cap"><h3>{title}</h3><p>{text}</p></div>
           <div class="scene" aria-hidden="true">
+            {id === 'parallel' && (
+              <div class="range-art">
+                <div class="range-file"><i class="file-icon"><Glyph name="archive" /></i>alpine-trails.zip <span>4.8 GB</span></div>
+                <svg viewBox="-6 -6 492 268">
+                  <defs>
+                    <pattern id="range-cell" width="20" height="32" patternUnits="userSpaceOnUse">
+                      <rect x="2" y="3" width="16" height="26" rx="4" fill="white"/>
+                    </pattern>
+                    <mask id="range-grid"><rect width="480" height="256" fill="url(#range-cell)"/></mask>
+                  </defs>
+                  <rect width="480" height="32" fill="#46493f" mask="url(#range-grid)" />
+                  <rect width="360" height="32" fill="currentColor" mask="url(#range-grid)" />
+                  <rect x="360" y="-4" width="120" height="40" rx="8" fill="none" stroke="currentColor" stroke-width="2"/>
+                  <path d="M360 36H480V120H0Z" fill="currentColor" fill-opacity=".08"/>
+                  <path d="M360 36 0 120M480 36V120" fill="none" stroke="currentColor" opacity=".58" stroke-dasharray="4 5" stroke-width="2"/>
+                  <g mask="url(#range-grid)">
+                    <rect y="128" width="480" height="128" fill="#46493f"/>
+                    {[340, 200, 380, 260].map((width, i) => (
+                      <rect class="range-fill" x="0" y={128 + i * 32} width={width} height="32" fill="currentColor" />
+                    ))}
+                  </g>
+                </svg>
+              </div>
+            )}
+            {id === 'send' && (
+              <div class="dispatch-art">
+                <div class="dispatch-phone"><Glyph name="link"/></div>
+                <svg class="dispatch-path" viewBox="0 0 100 24">
+                  <path d="M0 12H92" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 10"/>
+                  <path d="m83 2 12 10-12 10" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none"/>
+                </svg>
+                <div class="dispatch-screen">
+                  <div class="dispatch-file"><Glyph name="archive" />alpine-trails.zip<Glyph name="down"/></div>
+                </div>
+              </div>
+            )}
             {id === 'browser' && (
               <div class="browser-art">
                 <div class="browser-page">

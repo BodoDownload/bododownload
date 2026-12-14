@@ -44,6 +44,8 @@ export type IncomingDownload = {
   totalBytes: number | null;
   offerId: string | null;
   expiresAtMs: number | null;
+  /** Only automatic captures have an existing browser download to resume. */
+  captured?: boolean;
 };
 
 export type DownloadCommand = 'pause' | 'resume' | 'cancel';
@@ -182,16 +184,19 @@ export async function takeIncomingDownload(): Promise<IncomingDownload | null> {
   // Preview only: index.html#offer shows one sample browser download.
   if (location.hash !== '#offer' || previewOfferShown) return null;
   previewOfferShown = true;
-  return { url: 'https://releases.example.com/BodoDownload_0.1.0_x64-setup.exe', fileName: 'BodoDownload_0.1.0_x64-setup.exe', totalBytes: 4_622_886, offerId: 'preview', expiresAtMs: null };
+  return { url: 'https://releases.example.com/BodoDownload_0.1.0_x64-setup.exe', fileName: 'BodoDownload_0.1.0_x64-setup.exe', totalBytes: 4_622_886, offerId: 'preview', expiresAtMs: null, captured: true };
+}
+
+export function waitForBrowserOfferEnd(offerId: string): Promise<void> {
+  return invoke('wait_for_browser_offer_end', { offerId });
 }
 
 export function acceptBrowserDownload(offerId: string, request: AddRequest): Promise<Download | null> {
   return invoke('accept_browser_download', { offerId, request });
 }
 
-/** Cancels a browser offer the person did not start: the browser does not download it either. */
-export function declineBrowserDownload(offerId: string): Promise<void> {
-  return invoke('decline_browser_download', { offerId });
+export async function declineBrowserDownload(offerId: string): Promise<void> {
+  if (native) await invoke('decline_browser_download', { offerId });
 }
 
 /** Removes a download from the list. With deleteFile, its output or partial file goes to the Trash. */

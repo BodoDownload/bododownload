@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,12 +17,12 @@ pub(crate) const ALLOWED_ORIGINS: [&str; 2] = [
 ];
 const MANIFEST_NAME: &str = "offer.json";
 const RESULT_NAME: &str = "result";
+const HOST_LOCK: &str = "host.lock";
 const OFFER_PREFIX: &str = "offer-";
 const MAX_FRAME: usize = 64 * 1024;
-// An offer waits for the person, like IDM's dialog; offers queue in the app's window, one at a
-// time, so each needs time to reach its turn. The extension waits a little longer than this.
+// A capture holds a live Chrome request. A manual link can wait in the inbox.
 const OFFER_LIFETIME: Duration = Duration::from_secs(10 * 60);
-const HOST_WAIT: Duration = Duration::from_secs(10 * 60 + 5);
+const CAPTURE_LIFETIME: Duration = Duration::from_secs(13);
 type BrowserInput = Receiver<io::Result<Option<Vec<u8>>>>;
 
 #[derive(Deserialize)]
@@ -35,6 +35,10 @@ enum Request {
         file_name: Option<String>,
         #[serde(rename = "totalBytes")]
         total_bytes: Option<u64>,
+        #[serde(default)]
+        captured: bool,
+        #[serde(rename = "expiresAtMs")]
+        expires_at_ms: Option<u64>,
     },
 }
 
@@ -45,6 +49,8 @@ struct Manifest {
     url: String,
     file_name: Option<String>,
     total_bytes: Option<u64>,
+    #[serde(default)]
+    captured: bool,
     expires_at_ms: u64,
 }
 
@@ -54,13 +60,68 @@ pub(crate) struct Offer {
     pub(crate) url: String,
     pub(crate) file_name: Option<String>,
     pub(crate) total_bytes: Option<u64>,
+    pub(crate) captured: bool,
     pub(crate) expires_at_ms: u64,
     result_path: PathBuf,
+    #[cfg(test)]
+    fixture_host: Option<std::sync::Arc<File>>,
+}
+
+fn offer_expiry(now: u64, captured: bool, requested: Option<u64>) -> u64 {
+    if captured {
+        let limit = now.saturating_add(CAPTURE_LIFETIME.as_millis() as u64);
+        requested.unwrap_or(limit).min(limit)
+    } else {
+        now.saturating_add(OFFER_LIFETIME.as_millis() as u64)
+    }
+}
+
+// The OS releases this lock even if Chrome kills its native host without giving
+// it a chance to remove the temporary directory.
+fn lock_host(directory: &Path) -> io::Result<File> {
+    let file = File::create_new(directory.join(HOST_LOCK))?;
+    file.try_lock()?;
+    Ok(file)
+}
+
+fn host_alive(path: &Path) -> bool {
+    if !path
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_file())
+    {
+        return false;
+    }
+    // Shared probes never block one another, only the host's exclusive lock.
+    File::open(path)
+        .is_ok_and(|file| matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)))
 }
 
 impl Offer {
+    #[cfg(test)]
+    pub(crate) fn fixture(directory: &Path) -> Self {
+        fs::write(directory.join(MANIFEST_NAME), b"{}").unwrap();
+        Self {
+            id: directory
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            url: "http://127.0.0.1:1/file.bin".into(),
+            file_name: Some("file.bin".into()),
+            total_bytes: Some(512),
+            captured: true,
+            expires_at_ms: clock_ms() + 60_000,
+            result_path: directory.join(RESULT_NAME),
+            fixture_host: Some(std::sync::Arc::new(lock_host(directory).unwrap())),
+        }
+    }
+
+    pub(crate) fn remaining(&self) -> Duration {
+        Duration::from_millis(self.expires_at_ms.saturating_sub(clock_ms()))
+    }
+
     pub(crate) fn is_live(&self) -> bool {
-        clock_ms() < self.expires_at_ms
+        !self.remaining().is_zero()
             && self
                 .result_path
                 .with_file_name(MANIFEST_NAME)
@@ -68,6 +129,7 @@ impl Offer {
                 .is_ok_and(|metadata| metadata.file_type().is_file())
             && fs::symlink_metadata(&self.result_path)
                 .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+            && host_alive(&self.result_path.with_file_name(HOST_LOCK))
     }
 
     pub(crate) fn finish(&self, status: &str) -> io::Result<()> {
@@ -86,6 +148,9 @@ impl Offer {
             .ok_or(io::ErrorKind::InvalidInput)?;
         let mut result = tempfile::NamedTempFile::new_in(directory)?;
         result.write_all(status.as_bytes())?;
+        if !self.is_live() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "offer is closed"));
+        }
         result.persist_noclobber(&self.result_path)?;
         Ok(())
     }
@@ -154,7 +219,7 @@ fn read_offer(path: &Path, root: &Path) -> Option<Offer> {
     }
     let manifest: Manifest = serde_json::from_slice(&data).ok()?;
     if manifest.id != directory_name
-        || manifest.expires_at_ms > clock_ms() + OFFER_LIFETIME.as_millis() as u64
+        || manifest.expires_at_ms > offer_expiry(clock_ms(), manifest.captured, None)
         || checked_url(&manifest.url).is_none()
     {
         return None;
@@ -164,8 +229,11 @@ fn read_offer(path: &Path, root: &Path) -> Option<Offer> {
         url: manifest.url,
         file_name: manifest.file_name,
         total_bytes: manifest.total_bytes.filter(|size| *size > 0),
+        captured: manifest.captured,
         expires_at_ms: manifest.expires_at_ms,
         result_path: directory.join(RESULT_NAME),
+        #[cfg(test)]
+        fixture_host: None,
     };
     offer.is_live().then_some(offer)
 }
@@ -183,10 +251,18 @@ fn serve(input: &BrowserInput, mut output: impl Write) -> io::Result<()> {
             url,
             file_name,
             total_bytes,
+            captured,
+            expires_at_ms,
         }) => match checked_url(&url) {
-            Some(url) => {
-                launch_offer(url.as_str(), file_name, total_bytes, input).unwrap_or("unavailable")
-            }
+            Some(url) => launch_offer(
+                url.as_str(),
+                file_name,
+                total_bytes,
+                captured,
+                expires_at_ms,
+                input,
+            )
+            .unwrap_or("unavailable"),
             None => "declined",
         },
         Err(_) => "unavailable",
@@ -237,14 +313,20 @@ fn launch_offer(
     url: &str,
     file_name: Option<String>,
     total_bytes: Option<u64>,
+    captured: bool,
+    requested_expiry: Option<u64>,
     input: &BrowserInput,
 ) -> io::Result<&'static str> {
-    if matches!(input.try_recv(), Err(TryRecvError::Disconnected)) {
+    let now = clock_ms();
+    let expires_at_ms = offer_expiry(now, captured, requested_expiry);
+    if expires_at_ms <= now || matches!(input.try_recv(), Err(TryRecvError::Disconnected)) {
         return Ok("declined");
     }
+    let deadline = Instant::now() + Duration::from_millis(expires_at_ms - now);
     let root = offer_root()?;
     remove_expired(&root);
     let directory = create_offer_directory(&root)?;
+    let _host_lock = lock_host(directory.path())?;
     let path = directory.path().join(MANIFEST_NAME);
     let id = directory
         .path()
@@ -258,10 +340,14 @@ fn launch_offer(
             !name.trim().is_empty() && name.len() <= 1024 && !name.chars().any(char::is_control)
         }),
         total_bytes: total_bytes.filter(|size| *size > 0),
-        expires_at_ms: clock_ms() + OFFER_LIFETIME.as_millis() as u64,
+        captured,
+        expires_at_ms,
     };
     serde_json::to_writer(File::create_new(&path)?, &manifest)?;
-    if matches!(input.try_recv(), Err(TryRecvError::Disconnected)) {
+    if clock_ms() >= expires_at_ms
+        || Instant::now() >= deadline
+        || matches!(input.try_recv(), Err(TryRecvError::Disconnected))
+    {
         return Ok("declined");
     }
     let mut child = Command::new(std::env::current_exe()?)
@@ -272,24 +358,34 @@ fn launch_offer(
         .stderr(Stdio::null())
         .spawn()?;
     let result_path = directory.path().join(RESULT_NAME);
-    let start = Instant::now();
-    while start.elapsed() < HOST_WAIT {
-        match read_result(&result_path) {
-            Ok(status) => return Ok(status),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+    loop {
+        let remaining =
+            deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(
+                    expires_at_ms.saturating_sub(clock_ms()),
+                ));
+        if let Some(status) = poll_result(&result_path, remaining.is_zero())? {
+            return Ok(status);
         }
         // A warm launch exits after forwarding its arguments to the running instance.
         let _ = child.try_wait();
         if !matches!(
-            input.recv_timeout(Duration::from_millis(100)),
+            input.recv_timeout(remaining.min(Duration::from_millis(100))),
             Err(RecvTimeoutError::Timeout)
         ) {
             return Ok("declined");
         }
     }
-    // Nobody answered: like IDM, the download is dropped, not handed back to Chrome.
-    Ok("cancelled")
+}
+
+// A result published just before expiry wins over the next poll's timeout.
+fn poll_result(path: &Path, expired: bool) -> io::Result<Option<&'static str>> {
+    match read_result(path) {
+        Ok(status) => Ok(Some(status)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(expired.then_some("declined")),
+        Err(error) => Err(error),
+    }
 }
 
 fn read_result(path: &Path) -> io::Result<&'static str> {
@@ -396,7 +492,8 @@ fn remove_expired(root: &Path) {
                 .metadata()
                 .and_then(|metadata| metadata.modified())
                 .and_then(|time| time.elapsed().map_err(io::Error::other))
-                .is_ok_and(|age| age > Duration::from_secs(5 * 60))
+                .is_ok_and(|age| age > OFFER_LIFETIME)
+            && !host_alive(&path.join(HOST_LOCK))
         {
             let _ = fs::remove_dir_all(path);
         }
@@ -453,11 +550,62 @@ mod tests {
     }
 
     #[test]
+    fn captures_obey_the_earlier_deadline_but_manual_offers_keep_ten_minutes() {
+        let now = 1_000;
+        assert_eq!(offer_expiry(now, true, None), 14_000);
+        assert_eq!(offer_expiry(now, true, Some(u64::MAX)), 14_000);
+        assert_eq!(offer_expiry(now, true, Some(3_000)), 3_000);
+        assert_eq!(offer_expiry(now, false, Some(1)), 601_000);
+        assert_eq!(offer_expiry(now, false, None), 601_000);
+    }
+
+    #[test]
+    fn an_expired_capture_declines_without_launching_the_app() {
+        let (sender, browser) = mpsc::channel();
+        let data = br#"{"action":"offer","url":"https://example.com/archive.zip","captured":true,"expiresAtMs":1}"#;
+        sender.send(Ok(Some(data.to_vec()))).unwrap();
+        let mut output = Vec::new();
+        serve(&browser, &mut output).unwrap();
+        assert_eq!(&output[4..], br#"{"status":"declined"}"#);
+    }
+
+    #[test]
+    fn a_published_result_wins_on_the_final_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(RESULT_NAME);
+        assert_eq!(poll_result(&path, false).unwrap(), None);
+        assert_eq!(poll_result(&path, true).unwrap(), Some("declined"));
+        fs::write(&path, "accepted").unwrap();
+        assert_eq!(poll_result(&path, true).unwrap(), Some("accepted"));
+    }
+
+    #[test]
+    fn losing_the_host_lock_invalidates_an_offer_even_with_files_left_behind() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut offer = Offer::fixture(directory.path());
+        assert!(offer.is_live());
+        drop(offer.fixture_host.take().unwrap());
+        assert!(directory.path().join(MANIFEST_NAME).is_file());
+        assert!(directory.path().join(HOST_LOCK).is_file());
+        assert!(!offer.is_live());
+        assert!(offer.finish("accepted").is_err());
+        assert!(!directory.path().join(RESULT_NAME).exists());
+    }
+
+    #[test]
     fn a_disconnected_port_declines_before_launch() {
         let (sender, browser) = mpsc::channel();
         drop(sender);
         assert_eq!(
-            launch_offer("https://example.com/archive.zip", None, None, &browser).unwrap(),
+            launch_offer(
+                "https://example.com/archive.zip",
+                None,
+                None,
+                true,
+                None,
+                &browser
+            )
+            .unwrap(),
             "declined"
         );
     }
@@ -466,6 +614,7 @@ mod tests {
     fn offer_preserves_the_file_metadata_and_can_only_be_finished_once() {
         let root = tempfile::tempdir().unwrap();
         let directory = create_offer_directory(root.path()).unwrap();
+        let _host_lock = lock_host(directory.path()).unwrap();
         let manifest = Manifest {
             id: directory
                 .path()
@@ -477,6 +626,7 @@ mod tests {
             url: "https://example.com/archive.zip".into(),
             file_name: Some("archive.zip".into()),
             total_bytes: Some(1234),
+            captured: true,
             expires_at_ms: clock_ms() + 5_000,
         };
         let path = directory.path().join(MANIFEST_NAME);
@@ -487,6 +637,7 @@ mod tests {
         assert_eq!(offer.url, manifest.url);
         assert_eq!(offer.file_name, manifest.file_name);
         assert_eq!(offer.total_bytes, Some(1234));
+        assert!(offer.captured);
         assert!(offer.is_live());
         offer.finish("accepted").unwrap();
         assert!(!offer.is_live());
@@ -495,6 +646,20 @@ mod tests {
             read_result(&directory.path().join(RESULT_NAME)).unwrap(),
             "accepted"
         );
+    }
+
+    #[test]
+    fn link_menu_and_legacy_requests_default_to_uncaptured() {
+        let request: Request =
+            serde_json::from_str(r#"{"action":"offer","url":"https://example.com/archive.zip"}"#)
+                .unwrap();
+        assert!(matches!(
+            request,
+            Request::Offer {
+                captured: false,
+                ..
+            }
+        ));
     }
 
     #[test]

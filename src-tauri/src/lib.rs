@@ -127,6 +127,7 @@ async fn take_incoming_download(
                 total_bytes: None,
                 offer_id: None,
                 expires_at_ms: None,
+                captured: false,
             })
         });
     }
@@ -146,6 +147,17 @@ async fn take_incoming_download(
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
+async fn wait_for_browser_offer_end(app: AppHandle, offer_id: String) {
+    // Keep a single IPC request open while the offer is visible. Chrome may close
+    // the port early if the person resumes the download or disables capture.
+    let inbox = app.state::<incoming::desktop::Inbox>();
+    while inbox.is_active(&offer_id) {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
 async fn accept_browser_download(
     app: AppHandle,
     engine: State<'_, Engine>,
@@ -154,6 +166,7 @@ async fn accept_browser_download(
 ) -> Result<Option<Download>, String> {
     let mut request = paths::prepare_download_request(&app, request)?;
     let inbox = app.state::<incoming::desktop::Inbox>();
+    let _admission = inbox.admission.lock().await;
     let Some(offer) = inbox.claim(&offer_id) else {
         return Ok(None);
     };
@@ -164,26 +177,17 @@ async fn accept_browser_download(
     {
         Ok(download) => download,
         Err(error) => {
-            inbox.restore(offer);
+            inbox.restore(&offer);
             return Err(error.to_string());
         }
     };
-    if let Some(started) = incoming::desktop::wait_for_transfer(&engine, &download.id, &offer).await
-    {
-        if offer.finish("accepted").is_ok() {
-            return Ok(Some(started));
-        }
-    }
-    let _ = engine.cancel(&download.id);
-    let _ = offer.finish("declined");
-    Ok(None)
+    Ok(incoming::desktop::acknowledge_transfer(&engine, &download.id, &offer).await)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 fn decline_browser_download(app: AppHandle, offer_id: String) {
     if let Some(offer) = app.state::<incoming::desktop::Inbox>().claim(&offer_id) {
-        // Like IDM, a download the person does not start is cancelled, never left to the browser.
         let _ = offer.finish("cancelled");
     }
 }
@@ -429,6 +433,8 @@ pub fn run() {
             desktop::open_browser_extension_page,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             desktop::offer_window_done,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            wait_for_browser_offer_end,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             accept_browser_download,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

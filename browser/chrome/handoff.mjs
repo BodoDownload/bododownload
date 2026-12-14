@@ -5,8 +5,11 @@ const HOLD_ALARM = 'restoreChromeDownload';
 const HOST = 'com.bybodo.bododownload';
 // Generous: on Windows the first start of the connector can take seconds (antivirus scans).
 const PROBE_TIMEOUT = 10_000;
-// Like IDM's dialog, an offer waits for the person: queued offers must not lapse to Chrome while
-// they wait their turn. The app's window gives each offer the same 10 minutes.
+// Chromium stops waiting for filename listeners after 15 seconds and can show Save As
+// even for a paused download. Leave a second for the host reply, then one for Chrome.
+// A right-click offer has no underlying Chrome download or filename deadline.
+const CAPTURE_WINDOW = 13_000;
+const REPLY_GRACE = 1_000;
 const HOLD_TIMEOUT = 10 * 60_000 + 15_000;
 const terminalStatuses = new Set(['accepted', 'declined', 'unavailable', 'cancelled']);
 const utf8 = new TextEncoder();
@@ -27,8 +30,8 @@ function eligible(item, paused) {
     && publicLink(item.url) && (!item.finalUrl || publicLink(item.finalUrl));
 }
 
-function offerFor(item) {
-  const offer = { action: 'offer', url: item.url };
+function offerFor(item, expiresAtMs) {
+  const offer = { action: 'offer', url: item.url, captured: true, expiresAtMs };
   const fileName = item.filename?.split(/[\\/]/).at(-1);
   if (fileName && utf8.encode(fileName).length <= 220
     && !/[. ]$|\p{Cc}|[<>:"|?*\u202a-\u202e\u2066-\u2069]/u.test(fileName)
@@ -121,12 +124,11 @@ export async function probeHost(chrome, signal) {
 }
 
 export function registerHandoff(chrome) {
-  // Every download Chrome starts is handed off on its own, like IDM: a second download while the
-  // first offer is still open is offered too, never left to Chrome.
+  // Keep Chrome's original request until the app takes responsibility or the user cancels.
   const runs = new Map();
   let recovery;
-  // Downloads Chrome keeps (handed back, or ones the extension leaves alone). While catching is on
-  // and there are none, Chrome's download bubble stays hidden, so a caught download never flashes.
+  // The bubble setting affects the whole profile. Restore it between offers and whenever
+  // another download needs it, including downloads created by a different extension.
   const shown = new Set();
   let catching = true;
   // Holds live in storage so a worker that stops mid-offer can still give Chrome its download
@@ -134,7 +136,7 @@ export function registerHandoff(chrome) {
   let writes = Promise.resolve();
 
   function syncBubble() {
-    const enabled = !catching || shown.size > 0;
+    const enabled = !catching || !runs.size || shown.size > 0;
     return Promise.resolve(chrome.downloads.setUiOptions?.({ enabled })).catch(() => {});
   }
 
@@ -149,13 +151,21 @@ export function registerHandoff(chrome) {
   }
 
   function updateHolds(change) {
-    writes = writes.then(async () => {
+    // A failed storage operation must not poison subsequent offers.
+    writes = writes.catch(() => {}).then(async () => {
       const stored = await chrome.storage.local.get([HOLDS_KEY, HOLD_KEY]);
       const holds = { ...stored[HOLDS_KEY] };
       // An older version kept a single hold under its own key.
       if (stored[HOLD_KEY]) holds[stored[HOLD_KEY].id] = stored[HOLD_KEY];
       change(holds);
+      // Serialize alarm changes with the holds. Settling one offer must never clear
+      // the safety alarm for a second download that's just been paused.
+      const pending = Object.keys(holds).length > 0;
+      if (pending && !(await chrome.alarms.get(HOLD_ALARM))) {
+        await chrome.alarms.create(HOLD_ALARM, { periodInMinutes: 0.5 });
+      }
       await chrome.storage.local.set({ [HOLDS_KEY]: holds });
+      if (!pending) await chrome.alarms.clear(HOLD_ALARM).catch(() => {});
       if (stored[HOLD_KEY]) await chrome.storage.local.remove(HOLD_KEY);
       return holds;
     });
@@ -163,13 +173,11 @@ export function registerHandoff(chrome) {
   }
 
   const saveHold = hold => updateHolds(holds => { holds[hold.id] = { ...hold, at: hold.at ?? Date.now() }; });
-  async function dropHold(id) {
-    const holds = await updateHolds(holds => { delete holds[id]; });
-    if (!Object.keys(holds).length) await chrome.alarms.clear(HOLD_ALARM);
-  }
+  const dropHold = id => updateHolds(holds => { delete holds[id]; });
 
-  async function restoreHold(hold, relinquished = false) {
+  async function finishHold(hold, relinquished = false) {
     if (hold.restart) {
+      // Migration only. Older releases already removed these downloads from Chrome.
       shown.add('restart');
       await syncBubble();
       try {
@@ -178,11 +186,23 @@ export function registerHandoff(chrome) {
         shown.delete('restart');
         await syncBubble();
       }
-    } else {
-      const current = relinquished ? undefined : await currentItem(hold);
-      if (current?.state === 'in_progress' && current.paused && current.canResume) {
-        await chrome.downloads.resume(hold.id);
+      return;
+    }
+    if (relinquished) return;
+    const current = await currentItem(hold);
+    if (current?.state !== 'in_progress' || !current.paused) return;
+    // A person may have resumed and paused it again while storage or search was pending.
+    const run = runs.get(hold.id);
+    if (run?.relinquished) return;
+    if (hold.discard && current.danger === 'safe' && !run?.controller.signal.aborted) {
+      // Erase only a canceled stub, never a file Chrome finished or the user resumed.
+      await chrome.downloads.cancel(hold.id);
+      const canceled = await currentItem(hold);
+      if (canceled?.state === 'interrupted') {
+        await chrome.downloads.erase({ id: hold.id }).catch(() => {});
       }
+    } else {
+      await chrome.downloads.resume(hold.id);
     }
   }
 
@@ -190,14 +210,14 @@ export function registerHandoff(chrome) {
   // alarm, then give up: a hold never lives on to block anything.
   async function settle(hold, relinquished = false) {
     try {
-      await restoreHold(hold, relinquished);
+      await finishHold(hold, relinquished);
       await dropHold(hold.id);
     } catch {
       if ((hold.tries ?? 0) >= 2) {
+        if (!hold.restart) await showInChrome(hold.id);
         await dropHold(hold.id);
       } else {
         await saveHold({ ...hold, tries: (hold.tries ?? 0) + 1 });
-        await chrome.alarms.create(HOLD_ALARM, { delayInMinutes: 0.5 }).catch(() => {});
       }
     }
   }
@@ -229,38 +249,30 @@ export function registerHandoff(chrome) {
       return;
     }
 
-    // If this worker stops, the alarm wakes a new one to give Chrome the download back.
-    await chrome.alarms.create(HOLD_ALARM, { when: Date.now() + HOLD_TIMEOUT + 5_000 });
-    // Keep only Chrome's identifier and creation time so even a browser restart can release a stale pause.
+    // Save before pausing. Recovery needs only the download's identity, never a signed URL.
     await saveHold(hold);
-    let given = false;
     try {
-      // Pause before asking, so Chrome writes nothing while the app answers.
-      await chrome.downloads.pause(hold.id).catch(() => {});
+      if (signal.aborted || !eligible(await currentItem(hold), false)) return;
+      await chrome.downloads.pause(hold.id);
       run.ownsPause = true;
-      if (signal.aborted || !(await probeHost(chrome, signal))) return;
       const paused = await currentItem(hold);
-      if (signal.aborted || !paused || !eligible(paused, paused.paused)) return;
+      if (signal.aborted || !eligible(paused, true)) return;
 
-      const restart = { ...hold, restart: paused.url };
-      await saveHold(restart);
-      run.removed = true;
-      await chrome.downloads.cancel(hold.id);
-      await chrome.downloads.erase({ id: hold.id }).catch(() => {});
-
-      const reply = await requestNative(chrome, offerFor(paused), HOLD_TIMEOUT, signal);
-      // Like IDM, Chrome never gets the download back unless BodoDownload could not take it
-      // (declined or unavailable). Closing the offer or leaving it unanswered cancels it.
-      if (reply === 'accepted' || reply === 'cancelled') {
-        given = true;
-        await dropHold(hold.id);
-      } else {
-        await settle(restart);
-      }
+      // Sending the offer itself tests the native connection. Launch the host only once.
+      const remaining = run.expiresAtMs - Date.now();
+      if (remaining <= 0) return;
+      const offer = offerFor({ ...paused, filename: run.filename || paused.filename }, run.expiresAtMs);
+      const reply = await requestNative(chrome, offer, remaining + REPLY_GRACE, signal);
+      if (signal.aborted || (reply !== 'accepted' && reply !== 'cancelled')) return;
+      run.committed = true;
+      // A worker restarting between acknowledgement and cancel must never resume a second copy.
+      const discard = { ...hold, discard: true };
+      await saveHold(discard).catch(() => {});
+      await settle(discard);
     } finally {
-      if (!run.removed && !given) {
+      if (!run.committed) {
         await showInChrome(hold.id);
-        await settle(hold, run.relinquished);
+        await settle(hold, !run.ownsPause || run.relinquished);
       }
     }
   }
@@ -272,21 +284,37 @@ export function registerHandoff(chrome) {
       void showInChrome(item.id);
       return;
     }
-    if (runs.has(item.id) || !item.startTime || !eligible(item, false)) {
+    if (runs.has(item.id)) return;
+    if (!item.startTime || !eligible(item, false)) {
       void showInChrome(item.id);
       return;
     }
     const run = {
       hold: { id: item.id, startTime: item.startTime },
+      expiresAtMs: Date.now() + CAPTURE_WINDOW,
       controller: new AbortController(),
       relinquished: false,
-      removed: false,
+      committed: false,
     };
     runs.set(item.id, run);
-    void (async () => {
-      await recovery;
-      await handOff(run);
-    })().catch(() => {}).finally(() => { runs.delete(item.id); });
+    void syncBubble();
+    run.finished = handOff(run).catch(() => showInChrome(item.id)).finally(() => {
+      runs.delete(item.id);
+      void syncBubble();
+    });
+  });
+
+  // Let Chrome decide the name and Save As location only when it keeps the download.
+  // This also prevents small files from finishing before the pause completes.
+  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    const run = runs.get(item.id);
+    if (!run || item.startTime !== run.hold.startTime) {
+      suggest();
+      return;
+    }
+    run.filename = item.filename;
+    void run.finished.finally(() => suggest()).catch(() => {});
+    return true;
   });
 
   chrome.downloads.onChanged.addListener(change => {
@@ -295,8 +323,7 @@ export function registerHandoff(chrome) {
       void syncBubble();
     }
     const run = runs.get(change.id);
-    // Once the extension removes Chrome's copy, its events no longer mean anything.
-    if (!run || run.removed) return;
+    if (!run) return;
     if (run.ownsPause && change.paused?.current === false) run.relinquished = true;
     if (run.relinquished || change.error?.current || (change.state && change.state.current !== 'in_progress')
       || (change.danger && change.danger.current !== 'safe')) run.controller.abort();
@@ -305,7 +332,9 @@ export function registerHandoff(chrome) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[ENABLED_KEY]) {
       catching = changes[ENABLED_KEY].newValue !== false;
-      if (!catching) for (const run of runs.values()) run.controller.abort();
+      if (!catching) {
+        for (const run of runs.values()) if (!run.committed) run.controller.abort();
+      }
       void syncBubble();
     }
   });
@@ -322,8 +351,8 @@ export function registerHandoff(chrome) {
   ]).then(([settings, running]) => {
     catching = settings[ENABLED_KEY] !== false;
     const held = settings[HOLDS_KEY] ?? {};
-    for (const item of running ?? []) if (!held[item.id]) shown.add(item.id);
+    for (const item of running ?? []) if (!held[item.id] && !runs.has(item.id)) shown.add(item.id);
     return syncBubble();
-  });
+  }).catch(() => {});
   void recover();
 }

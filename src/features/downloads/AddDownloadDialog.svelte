@@ -27,6 +27,16 @@
     onBrowserFallback: () => void;
   } = $props();
 
+  let browserSeconds = $state(0);
+  $effect(() => {
+    const expires = incoming?.expiresAtMs;
+    if (!open || !incoming?.captured || !expires) return;
+    const tick = () => { browserSeconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000)); };
+    tick();
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
+  });
+
   let address = $state('');
   let expanded = $state(false);
   const folded = $derived(compact && !expanded);
@@ -65,8 +75,8 @@
           result: { fileName: offer.fileName || suggestedName(value) || 'download', totalBytes: offer.totalBytes, resumable: false, finalUrl: value },
         };
       });
-      // Chrome is paused before it reads the reply, so it may not know the name or size yet: ask the server.
-      if (!offer.fileName || !offer.totalBytes) {
+      // An automatic capture already used the link. A second request can consume a one-use URL.
+      if (!offer.captured && (!offer.fileName || !offer.totalBytes)) {
         void probeLink(value).then(result => {
           if (probe?.url !== key || !probe.result) return;
           probe = { ...probe, result: { ...probe.result,
@@ -314,7 +324,9 @@
                       <b title={probe.result.fileName}><MidName name={probe.result.fileName} /></b>
                       <small>
                         {probe.result.totalBytes ? units(probe.result.totalBytes) : 'Size unknown'}
-                        {#if probe.browser}<span>From Chrome</span>
+                        {#if incoming?.captured && incoming.expiresAtMs && !adding}
+                          <span role="timer" aria-live="off">Chrome resumes in {browserSeconds}s</span>
+                        {:else if probe.browser}<span>From Chrome</span>
                         {:else if probe.remote}<span>Checked by {targetDevice?.deviceName}</span>
                         {:else if probe.result.resumable}<span class="ok"><IconResume size={14} /> Can resume</span>
                         {:else}<span class="warn"><IconNoResume size={14} /> Restarts if paused</span>{/if}

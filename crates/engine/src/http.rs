@@ -1,4 +1,7 @@
 mod filename;
+pub(super) mod preview;
+#[cfg(test)]
+mod session_tests;
 
 use crate::model::{Record, Validator};
 use crate::store::{stage_path, sync_directory_async};
@@ -29,10 +32,11 @@ const RETRIES: u32 = 3;
 /// Bytes compared at each end of a saved range when a fresh link names the same entity.
 const REPLACEMENT_SAMPLE: u64 = 64 * 1024;
 
-/// What the ranges of one wave know about each other: how many are receiving a body right now,
-/// and a signal whenever one of them stops.
-#[derive(Default)]
+/// Shared across the ranges of a file, including any redistributed suffixes.
 struct Peers {
+    validator: Validator,
+    sessions: AtomicUsize,
+    retired: AtomicUsize,
     receiving: AtomicUsize,
     /// How many ranges have stopped receiving so far.
     ended: AtomicUsize,
@@ -40,6 +44,55 @@ struct Peers {
 }
 
 impl Peers {
+    fn new(validator: Validator, sessions: usize) -> Self {
+        Self {
+            validator,
+            sessions: AtomicUsize::new(sessions),
+            retired: AtomicUsize::new(usize::MAX),
+            receiving: AtomicUsize::new(0),
+            ended: AtomicUsize::new(0),
+            freed: Notify::new(),
+        }
+    }
+
+    fn session(&self, segment: usize) -> usize {
+        let width = self.sessions.load(Ordering::Relaxed);
+        let assigned = segment % width;
+        if width > 1 && assigned == self.retired.load(Ordering::Relaxed) {
+            // Spread the displaced streams over the other established sessions.
+            (assigned + 1 + (segment / width) % (width - 1)) % width
+        } else {
+            assigned
+        }
+    }
+
+    // A slow TCP connection delays several HTTP/2 streams together. The
+    // single-range outlier check cannot distinguish these from healthy peers.
+    fn retire_slow_session(&self, engine: &Engine, id: &str) -> Option<usize> {
+        let width = self.sessions.load(Ordering::Relaxed);
+        if width <= 1 {
+            return None;
+        }
+        let queue = engine.queue();
+        let run = queue.running.get(id)?;
+        if run.active_streams != run.written.len()
+            || queue.settings.speed_limit_bytes_per_second.is_some()
+        {
+            return None;
+        }
+        let slow = slow_session(&run.written, width)?;
+        self.retired.store(slow, Ordering::Relaxed);
+        Some(slow)
+    }
+
+    fn fallback(&self, error: &Error) {
+        if retryable(error) {
+            // Keep validated bytes and healthy in-flight requests. Retries and any
+            // redistributed suffixes use the pool that successfully probed the URL.
+            self.sessions.store(1, Ordering::Relaxed);
+        }
+    }
+
     fn receiving(&self) -> usize {
         self.receiving.load(Ordering::Acquire)
     }
@@ -47,6 +100,22 @@ impl Peers {
     fn ended(&self) -> usize {
         self.ended.load(Ordering::Acquire)
     }
+}
+
+fn slow_session(written: &[u64], width: usize) -> Option<usize> {
+    if written.len() < 2 * width {
+        return None;
+    }
+    // Require every stream on this connection to be far behind every
+    // other stream. Avoid restarting an individual laggard's healthy siblings.
+    let slow = written.iter().enumerate().min_by_key(|(_, n)| *n)?.0 % width;
+    let best = written.iter().skip(slow).step_by(width).max()?;
+    let floor = best.saturating_mul(4).max(6 * 1024 * 1024);
+    written
+        .iter()
+        .enumerate()
+        .all(|(i, &n)| i % width == slow || n >= floor)
+        .then_some(slow)
 }
 
 /// Counts one range as receiving until it ends, however it ends.
@@ -73,6 +142,13 @@ struct Limited {
     _active: Option<ActiveStream>,
 }
 
+#[derive(Clone, Copy)]
+struct RangeWorker<'a> {
+    id: &'a str,
+    peers: &'a Peers,
+    segment: usize,
+}
+
 struct ActiveStream {
     engine: Engine,
     id: String,
@@ -95,7 +171,7 @@ impl Drop for ActiveStream {
 }
 
 enum Probe {
-    Ranges(Validator),
+    Ranges(Validator, reqwest::Version),
     Sequential(Box<Limited>),
 }
 
@@ -113,15 +189,20 @@ pub(crate) async fn probe_size(engine: &Engine, url: &Url) -> Result<Option<u64>
 }
 
 pub(crate) async fn probe_link(engine: &Engine, url: &Url) -> Result<LinkProbe> {
+    engine.inner.preview.lock().expect("link preview").take();
     let stop = CancellationToken::new();
     let mut limited = get(engine, url, Some("bytes=0-0".into()), None, None, &stop).await?;
     let response = &mut limited.response;
     let total_bytes = probe_total_bytes(response)?;
-    let resumable = response.status() == StatusCode::PARTIAL_CONTENT
-        && total_bytes.is_some()
-        && strong_etag(response).is_some();
-    if resumable {
+    let range = total_bytes
+        .filter(|_| response.status() == StatusCode::PARTIAL_CONTENT)
+        .zip(strong_etag(response));
+    let resumable = range.is_some();
+    if let Some((length, etag)) = range {
         verify_probe_byte(response, &stop).await?;
+        if response.url() == url {
+            preview::remember(engine, url, length, etag, response.version());
+        }
     }
     let mut final_url = response.url().clone();
     final_url.set_fragment(None);
@@ -196,7 +277,7 @@ pub(crate) async fn verify_replacement(
         return Err(Error::InvalidStage);
     }
 
-    let Probe::Ranges(candidate) =
+    let Probe::Ranges(candidate, _) =
         tokio::time::timeout(Duration::from_secs(10), probe(engine, url, stop, true))
             .await
             .map_err(|_| Error::Timeout)?
@@ -322,6 +403,17 @@ fn replacement_error(error: Error) -> Error {
 
 pub(crate) async fn run(engine: &Engine, previous: &Record, control: &Control) -> Result<()> {
     let url = Url::parse(&previous.download.url).map_err(|_| Error::InvalidUrl)?;
+    if let Some(preview) = preview::take(engine, previous) {
+        if inspect_stage(&stage_path(previous)).await?.is_none() {
+            match run_with_probe(engine, previous, control, &url, preview).await {
+                // Conditional requests still validate the entity. If the preview
+                // went stale, all writers have settled. Start again from scratch.
+                Err(Error::InvalidRange | Error::RangeIgnored | Error::UnsupportedEncoding)
+                    if !control.stop.is_cancelled() => {}
+                result => return result,
+            }
+        }
+    }
     let probe = probe(engine, &url, &control.stop, previous.preserve_on_resume)
         .await
         .map_err(|error| {
@@ -331,15 +423,41 @@ pub(crate) async fn run(engine: &Engine, previous: &Record, control: &Control) -
                 error
             }
         })?;
+    let result = run_with_probe(engine, previous, control, &url, probe).await;
+    if previous.preserve_on_resume {
+        return result.map_err(replacement_error);
+    }
+    if matches!(result, Err(Error::RangeIgnored)) {
+        // Every range writer has settled. Request a fresh body and reset the stage before writing it.
+        return transfer_sequential(
+            engine,
+            &previous.download.id,
+            &url,
+            &stage_path(previous),
+            None,
+            control,
+        )
+        .await;
+    }
+    result
+}
+
+async fn run_with_probe(
+    engine: &Engine,
+    previous: &Record,
+    control: &Control,
+    url: &Url,
+    probe: Probe,
+) -> Result<()> {
     let stage = stage_path(previous);
     let id = &previous.download.id;
-    let validator = match probe {
-        Probe::Ranges(validator) => validator,
+    let (validator, protocol) = match probe {
+        Probe::Ranges(validator, protocol) => (validator, protocol),
         Probe::Sequential(_) if previous.preserve_on_resume => {
             return Err(Error::ReplacementMismatch);
         }
         Probe::Sequential(response) => {
-            return transfer_sequential(engine, id, &url, &stage, Some(*response), control).await;
+            return transfer_sequential(engine, id, url, &stage, Some(*response), control).await;
         }
     };
     let old_stage = inspect_stage(&stage).await?;
@@ -379,24 +497,23 @@ pub(crate) async fn run(engine: &Engine, previous: &Record, control: &Control) -
         file.set_len(validator.length).await?;
     }
     let checkpoint_file = Arc::new(file.into_std().await);
-    let result = transfer_ranges(
+    let sessions = session_count(
+        protocol,
+        validator
+            .length
+            .saturating_sub(record.download.bytes_written),
+        record.requested_connections,
+        record.remote.is_some() || engine.settings().speed_limit_bytes_per_second.is_some(),
+    );
+    transfer_ranges(
         engine,
         &record,
         &stage,
-        &validator,
+        Arc::new(Peers::new(validator, sessions)),
         &checkpoint_file,
         &control.stop,
     )
-    .await;
-    drop(checkpoint_file);
-    if previous.preserve_on_resume {
-        return result.map_err(replacement_error);
-    }
-    if matches!(result, Err(Error::RangeIgnored)) {
-        // Every range writer has settled. Request a fresh body and reset the stage before writing it.
-        return transfer_sequential(engine, id, &url, &stage, None, control).await;
-    }
-    result
+    .await
 }
 
 async fn transfer_sequential(
@@ -571,11 +688,14 @@ async fn probe_once(
             }
             if let Some(etag) = strong_etag(&response.response) {
                 verify_probe_byte(&mut response.response, stop).await?;
-                return Ok(Probe::Ranges(Validator {
-                    resource: response.response.url().to_string(),
-                    etag,
-                    length: range.total,
-                }));
+                return Ok(Probe::Ranges(
+                    Validator {
+                        resource: response.response.url().to_string(),
+                        etag,
+                        length: range.total,
+                    },
+                    response.response.version(),
+                ));
             }
             if require_ranges {
                 return Err(Error::ReplacementMismatch);
@@ -617,14 +737,16 @@ async fn get(
     url: &Url,
     range: Option<String>,
     etag: Option<&str>,
-    id: Option<&str>,
+    worker: Option<RangeWorker<'_>>,
     stop: &CancellationToken,
 ) -> Result<Limited> {
+    let id = worker.map(|w| w.id);
     let permits = engine.stream_permits(url, id, stop).await?;
     let active = id.map(|id| ActiveStream::new(engine, id));
+    // A peer may have fallen back while this range waited for a permit.
+    let session = worker.map_or(0, |w| w.peers.session(w.segment));
     let mut request = engine
-        .inner
-        .client
+        .range_client(session)
         .get(url.clone())
         .header(ACCEPT_ENCODING, "identity");
     if let Some(range) = range {
@@ -638,6 +760,11 @@ async fn get(
         _ = stop.cancelled() => return Err(Error::Stopped),
         result = request.send() => result.map_err(network_error)?,
     };
+    if session != 0 && response.status() == StatusCode::MISDIRECTED_REQUEST {
+        // A different edge may decline the extra session. Try the probe's pool
+        // through the regular retry budget, where another 421 remains terminal.
+        return Err(Error::RetryStatus(421, None));
+    }
     Ok(Limited {
         response,
         permits,
@@ -645,11 +772,26 @@ async fn get(
     })
 }
 
+// The server has already negotiated HTTP/2 and supplied a strong validator.
+// Keep small, rate-limited, and mobile transfers on the probe's connection.
+fn session_count(protocol: reqwest::Version, bytes: u64, streams: usize, limited: bool) -> usize {
+    if cfg!(any(target_os = "android", target_os = "ios"))
+        || protocol != reqwest::Version::HTTP_2
+        || limited
+    {
+        return 1;
+    }
+    let useful = bytes / (64 * 1024 * 1024);
+    (useful.min(crate::MAX_H2_SESSIONS as u64) as usize)
+        .min(streams / 2)
+        .max(1)
+}
+
 async fn transfer_ranges(
     engine: &Engine,
     record: &Record,
     stage: &Path,
-    validator: &Validator,
+    peers: Arc<Peers>,
     checkpoint_file: &Arc<StdFile>,
     stop: &CancellationToken,
 ) -> Result<()> {
@@ -667,7 +809,7 @@ async fn transfer_ranges(
         engine,
         record,
         stage,
-        validator,
+        &peers,
         checkpoint_file,
         stop,
         resumed_tail.is_none(),
@@ -681,7 +823,7 @@ async fn transfer_ranges(
             engine,
             &updated,
             stage,
-            validator,
+            &peers,
             checkpoint_file,
             stop,
             false,
@@ -729,7 +871,7 @@ async fn sync_ranges(
             file.sync_data()?;
         }
         if let Some(offsets) = offsets {
-            engine.checkpoint_ranges(&id, offsets)?;
+            engine.checkpoint_ranges(&id, offsets, final_sync)?;
         }
         Ok(())
     })
@@ -740,7 +882,7 @@ async fn transfer_wave(
     engine: &Engine,
     record: &Record,
     stage: &Path,
-    validator: &Validator,
+    peers: &Arc<Peers>,
     checkpoint_file: &Arc<StdFile>,
     stop: &CancellationToken,
     allow_redistribution: bool,
@@ -751,7 +893,6 @@ async fn transfer_wave(
     let mut next_checkpoint = started + CHECKPOINT_INTERVAL;
     let mut workers = JoinSet::new();
     let mut request_stops = Vec::new();
-    let peers = Arc::new(Peers::default());
     let wave_stop = stop.child_token();
     let mut check_skew = allow_redistribution
         && record.download.segments.len() >= 3
@@ -767,20 +908,18 @@ async fn transfer_wave(
         }
         let engine = engine.clone();
         let stage = stage.to_owned();
-        let validator = validator.clone();
         let stop = wave_stop.clone();
         let first_request = stop.child_token();
         request_stops.push((index, first_request.clone()));
         let id = record.download.id.clone();
         let reserve = record.remote.as_ref().map(|remote| remote.reserve_bytes);
-        let peers = Arc::clone(&peers);
+        let peers = Arc::clone(peers);
         workers.spawn(async move {
             let file = open_stage(&stage, true, false, &stop).await?;
             let guard = reserve.map(|reserve| (stage.as_path(), reserve));
             let mut progress = Progress::new(&engine, &id, Some(index), segment.written, guard);
             let result = transfer_range(
                 &engine,
-                &validator,
                 &segment,
                 &first_request,
                 file,
@@ -791,16 +930,7 @@ async fn transfer_wave(
             if matches!(result, Err(Error::Stopped)) && !stop.is_cancelled() {
                 // The first response is gone. Continue on a fresh request from the last acknowledged write.
                 let file = open_stage(&stage, true, false, &stop).await?;
-                return transfer_range(
-                    &engine,
-                    &validator,
-                    &segment,
-                    &stop,
-                    file,
-                    &mut progress,
-                    &peers,
-                )
-                .await;
+                return transfer_range(&engine, &segment, &stop, file, &mut progress, &peers).await;
             }
             result
         });
@@ -829,7 +959,15 @@ async fn transfer_wave(
             }
             _ = tokio::time::sleep_until(skew_check), if check_skew && !wave_stop.is_cancelled() => {
                 check_skew = false;
-                if let Some(slow) = engine.outlying_range(&record.download.id)? {
+                let width = peers.sessions.load(Ordering::Relaxed);
+                if let Some(slow) = peers.retire_slow_session(engine, &record.download.id) {
+                    check_last = false;
+                    for (index, request) in &request_stops {
+                        if index % width == slow {
+                            request.cancel();
+                        }
+                    }
+                } else if let Some(slow) = engine.outlying_range(&record.download.id)? {
                     if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
                         check_last = false;
                         request.cancel();
@@ -889,14 +1027,13 @@ async fn transfer_wave(
 
 async fn transfer_range(
     engine: &Engine,
-    validator: &Validator,
     segment: &Segment,
     stop: &CancellationToken,
     mut file: File,
     progress: &mut Progress<'_>,
     peers: &Peers,
 ) -> Result<()> {
-    let url = Url::parse(&validator.resource).map_err(|_| Error::InvalidUrl)?;
+    let url = Url::parse(&peers.validator.resource).map_err(|_| Error::InvalidUrl)?;
     file.seek(io::SeekFrom::Start(segment.start + progress.written))
         .await?;
     let file = Arc::new(file.into_std().await);
@@ -908,24 +1045,25 @@ async fn transfer_range(
         tokio::pin!(freed);
         freed.as_mut().enable();
         let ended = peers.ended();
-        let result = receive_range(
-            engine, &url, validator, segment, stop, &file, progress, peers,
-        )
-        .await;
+        let result = receive_range(engine, &url, segment, stop, &file, progress, peers).await;
+        if let Err(error) = &result {
+            peers.fallback(error);
+        }
         // The server is refusing this range. If it is sending our others, it caps connections per
         // client: take the next slot one of ours frees instead of spending a retry, so the
         // download settles at whatever the server allows.
-        if let Err(Error::RetryStatus(429 | 503, retry_after)) = &result {
-            if connection_capped(peers, ended, stop).await? {
-                if peers.receiving() > 0 {
-                    let delay = retry_after
-                        .unwrap_or(Duration::from_secs(1))
-                        .clamp(Duration::from_millis(250), Duration::from_secs(30));
+        if let Err(error @ Error::RetryStatus(429 | 503, delay)) = &result {
+            if retryable(error) && connection_capped(peers, ended, stop).await? {
+                if delay.is_some() {
+                    // A free slot cannot shorten the server's explicit delay.
+                    // Waiting for a slot still doesn't consume the retry budget.
+                    wait_to_retry(0, error, stop).await?;
+                } else if peers.receiving() > 0 {
                     tokio::select! {
                         biased;
                         _ = stop.cancelled() => return Err(Error::Stopped),
                         _ = &mut freed => {}
-                        _ = tokio::time::sleep(delay) => {}
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
                     }
                 }
                 continue;
@@ -958,11 +1096,9 @@ async fn connection_capped(peers: &Peers, ended: usize, stop: &CancellationToken
     Ok(peers.receiving() > 0 || peers.ended() != ended)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn receive_range(
     engine: &Engine,
     url: &Url,
-    validator: &Validator,
     segment: &Segment,
     stop: &CancellationToken,
     file: &Arc<StdFile>,
@@ -971,8 +1107,12 @@ async fn receive_range(
 ) -> Result<()> {
     let start = segment.start + progress.written;
     let end = segment.end;
-    let mut response =
-        get_range(engine, url, validator, start, end, Some(progress.id), stop).await?;
+    let worker = Some(RangeWorker {
+        id: progress.id,
+        peers,
+        segment: progress.segment.expect("range has a segment"),
+    });
+    let mut response = get_range(engine, url, &peers.validator, start, end, worker, stop).await?;
     let _receiving = Receiving::new(peers);
     progress
         .copy(
@@ -991,11 +1131,19 @@ async fn get_range(
     validator: &Validator,
     start: u64,
     end: u64,
-    id: Option<&str>,
+    worker: Option<RangeWorker<'_>>,
     stop: &CancellationToken,
 ) -> Result<Limited> {
     let header = format!("bytes={start}-{}", end - 1);
-    let response = get(engine, url, Some(header), Some(&validator.etag), id, stop).await?;
+    let response = get(
+        engine,
+        url,
+        Some(header),
+        Some(&validator.etag),
+        worker,
+        stop,
+    )
+    .await?;
     match response.response.status() {
         StatusCode::PARTIAL_CONTENT => {}
         StatusCode::OK => {

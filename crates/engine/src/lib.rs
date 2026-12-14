@@ -19,7 +19,7 @@ use reqwest::{redirect, Client, Url};
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 #[cfg(target_os = "android")]
 use store::rename_no_replace;
@@ -38,6 +38,8 @@ pub const MAX_CONNECTIONS: usize = 64;
 /// One download can use its full cap against a single server, with room left over for others.
 const GLOBAL_STREAMS: usize = 128;
 const STREAMS_PER_ORIGIN: usize = MAX_CONNECTIONS;
+// Independent HTTP/2 flow-control windows. These do not grant any extra range permits.
+const MAX_H2_SESSIONS: usize = 4;
 /// How long a range request keeps its connection before it steps aside for a waiting download.
 const YIELD_AFTER: Duration = Duration::from_secs(4);
 
@@ -160,6 +162,8 @@ impl Drop for ReplacementGuard<'_> {
 
 struct Inner {
     client: Client,
+    h2_clients: [OnceLock<Option<Client>>; MAX_H2_SESSIONS - 1],
+    preview: Mutex<Option<http::preview::Preview>>,
     store: Store,
     queue: Mutex<Queue>,
     remote_writes: Mutex<()>,
@@ -180,9 +184,8 @@ impl Engine {
         Self::from_store(Store::open_at(state_directory, Some(downloads))?)
     }
 
-    fn from_store((store, records): (Store, Vec<Record>)) -> Result<Self> {
-        let settings = store.load_settings()?;
-        let client = Client::builder()
+    fn http_client(h2_only: bool) -> Result<Client> {
+        let builder = Client::builder()
             .connect_timeout(Duration::from_secs(12))
             .read_timeout(Duration::from_secs(25))
             .pool_idle_timeout(Duration::from_secs(30))
@@ -199,12 +202,38 @@ impl Engine {
                 } else {
                     attempt.follow()
                 }
-            }))
-            .build()
-            .map_err(|_| Error::HttpInitialization)?;
+            }));
+        let builder = if h2_only {
+            // Concurrent streams must share the first handshake on a cold pool.
+            // Give the secondary sessions room for two 8 MiB streams in flight
+            // on fast links. Leave the general-purpose client unchanged.
+            builder
+                .http2_prior_knowledge()
+                .http2_initial_connection_window_size(16 * 1024 * 1024)
+                .http2_initial_stream_window_size(8 * 1024 * 1024)
+        } else {
+            builder
+        };
+        builder.build().map_err(|_| Error::HttpInitialization)
+    }
+
+    fn range_client(&self, session: usize) -> &Client {
+        if session == 0 {
+            return &self.inner.client;
+        }
+        self.inner.h2_clients[session - 1]
+            .get_or_init(|| Self::http_client(true).ok())
+            .as_ref()
+            .unwrap_or(&self.inner.client)
+    }
+
+    fn from_store((store, records): (Store, Vec<Record>)) -> Result<Self> {
+        let settings = store.load_settings()?;
         Ok(Self {
             inner: Arc::new(Inner {
-                client,
+                client: Self::http_client(false)?,
+                h2_clients: Default::default(),
+                preview: Mutex::new(None),
                 store,
                 queue: Mutex::new(Queue::new(records, settings)),
                 remote_writes: Mutex::new(()),
@@ -912,10 +941,10 @@ impl Engine {
         Ok(advanced.then(|| run.written.clone()))
     }
 
-    fn checkpoint_ranges(&self, id: &str, offsets: Vec<u64>) -> Result<()> {
+    fn checkpoint_ranges(&self, id: &str, offsets: Vec<u64>, complete: bool) -> Result<()> {
         let mut queue = self.queue();
         let index = queue.index(id)?;
-        self.update(&mut queue, index, |record| {
+        let apply = |record: &mut Record| {
             for (segment, offset) in record.download.segments.iter_mut().zip(offsets) {
                 segment.written = offset;
             }
@@ -925,7 +954,16 @@ impl Engine {
                 .iter()
                 .map(|segment| segment.written)
                 .sum();
-        })
+        };
+        if complete && queue.records()[index].download.state == DownloadState::Downloading {
+            // sync_all has finished. The very next transition (publish or a racing
+            // pause/error) saves these same offsets. Keep the last durable checkpoint
+            // on disk until then, rather than syncing the entire queue twice.
+            apply(queue.record_mut(index));
+            Ok(())
+        } else {
+            self.update(&mut queue, index, apply)
+        }
     }
 
     async fn publish(&self, id: &str, control: &Control) -> Result<()> {

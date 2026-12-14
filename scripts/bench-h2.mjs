@@ -8,6 +8,7 @@
 // delays each response by 20 ms. ?run=b&shared=32 shares that rate across
 // all requests for the URL. Without a rate, only stream backpressure applies.
 // ?run=c&socket=64&first=8 slows only the connection that carried the probe.
+// ?run=d&socket=64&late=85 adds 85 ms per block after 85% of range zero.
 import { execFileSync } from 'node:child_process';
 import { createCipheriv, createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -80,9 +81,12 @@ function span(range) {
   return start < end ? [start, end] : null;
 }
 
-async function* body(stream, start, end, clock, rate) {
+async function* body(stream, start, end, clock, rate, late) {
+  let sent = 0;
   for (const block of blocks(start, end)) {
     if (stream.destroyed) return;
+    if (late && start === 0 && sent >= end * 0.85) await sleep(late);
+    sent += block.length;
     if (rate) {
       // Reserve this block before yielding control to a sibling stream.
       const cost = block.length * 1000 / (rate * 1024 * 1024);
@@ -117,6 +121,7 @@ server.on('stream', async (stream, headers) => {
   const first = Number(params.get('first'));
   const shared = Number(params.get('shared'));
   const latency = Number(params.get('latency'));
+  const late = Number(params.get('late'));
   const fail = status => {
     stream.respond({ ':status': status, ...(status === 416 && { 'content-range': 'bytes */' + size }) });
     stream.end();
@@ -124,7 +129,7 @@ server.on('stream', async (stream, headers) => {
   if (pathname !== '/payload.bin') return fail(404);
   if (!['GET', 'HEAD'].includes(headers[':method'])) return fail(405);
   if (![socket, shared, first].every(n => n === 0 || (n >= 0.25 && n <= 65536)) ||
-      !(latency >= 0 && latency <= 10000) || ((socket || first) && shared)) return fail(400);
+      ![latency, late].every(n => n >= 0 && n <= 10000) || ((socket || first) && shared)) return fail(400);
   const range = headers['if-range'] && headers['if-range'] !== etag ? undefined : headers.range;
   const limits = span(range);
   if (!limits) return fail(416);
@@ -147,7 +152,7 @@ server.on('stream', async (stream, headers) => {
     });
     if (headers[':method'] === 'HEAD') return stream.end();
     const rate = first && connection.probe ? first : shared || socket;
-    await pipeline(body(stream, start, end, clock, rate), stream);
+    await pipeline(body(stream, start, end, clock, rate, late), stream);
   } catch (error) {
     log({ event: 'interrupted', ...request, error: error.message });
   } finally {

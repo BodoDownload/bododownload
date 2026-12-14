@@ -981,8 +981,15 @@ async fn transfer_wave(
                 if check_last && workers.len() == 1 && !wave_stop.is_cancelled() => {
                 check_last = false;
                 if peers.receiving() == 1 {
-                    if let Some(slow) = engine.lagging_tail(&record.download.id)? {
+                    // If other sessions are idle, even a nearly finished range
+                    // can move to a different connection for its single retry.
+                    let width = peers.sessions.load(Ordering::Relaxed);
+                    let switch = width > 1 && peers.retired.load(Ordering::Relaxed) == usize::MAX;
+                    if let Some(slow) = engine.lagging_tail(&record.download.id, switch)? {
                         if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
+                            if switch {
+                                peers.retired.store(slow % width, Ordering::Relaxed);
+                            }
                             request.cancel();
                         }
                     }

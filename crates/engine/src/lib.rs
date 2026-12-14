@@ -812,7 +812,7 @@ impl Engine {
         Ok((healthy_peers && remaining >= MIN_BYTES_TO_RESTART).then_some(index))
     }
 
-    fn lagging_tail(&self, id: &str) -> Result<Option<usize>> {
+    fn lagging_tail(&self, id: &str, can_switch_sessions: bool) -> Result<Option<usize>> {
         let queue = self.queue();
         let record = &queue.records()[queue.index(id)?];
         let run = queue.running.get(id).expect("active run");
@@ -831,10 +831,10 @@ impl Engine {
         };
         let size = segment.end - segment.start;
         let remaining = size - written;
-        Ok(
-            (unfinished.next().is_none() && remaining >= 2 * 1024 * 1024 && written <= size / 2)
-                .then_some(index),
-        )
+        Ok((unfinished.next().is_none()
+            && remaining >= 2 * 1024 * 1024
+            && (can_switch_sessions || written <= size / 2))
+            .then_some(index))
     }
 
     fn can_redistribute_tails(&self, id: &str, allow_multiple: bool) -> Result<bool> {

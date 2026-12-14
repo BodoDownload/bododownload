@@ -191,19 +191,15 @@ async fn busy_peer_honors_retry_after_without_spending_the_network_retry_budget(
     assert_eq!(progress.written, 4);
 }
 
-#[tokio::test]
-async fn pause_after_final_flush_keeps_all_offsets_on_reopen() {
-    let tmp = tempfile::tempdir().unwrap();
-    let state = tmp.path().join("state");
-    let engine = Engine::open(state.clone()).unwrap();
+async fn prepare(engine: &Engine, directory: &Path, length: u64) -> (Record, Control) {
     engine.set_queue_held(true).unwrap();
     let url = "https://example.com/file".to_owned();
     let download = engine
         .add(AddRequest {
             url: url.clone(),
             file_name: Some("file".into()),
-            directory: tmp.path().to_string_lossy().into_owned(),
-            connections: Some(1),
+            directory: directory.to_string_lossy().into_owned(),
+            connections: Some(8),
         })
         .await
         .unwrap();
@@ -216,11 +212,38 @@ async fn pause_after_final_flush_keeps_all_offsets_on_reopen() {
     let validator = Validator {
         resource: url,
         etag: "\"v1\"".into(),
-        length: 8,
+        length,
     };
     let record = engine
-        .prepare_transfer(&id, &control, Some(validator), Some(8), false)
+        .prepare_transfer(&id, &control, Some(validator), Some(length), false)
         .unwrap();
+    (record, control)
+}
+
+#[tokio::test]
+async fn late_tail_needs_an_idle_session_and_enough_data_left_to_move() {
+    let tmp = tempfile::tempdir().unwrap();
+    let engine = Engine::open(tmp.path().join("state")).unwrap();
+    let (record, _control) = prepare(&engine, tmp.path(), 256 * MIB).await;
+    let id = &record.download.id;
+    for i in 1..8 {
+        engine.report(id, Some(i), 32 * MIB);
+    }
+    let _stream = ActiveStream::new(&engine, id);
+    engine.report(id, Some(0), 28 * MIB);
+    assert_eq!(engine.lagging_tail(id, false).unwrap(), None);
+    assert_eq!(engine.lagging_tail(id, true).unwrap(), Some(0));
+    engine.report(id, Some(0), 3 * MIB);
+    assert_eq!(engine.lagging_tail(id, true).unwrap(), None);
+}
+
+#[tokio::test]
+async fn pause_after_final_flush_keeps_all_offsets_on_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let engine = Engine::open(state.clone()).unwrap();
+    let (record, control) = prepare(&engine, tmp.path(), 8).await;
+    let id = record.download.id.clone();
     let path = stage_path(&record);
     std::fs::write(&path, b"abcdefgh").unwrap();
     let file = Arc::new(StdFile::options().write(true).open(path).unwrap());

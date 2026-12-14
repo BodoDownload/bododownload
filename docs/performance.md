@@ -199,6 +199,7 @@ The first JSON line gives the loopback URL, CA path and expected SHA-256. In an 
 | `?run=a&socket=64&latency=25` | Each HTTP/2 session gets its own 64 MiB/s budget. Check the number of distinct session IDs. |
 | `?run=b&shared=128&latency=25` | The entire transfer gets 128 MiB/s. Extra sessions cannot bypass the aggregate limit. |
 | `?run=c&socket=64&first=8` | Only the connection used for the initial probe is slow. Check that replacement requests start after the bytes already written. |
-| `?run=d` | No artificial speed or latency limits. Compare CPU, peak resident memory and total time. |
+| `?run=d&socket=64&late=85` | Slow the first range after 85% by delaying each remaining 128 KiB block by 85 ms. Once all other ranges finish, the final worker can switch to an idle HTTP/2 session if at least 2 MiB remain. |
+| `?run=e` | No artificial speed or latency limits. Compare CPU, peak resident memory and total time. |
 
 Rotate the client order, time both builds to the same completion event and verify each file against the fixture digest. The transfer probe adds a URL directly. Test the desktop preview path separately with `cargo test -p bododownload-engine --test probe_link`. A verified direct URL can skip one redundant metadata request for five seconds. Changed validators still require a new probe.

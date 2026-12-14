@@ -8,7 +8,13 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
-pub(crate) const ORIGIN: &str = "chrome-extension://gjjjikammdocmkfdbahglcnoidlbfbbb/";
+// Chrome assigns its own ID when the extension is first uploaded. Keep the bundled
+// extension working for people who installed it directly from the app.
+pub(crate) const STORE_ORIGIN: &str = "chrome-extension://kkeibjlcjfamjfmbkabdkfihmlebfkjc/";
+pub(crate) const ALLOWED_ORIGINS: [&str; 2] = [
+    STORE_ORIGIN,
+    "chrome-extension://gjjjikammdocmkfdbahglcnoidlbfbbb/",
+];
 const MANIFEST_NAME: &str = "offer.json";
 const RESULT_NAME: &str = "result";
 const OFFER_PREFIX: &str = "offer-";
@@ -85,12 +91,16 @@ impl Offer {
     }
 }
 
+fn accepts_origin(origin: &std::ffi::OsStr) -> bool {
+    ALLOWED_ORIGINS.iter().any(|trusted| origin == *trusted)
+}
+
 pub(crate) fn run_native_host_from_args() -> Option<i32> {
     let origin = std::env::args_os().nth(1)?;
     if !origin.to_string_lossy().starts_with("chrome-extension://") {
         return None;
     }
-    if origin != ORIGIN {
+    if !accepts_origin(&origin) {
         return Some(2);
     }
     let (sender, input) = mpsc::channel();
@@ -403,6 +413,19 @@ fn clock_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_store_and_bundled_extensions_can_connect() {
+        use std::ffi::OsStr;
+
+        for origin in ALLOWED_ORIGINS {
+            assert!(accepts_origin(OsStr::new(origin)));
+            assert!(!accepts_origin(OsStr::new(&format!("{origin}popup.html"))));
+        }
+        assert!(!accepts_origin(OsStr::new(
+            "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"
+        )));
+    }
 
     #[test]
     fn probe_returns_a_native_endian_json_frame() {

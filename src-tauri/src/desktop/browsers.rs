@@ -102,7 +102,7 @@ fn manifest(executable: &Path) -> io::Result<String> {
         "description": "BodoDownload browser handoff",
         "path": path,
         "type": "stdio",
-        "allowed_origins": [crate::browser_host::ORIGIN],
+        "allowed_origins": crate::browser_host::ALLOWED_ORIGINS,
     }))?;
     text.push('\n');
     Ok(text)
@@ -240,7 +240,10 @@ mod tests {
         );
         assert_eq!(
             value["allowed_origins"],
-            serde_json::json!([crate::browser_host::ORIGIN])
+            serde_json::json!([
+                "chrome-extension://kkeibjlcjfamjfmbkabdkfihmlebfkjc/",
+                "chrome-extension://gjjjikammdocmkfdbahglcnoidlbfbbb/"
+            ])
         );
     }
 

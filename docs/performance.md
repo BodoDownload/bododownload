@@ -180,3 +180,26 @@ On montana (macOS 27.2, APFS), the release `transfer_probe` example downloaded f
 | Unthrottled | 1 GiB | 0.41 s | 0.67 s |
 
 Many connections pay off when a server throttles each one. Against a fast origin they only add overhead, so eight stays the default. Before this change, the capped server failed 64-connection downloads with `HTTP 503 after retrying`.
+
+## HTTP/2 session and startup checks
+
+A desktop download can now use a second HTTP/2 connection when at least 128 MiB remain and at least four ranges are allowed. The limit grows to four connections at 256 MiB and eight ranges. A range still needs both its usual permits. Mobile, remote and speed-limited transfers keep one HTTP/2 pool. The secondary connections allow 16 MiB in flight each, with an 8 MiB limit per stream. A retryable failure sends future requests back to the original pool.
+
+To distinguish connection limits from total bandwidth limits, run the local TLS fixture with Node and OpenSSL.
+
+```sh
+fixture=$(mktemp -d)
+node scripts/bench-h2.mjs --cert-dir "$fixture" --size-mib 256 --port 0
+```
+
+The first JSON line gives the loopback URL, CA path and expected SHA-256. In an isolated test build only, add the generated CA to every reqwest client builder with `add_root_certificate`. Keep certificate verification enabled. Use a unique run label and fresh output and state directories for each transfer. Stop the fixture and remove its temporary directory afterwards.
+
+| Query suffix | What to check with eight requested ranges |
+| --- | --- |
+| `?run=a&socket=64&latency=25` | Each HTTP/2 session gets its own 64 MiB/s budget. Check the number of distinct session IDs. |
+| `?run=b&shared=128&latency=25` | The entire transfer gets 128 MiB/s. Extra sessions cannot bypass the aggregate limit. |
+| `?run=c&socket=64&first=8` | Only the connection used for the initial probe is slow. Check that replacement requests start after the bytes already written. |
+| `?run=d&socket=64&late=85` | Slow the first range after 85% by delaying each remaining 128 KiB block by 85 ms. Once all other ranges finish, the final worker can switch to an idle HTTP/2 session if at least 2 MiB remain. |
+| `?run=e` | No artificial speed or latency limits. Compare CPU, peak resident memory and total time. |
+
+Rotate the client order, time both builds to the same completion event and verify each file against the fixture digest. The transfer probe adds a URL directly. Test the desktop preview path separately with `cargo test -p bododownload-engine --test probe_link`. A verified direct URL can skip one redundant metadata request for five seconds. Changed validators still require a new probe.

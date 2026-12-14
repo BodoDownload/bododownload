@@ -485,6 +485,8 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "fs2",
+ "h2",
+ "http",
  "httpdate",
  "libc",
  "percent-encoding",

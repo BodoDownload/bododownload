@@ -347,6 +347,13 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
 
 /* ---------- Compare with ---------- */
 (() => {
+  for (const figure of $$('.benchmark')) {
+    const scenario = $<HTMLSelectElement>('select', figure)!;
+    const tests = $$('[data-test]', figure);
+    const show = () => tests.forEach((test, i) => { test.hidden = i !== scenario.selectedIndex; });
+    scenario.addEventListener('change', show);
+    show();
+  }
   const select = $<HTMLSelectElement>('#cmp-select');
   if (!select) return;
   select.addEventListener('change', () => {

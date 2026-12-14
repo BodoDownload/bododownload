@@ -63,15 +63,46 @@ unsafe fn alert(hwnd: HWND, text: &str) {
     MessageBoxW(hwnd, wide(text).as_ptr(), TITLE, MB_OK | MB_ICONWARNING);
 }
 
+// The engine keeps canonical paths. Explorer rejects verbatim drive and UNC
+// prefixes, so translate those two forms only at the shell boundary.
+fn explorer_name(path: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}").into();
+    }
+    if let Some(drive) = path.strip_prefix(r"\\?\") {
+        if matches!(
+            drive.as_bytes(),
+            [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\', ..]
+        ) {
+            return drive.into();
+        }
+    }
+    path.into()
+}
+
+#[test]
+fn explorer_names_preserve_filenames_and_other_namespaces() {
+    for (input, expected) in [
+        (r"\\?\C:\Users\A B\résumé.zip", r"C:\Users\A B\résumé.zip"),
+        (r"\\?\UNC\host\share\a.zip", r"\\host\share\a.zip"),
+        (r"\\?\Volume{abc}\a.zip", r"\\?\Volume{abc}\a.zip"),
+        (r"C:\Downloads\a.zip", r"C:\Downloads\a.zip"),
+    ] {
+        assert_eq!(explorer_name(input), expected);
+    }
+}
+
 unsafe fn reveal(hwnd: HWND, item: &Download) {
     // Ask Explorer to select the file. Never execute a downloaded path.
     let file = PathBuf::from(&item.directory).join(&item.file_name);
-    let mut pidl = null_mut();
-    let name = wide(&file.to_string_lossy());
-    if !file.is_file()
-        || SHParseDisplayName(name.as_ptr(), null_mut(), &mut pidl, 0, null_mut()) < 0
-    {
+    if !file.is_file() {
         alert(hwnd, "The file is no longer in its download folder.");
+        return;
+    }
+    let mut pidl = null_mut();
+    let name = wide(&explorer_name(&file.to_string_lossy()));
+    if SHParseDisplayName(name.as_ptr(), null_mut(), &mut pidl, 0, null_mut()) < 0 {
+        alert(hwnd, "Explorer couldn’t locate this file.");
         return;
     }
     let status = SHOpenFolderAndSelectItems(pidl, 0, null(), 0);

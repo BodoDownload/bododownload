@@ -588,7 +588,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tagged="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          set -eo pipefail
+          # Matching refs returns [] for a missing tag, but may also include longer tags.
+          tagged="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" |
+            jq -er --arg ref "refs/tags/$TAG" '
+              if type != "array" or any(.[]; (.ref | type) != "string") then error("Invalid tag lookup response") end
+              | map(select(.ref == $ref))
+              | if length == 0 then ""
+                elif length == 1 and (.[0].object.sha | test("^[0-9a-f]{40}$")) then .[0].object.sha
+                else error("Invalid tag target") end
+            ')"
           if [ -z "$tagged" ]; then
             gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
             echo "tagged $GITHUB_SHA as $TAG"

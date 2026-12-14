@@ -783,6 +783,31 @@ impl Engine {
         Ok((healthy_peers && remaining >= MIN_BYTES_TO_RESTART).then_some(index))
     }
 
+    fn lagging_tail(&self, id: &str) -> Result<Option<usize>> {
+        let queue = self.queue();
+        let record = &queue.records()[queue.index(id)?];
+        let run = queue.running.get(id).expect("active run");
+        if run.active_streams != 1 || queue.settings.speed_limit_bytes_per_second.is_some() {
+            return Ok(None);
+        }
+        let mut unfinished = record
+            .download
+            .segments
+            .iter()
+            .zip(&run.written)
+            .enumerate()
+            .filter(|(_, (segment, written))| **written < segment.end - segment.start);
+        let Some((index, (segment, &written))) = unfinished.next() else {
+            return Ok(None);
+        };
+        let size = segment.end - segment.start;
+        let remaining = size - written;
+        Ok(
+            (unfinished.next().is_none() && remaining >= 2 * 1024 * 1024 && written <= size / 2)
+                .then_some(index),
+        )
+    }
+
     fn can_redistribute_tails(&self, id: &str, allow_multiple: bool) -> Result<bool> {
         let queue = self.queue();
         let record = &queue.records()[queue.index(id)?];

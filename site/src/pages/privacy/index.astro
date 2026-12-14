@@ -44,9 +44,18 @@ const description = 'BodoDownload has no account, no analytics and no tracking. 
 
     <h2>The browser extension</h2>
     <p>
-      When you turn it on, the extension offers to hand eligible downloads to BodoDownload on the same computer. It passes the
-      download’s link and file name straight to the app on your computer, never to us. It doesn’t read your pages, your
-      browsing history or your passwords.
+      Catch downloads is on by default. The extension checks each new download’s URL, name, size, status and safety
+      information to see if it can offer the file to the desktop app. You can turn it off and use “Download with
+      BodoDownload” on individual links instead.
+    </p>
+    <p>
+      The extension sends the link and, when available, the file name and size to the app on this computer.
+      Links may include temporary access tokens. The extension saves your preference locally. While a transfer is
+      pending, it also stores the download ID, timing and retry information and, when needed, the URL so Chrome
+      can recover an interrupted handoff. It clears the temporary record when the handoff or recovery finishes.
+    </p>
+    <p>
+      The extension doesn’t send this information to ByBodo, read the contents of web pages or access your passwords.
     </p>
 
     <h2>This website</h2>

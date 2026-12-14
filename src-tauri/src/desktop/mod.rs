@@ -176,7 +176,7 @@ fn extension_store(value: &str) -> Option<&str> {
     let path = value.strip_prefix("https://chromewebstore.google.com/detail/")?;
     let id = path.trim_end_matches('/').rsplit('/').next()?;
     if !path.contains(['?', '#', '\\'])
-        && format!("chrome-extension://{id}/") == crate::browser_host::ORIGIN
+        && format!("chrome-extension://{id}/") == crate::browser_host::STORE_ORIGIN
     {
         Some(value)
     } else {
@@ -226,9 +226,13 @@ mod extension_tests {
 
     #[test]
     fn accepts_only_our_chrome_web_store_listing() {
-        let published = "https://chromewebstore.google.com/detail/bododownload/gjjjikammdocmkfdbahglcnoidlbfbbb";
+        let published = "https://chromewebstore.google.com/detail/bododownload/kkeibjlcjfamjfmbkabdkfihmlebfkjc";
         assert_eq!(extension_store(published), Some(published));
         assert_eq!(extension_store(""), None);
+        assert_eq!(
+            extension_store("https://chromewebstore.google.com/detail/bododownload/gjjjikammdocmkfdbahglcnoidlbfbbb"),
+            None
+        );
         assert_eq!(
             extension_store("https://chromewebstore.google.com/detail/bododownload/other"),
             None

@@ -18,6 +18,11 @@ also include the unpacked **BodoDownload Extension** folder. **Settings → Brow
 reveals it for manual installation. Android and Mac App Store packages exclude it.
 See [installation instructions](https://bododownload.com/#browser-extension).
 
+The bundled extension and the Chrome Web Store draft have separate IDs. Keep the bundled
+manifest key in direct downloads. Omit that key in the Web Store upload. Both the browser
+registration and the app accept exactly these two origins. The Web Store item is
+`kkeibjlcjfamjfmbkabdkfihmlebfkjc`.
+
 Once the matching extension is published, set the optional Actions variable
 `BODODOWNLOAD_CHROME_STORE_URL` to the canonical HTTPS Chrome Web Store detail URL.
 The native app checks the host and extension ID against its native messaging registration.

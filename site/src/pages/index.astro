@@ -8,7 +8,7 @@ import Highlights from '../components/Highlights.astro';
 import Controls from '../components/Controls.astro';
 import Devices from '../components/Devices.astro';
 import DownloadCards from '../components/DownloadCards.astro';
-import WindowsComparison from '../components/WindowsComparison.astro';
+import BenchmarkComparison from '../components/BenchmarkComparison.astro';
 import { DOWNLOADS, SITE } from '../consts';
 import '../styles/landing.css';
 
@@ -225,7 +225,7 @@ const schema = [
       </div>
       <div class="cmp-content" aria-live="polite">
         <div class="cmp-set" data-for="idm">
-          <WindowsComparison />
+          <BenchmarkComparison against="idm" />
           <div class="cmpx-card">
             <div class="cmpx-cols" role="table" aria-label="BodoDownload compared with Internet Download Manager">
               <div class="cmpx-row cmpx-headrow" role="row">
@@ -253,7 +253,8 @@ const schema = [
           <p>Already in Chrome? The <a href="#browser-extension">browser extension</a> can pass public download links to BodoDownload. Closing the prompt cancels that download. Turn off “Catch downloads” in the extension to download in Chrome instead.</p>
         </div>
         <div class="cmp-set" data-for="mdm" hidden>
-          <div class="cmpx-card" role="table" aria-label="Median download times using eight connections">
+          <BenchmarkComparison against="mdm" />
+          <div class="cmpx-card" role="table" aria-label="Earlier median download times using eight connections">
             <div class="cmpx-row cmpx-headrow" role="row">
               <span role="columnheader">Test file</span><span role="columnheader">BodoDownload</span><span role="columnheader">Mister 0.5.2</span>
             </div>
@@ -267,7 +268,7 @@ const schema = [
               </div>
             ))}
           </div>
-          <p class="fine">Median times with eight connections on the same Mac. Lower is faster. See the <a href={`${SITE.source}/blob/main/docs/performance.md`}>test methods and full results</a>.</p>
+          <p class="fine">Earlier tests with eight connections on the same Mac, shown separately from the measurements above. Lower is faster. See the <a href={`${SITE.source}/blob/main/docs/performance.md`}>test methods and full results</a>.</p>
         </div>
       </div>
     </section>

@@ -1,8 +1,27 @@
-# Windows download timings for BodoDownload 0.1.1
+# BodoDownload 0.1.1 performance measurements
+
+[Compare the results](https://bododownload.com/#compare) or [download the spreadsheet data](https://bododownload.com/benchmarks.csv). Each CSV row represents a completed transfer. Empty cells indicate an unmeasured quantity. The charts compare the medians of each metric separately, averaging the two middle values for even trial counts. The percentage is the difference from the other client’s median divided by that median. Within 5% counts as a tie. This is a practical threshold, not a confidence interval. Throughput ratios divide the other client’s median time by BodoDownload’s median time for the same file.
+
+## Windows desktop apps
+
+[Individual desktop measurements](windows-apps.json) cover the installed, signed [BodoDownload 0.1.1](https://github.com/BodoDownload/bododownload/releases/tag/v0.1.1) x64 app and Internet Download Manager 6.43 build 20 trial. We used a disposable Windows 11 ARM64 virtual machine, NTFS and a limit of eight connections in each app. Emulation, other host activity and network conditions affect the results. The connection limit is a ceiling. The local fixture saw a median peak of eight body requests from BodoDownload and four from IDM.
+
+Both programs were open. Each had six turns per workload, alternating which went first. We timed Enter in BodoDownload’s Quick Add field or command-line handoff to the resident IDM app until the full-size destination opened for exclusive reading. The local test also reports time from the first HTTP request to this same point. We checked each length and SHA-256 after timing. The local medians were 0.498 vs 1.011 seconds including handoff and 0.492 vs 0.857 seconds from the first request.
+
+- Local HTTP/1.1 used a loopback server in the guest, no speed cap, byte ranges, strong ETags, 64 KiB writes, and 512 MiB generated with the same SHAKE-256 recipe as the engine test below. SHA-256 was `bf0eb94e5d763293f924dc99ada8031fb4b69a6e73bdd31f8506b2f659325525`.
+- Public HTTPS used [the same Google archive](https://dl.google.com/android/repository/android-ndk-r27c-darwin.zip) with a new query string, 836,128,272 bytes. SHA-256 was `8c5685457c58a88527367d46d3f14e8c727d962c39f85344cff0c0768a73c3b7`. A new URL cannot guarantee an empty upstream cache. IDM won the third pair, 7.646 vs 8.400 seconds. We retained all six pairs.
+
+Windows process counters include the resident apps, their descendants at submission and IDM’s launcher. BodoDownload includes WebView2. One WebView2 process exited in the first HTTPS trial. Its process handle was retained for CPU and I/O accounting. Processes started after enumeration may escape attribution. The fixture and checksum reader are excluded.
+
+- CPU seconds add kernel and user time across cores using GetProcessTimes. Short transfers have coarse CPU accounting. We did not subtract any idle estimate.
+- Working set and private commit were sampled together about every 5 ms using GetProcessMemoryInfo. We summed the processes at each sample before taking peaks. Brief peaks can escape sampling. Shared pages may count multiple times in a working-set sum. Private commit includes memory that Windows can page out. Added RAM takes the peak minus baseline within each trial, then the median. The difference between two separately reported medians may differ.
+- GetProcessIoCounters measures logical I/O including non-file operations. Neither write bytes nor operation counts establish physical disk writes, energy use or SSD wear. HTTPS adapter counts include all traffic in the guest.
+
+## Windows transfer engine
 
 [Individual timings and Windows process counters](windows.json) drive the comparison at [bododownload.com](https://bododownload.com/#compare). The page uses the median of each five-run set. We kept the slow runs. The earlier [Windows measurements](../../docs/windows-comparison.md) remain available, including a run where IDM beat BodoDownload with the cap removed.
 
-## What we measured
+### What we measured
 
 The Windows 11 Pro ARM guest had four virtual CPUs, 8 GiB of memory and an NTFS volume on an Apple silicon host. We ran the [x64 release build of BodoDownload’s transfer_probe](https://github.com/BodoDownload/bododownload/tree/4a8869285b5f351c055dde2012d239bf9b55d094/crates/engine) and the installed Internet Download Manager 6.43 build 20 trial against the same HTTP/1.1 server on loopback. The server and clients shared the virtual machine. Host load and Windows emulation can affect the results. The BodoDownload probe runs the engine without the app interface. IDM ran with its interface.
 
@@ -22,8 +41,25 @@ Our fixture used the range protocol in [bench-windows.py](../../scripts/bench-wi
 
 For a per-connection limit, each write waited until the elapsed time could account for the bytes sent on that request. For the shared limit all connections reserved successive slots on one clock. The limits in the table are configured maxima. The server recorded each client’s peak simultaneous body requests in `peakStreams`.
 
-## How to read the numbers
+### How to read the numbers
 
 A fresh 256 MiB file takes at least 8 seconds on a 32 MiB/s link. Increasing the number of connections cannot increase that shared rate. A per-connection cap works differently. At 64 connections and 2 MiB/s each, the ideal minimum is 2 seconds. The server, disk and other activity determine how close a transfer gets.
 
 For each profile, arrays in the JSON file are ordered by trial. Windows reported process CPU time and write bytes using GetProcessTimes and GetProcessIoCounters. We sampled each process’s working set about every 10 ms. Counters cover the newly launched probe or the existing IDM process. They exclude the fixture and other processes. Write volume includes process I/O and cannot establish physical SSD writes or wear. The working set can vary with operating system paging. The results describe this test machine and workload.
+
+## macOS command-line programs
+
+[Individual macOS measurements](macos.json) cover the release-mode 0.1.1 transfer probe and [Mister Download Manager 0.5.2](https://github.com/anefzaoui/misterdownloadmanager/releases/tag/v0.5.2) direct CLI. We ran six alternating pairs per profile on Apple silicon, macOS 27.2, APFS, with eight requested connections. All 48 files matched their fixture SHA-256. See the [fixture and earlier measurements](../../docs/performance.md).
+
+From the v0.1.1 checkout, run the dense HTTP/1.1 loopback fixture with the following settings.
+
+```sh
+cargo build --release --locked -p bododownload-engine --example transfer_probe
+python3 scripts/bench-compare.py --bodo target/release/examples/transfer_probe \
+  --mdm-cli /path/to/misterdownloadmanager-cli --runs 6 --streams 8 \
+  --profile uncapped512 --profile uncapped1024 --profile capped --profile slow-range
+```
+
+The uncapped cases used 512 MiB and 1 GiB. The two 256 MiB cases allowed 24 MiB/s per connection. The slow case limited the first data connection to 3 MiB/s. The clock ran from launch until the complete destination appeared, checked every 2 ms. Start time ends at the first data request. Finish time runs from the server’s final write to publication.
+
+The script invokes `/usr/bin/time -l` on macOS. Along with its usual peak resident size, we retained the command’s stderr counters for user plus system CPU time in seconds and instructions retired. To reproduce those columns, save the stderr from `probe_program` in `run_trial` before temporary directories are removed. These counters cover each command through exit, including any final progress polling. The file timer excludes that polling. These CLI figures and the Windows desktop figures measure different processes.

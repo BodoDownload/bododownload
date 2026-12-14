@@ -79,6 +79,11 @@ if (new Set(listed).size !== listed.length) problems.push('duplicate URL in site
 for (const url of listed) if (!canonicalPages.has(url)) problems.push(`no public page for ${url}`);
 for (const href of internalLinks) {
   const { pathname, hash } = new URL(href);
+  if (pathname.endsWith('.csv')) {
+    const file = statSync(join(dist, pathname), { throwIfNoEntry: false });
+    if (!file?.isFile() || !file.size) problems.push(`missing or empty CSV: ${href}`);
+    continue;
+  }
   const target = canonicalPages.get(origin + pathname);
   if (!target) problems.push(`internal page missing or noncanonical: ${href}`);
   else if (hash && !target.includes(`id="${hash.slice(1)}"`)) problems.push(`missing anchor: ${href}`);

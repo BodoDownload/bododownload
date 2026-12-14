@@ -267,6 +267,21 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 .scene { position: relative; display: grid; place-items: center; height: 100%; min-width: 0; container-type: inline-size; }
 .scene > div { font-size: 3.05cqw; position: relative; transition: transform .9s var(--ease-ui); }
 .hl-card:not([data-active]) .scene > div { transform: translate(4%,3%) scale(.92); }
+.range-art { width: 76%; color: var(--accent); }
+.range-file { display: flex; align-items: center; gap: .6em; margin: 0 0 1.25em; color: var(--l-ink); font-size: 1.25em; font-weight: 600; letter-spacing: -.03em; }
+.range-file .file-icon { width: 2em; height: 2em; border-radius: .55em; color: var(--ink); background: #f5d66b; }
+.range-file span { margin-left: auto; color: var(--l-mute); font-size: .82em; font-weight: 500; }
+.range-art > svg { width: 100%; }
+.dispatch-art { width: 86%; aspect-ratio: 2; display: flex; align-items: center; justify-content: space-between; }
+.dispatch-phone, .dispatch-screen { position: relative; display: grid; place-items: center; border: .38em solid var(--ink); box-shadow: 0 1em 2em -.6em #182b0d4d; }
+.dispatch-phone { width: 21%; aspect-ratio: 9 / 19; border-radius: 1em; background: var(--bg); }
+.dispatch-phone::after { content: ''; position: absolute; bottom: 4%; width: 38%; height: .13em; border-radius: 1em; background: var(--ink); }
+.dispatch-phone .glyph { height: 3.1em; width: 3.1em; padding: .66em; border-radius: 1em; background: var(--accent); }
+.dispatch-path { width: 13%; margin-right: 1%; }
+.dispatch-screen { width: 59%; aspect-ratio: 1.48; border-radius: .85em .85em .25em .25em; background: var(--bg) var(--gallery-photo) right bottom / 136% 90% no-repeat; }
+.dispatch-screen::after { content: ''; position: absolute; top: 100%; width: 115%; height: .87em; border-radius: .16em .16em .64em .64em; background: var(--ink); }
+.dispatch-file { width: 89%; display: flex; align-items: center; gap: .6em; padding: .85em; background: var(--accent); border-radius: .8em; font-size: 1.04em; letter-spacing: -.035em; font-weight: 620; box-shadow: var(--paper-shadow); }
+.dispatch-file .g-down { margin-left: auto; }
 .browser-art { width: 78%; aspect-ratio: 1.22; }
 .browser-page { position: absolute; top: 0; right: 0; width: 94%; height: 80%; background: #fbfaf6; box-shadow: var(--paper-shadow); border-radius: 1em; overflow: hidden; rotate: 5deg; }
 .browser-url { display: flex; align-items: center; gap: 1.2em; padding: 1em 1.25em; font-size: .72em; }
@@ -282,8 +297,8 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 .art-file .file-icon { background: #f5d66b; border-radius: .65em; width: 2.6em; height: 2.6em; }
 .sheet-foot { font-size: .8em; font-weight: 540; gap: .5em; }
 .sheet-foot span { background: var(--accent); padding: .78em 1em; border-radius: 2em; margin-left: auto; }
-[data-scene="resume"] { background: #1c1b19; color: var(--l-ink); }
-[data-scene="resume"] p { color: var(--l-mute); }
+[data-scene="parallel"], [data-scene="resume"] { background: #1c1b19; color: var(--l-ink); }
+[data-scene="parallel"] p, [data-scene="resume"] p { color: var(--l-mute); }
 .checkpoint-art { width: 68%; aspect-ratio: 1; display: grid; place-items: center; }
 .checkpoint-art > * { grid-area: 1/1; }
 .checkpoint-art > svg { width: 100%; }
@@ -298,8 +313,8 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 .fresh { position: relative; margin: -.15em 0 0 auto; rotate: 3deg; }
 .fresh .g-check, .arrived .g-check { background: var(--accent); width: 1.85em; height: 1.85em; padding: .3em; border-radius: 50%; }
 .fresh .g-check, .arrived .g-folder { margin-left: auto; }
-[data-scene="folder"] { background: #ddf3b3; }
-[data-scene="folder"] p { color: #404833; }
+[data-scene="send"], [data-scene="folder"] { background: #ddf3b3; }
+[data-scene="send"] p, [data-scene="folder"] p { color: #404833; }
 .folder-art { width: 54%; aspect-ratio: 1.22; margin-top: 8%; background: #dbab34; border-radius: 1.2em; box-shadow: 0 2em 2em -1em #3036003b; }
 .folder-art::before { content: ''; position: absolute; top: -9%; width: 40%; height: 24%; background: inherit; border-radius: 1.05em 1.7em 0 0; }
 .paper-back,.print { position: absolute; width: 84%; height: 86%; left: 9%; top: -13%; border-radius: .55em; background: #fbfaf6; box-shadow: var(--paper-shadow); rotate: 8deg; }
@@ -527,6 +542,9 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
   .hl-cap p { margin-top: 12px; font-size: 16px; }
   .hl-track { gap: 12px; }
   .scene { width: min(100%,410px); height: auto; flex: 1; min-height: 0; }
+  .range-art { width: 84%; }
+  .range-file { font-size: 1.48em; }
+  .dispatch-art { width: 89%; }
   .browser-art { width: 88%; }
   .app-sheet { font-size: 1.13em; }
   .checkpoint-art { width: min(72%,240px); }
@@ -573,6 +591,8 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
   .faq details p { font-size: 16px; padding-right: 20px; }
 }
 @media (max-width: 365px) {
+  .buy .btn { padding-inline: 9px; gap: 4px; }
+  .buy .arrow-link .glyph { display: none; }
   .hl h2 { font-size: 27px; }
   .hl-cap { padding: 24px 18px 0; }
   .hl-cap p { font-size: 15px; }
@@ -592,6 +612,9 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 
 /* Each close-up demonstrates one step when brought into view. */
 @media (prefers-reduced-motion: no-preference) {
+  .hl:not([data-offscreen]) [data-active] .range-fill { animation: paste 1.4s .28s var(--ease-out) backwards; }
+  .hl:not([data-offscreen]) [data-active] .dispatch-path { animation: paste .6s .16s var(--ease-out) backwards; }
+  .hl:not([data-offscreen]) [data-active] .dispatch-file { animation: open-prompt .56s .65s var(--ease-out) backwards; }
   .hl:not([data-offscreen]) [data-active] .app-sheet { animation: open-prompt .62s .16s var(--ease-out) backwards; }
   .hl:not([data-offscreen]) [data-active] .art-input { animation: paste .6s .54s var(--ease-out) backwards; }
   .hl:not([data-offscreen]) [data-active] .checkpoint-art > svg { animation: checkpoint 1s .18s var(--ease-out) backwards; }

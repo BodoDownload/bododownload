@@ -116,8 +116,8 @@ const schema = [
             <a href="#highlights">Features</a>
             <a href="#lanes">Connections</a>
             <a href="#speed">Speed test</a>
-            <a href="#controls">Queue controls</a>
             <a href="#design">Device pairing</a>
+            <a href="#controls">Queue controls</a>
             <a href="#compare">Compare with IDM</a>
             <a href="#faq">FAQ</a>
           </div>
@@ -130,7 +130,7 @@ const schema = [
   <section class="hero" aria-labelledby="hero-h">
     <div class="hero-copy">
       <h1 id="hero-h"><span class="sr">BodoDownload, a free download manager. </span>{SITE.slogan}</h1>
-      <p>A free download manager for big files and spotty Wi-Fi.</p>
+      <p>Download big files in parallel on this device or a paired computer.</p>
       <div class="buy">
         <a class="btn" href="#download" id="primary-download"><Glyph name="download" /><span>Download</span></a>
         <a class="arrow-link" href="#download">All platforms <Glyph name="next" /></a>
@@ -169,11 +169,11 @@ const schema = [
       </div>
     </section>
 
-    <p class="intro performance-copy reveal">BodoDownload can use <strong>up to 64 connections per file</strong> to download different parts at once. The default is 8. How many it actually uses depends on the file size and what the server allows.</p>
+    <p class="intro performance-copy reveal">BodoDownload can use <strong>up to 64 connections per file</strong> to fetch different parts at once. The default limit is 8. The app uses fewer for smaller files or when the server restricts parallel downloads.</p>
     <section class="speed" id="speed" aria-labelledby="speed-h">
       <div class="wrapx speed-in">
         <h2 class="h-xl reveal" id="speed-h">When do more connections help?</h2>
-        <p class="speed-lead reveal">On a server that capped each connection at <b>2 MiB/s</b>, the same <b>256 MiB file</b> took {speed[0].s} seconds with 8 connections and {selectedSpeed.s} seconds with 64. Pick a result to replay the test.</p>
+        <p class="speed-lead reveal">Our local test server capped each connection at <b>2 MiB/s</b>. The same <b>256 MiB file</b> took {speed[0].s} seconds with 8 connections and {selectedSpeed.s} seconds with 64. Pick a result to replay the test.</p>
         <div class="speed-stage reveal">
           <div class="speed-dial" aria-hidden="true">
             <svg viewBox="0 0 400 400">
@@ -210,8 +210,8 @@ const schema = [
     </section>
 
   </div>
-  <Controls />
   <Devices />
+  <Controls />
   <div class="light">
     <section class="cmpx wrapx" id="compare" aria-labelledby="compare-h">
       <h2 class="h-sec reveal" id="compare-h">How does it compare?</h2>
@@ -277,7 +277,7 @@ const schema = [
         <h2 class="h-sec reveal" id="download-h">Get BodoDownload.</h2>
         <a class="arrow-link" href={SITE.releases}>All releases <Glyph name="next" /></a>
       </div>
-      <p class="sec-lead">Download the alpha for your device. Free for personal use, with no account or ads.</p>
+      <p class="sec-lead">{SITE.slogan} The alpha is free for personal use. No ads or sign-up.</p>
       <div class="reveal"><DownloadCards /></div>
     </section>
 

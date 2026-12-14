@@ -3,10 +3,22 @@ mod notifications;
 #[cfg(target_os = "macos")]
 mod tray;
 
+use crate::incoming::desktop::Inbox;
+use bododownload_engine::{DownloadState, Engine};
 use tauri::{App, AppHandle, Builder, Emitter, Manager, Wry};
 
 pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
-    let builder = builder.plugin(tauri_plugin_notification::init());
+    let builder = builder
+        .plugin(tauri_plugin_notification::init())
+        .on_window_event(|window, event| {
+            if window.label() == OFFER_WINDOW
+                && matches!(event, tauri::WindowEvent::CloseRequested { .. })
+            {
+                let app = window.app_handle();
+                let claimed = app.state::<Inbox>().close_window();
+                finish_offers(app, claimed);
+            }
+        });
     #[cfg(target_os = "macos")]
     let builder = builder
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -51,6 +63,7 @@ fn open_offer_window(app: &AppHandle) {
     let built = built.build();
     if let Err(error) = built {
         eprintln!("Could not open the download window: {error}");
+        app.state::<Inbox>().close_window();
         open_main_window(app);
     }
 }
@@ -71,6 +84,9 @@ pub(crate) fn second_launch_later(app: &AppHandle, args: Vec<String>) {
 
 fn second_launch(app: &AppHandle, args: &[String]) {
     if args.iter().any(|arg| arg == "--browser-offer") {
+        if app.state::<Inbox>().idle(false) {
+            return;
+        }
         open_offer_window(app);
     } else {
         open_main_window(app);
@@ -82,19 +98,34 @@ fn second_launch(app: &AppHandle, args: &[String]) {
 /// the app was opened only for this offer and the person kept it in the browser, quit.
 #[tauri::command]
 pub(crate) fn offer_window_done(app: AppHandle, accepted: bool) {
-    if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
-        let _ = window.close();
+    if !app.state::<Inbox>().idle(false) {
+        let _ = app.emit("browser-download-offer", ());
+        return;
     }
+    if let Some(window) = app.get_webview_window(OFFER_WINDOW) {
+        // Only a user-initiated close should cancel offers.
+        let _ = window.destroy();
+    }
+    finish_offers(&app, accepted);
+}
+
+fn finish_offers(app: &AppHandle, accepted: bool) {
     let Some(main) = app.get_webview_window("main") else {
         return;
     };
     if main.is_visible().unwrap_or(true) {
         return;
     }
-    if accepted {
+    let engine = app.state::<Engine>();
+    // A held queue doesn't count as active work. Closing a later offer with
+    // the native X must still leave the earlier queued downloads accessible.
+    if accepted || engine.has_transfer_work()
+        || (engine.settings().queue_held
+            && engine.list().iter().any(|job| job.state == DownloadState::Queued))
+    {
         let _ = main.show();
         let _ = main.minimize();
-    } else if cfg!(not(target_os = "macos")) {
+    } else if cfg!(not(target_os = "macos")) && app.state::<Inbox>().idle(true) {
         app.exit(0);
     }
 }

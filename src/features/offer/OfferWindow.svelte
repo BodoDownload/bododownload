@@ -9,12 +9,15 @@
   import AddDownloadDialog from '$features/downloads/AddDownloadDialog.svelte';
   import Octopus from '$lib/brand/Octopus.svelte';
   import { applyTheme, resolveTheme, type Appearance } from '$lib/design/theme';
-  import { DEFAULT_REQUEST_LIMIT, declineBrowserDownload, defaultDirectory, native, takeIncomingDownload, type IncomingDownload } from '$lib/api/downloads';
+  import { DEFAULT_REQUEST_LIMIT, declineBrowserDownload, defaultDirectory, native, takeIncomingDownload, waitForBrowserOfferEnd, type IncomingDownload } from '$lib/api/downloads';
   import { offerWindowDone } from '$lib/api/browser';
 
   let incoming = $state.raw<IncomingDownload>();
   let open = $state(false);
-  let accepted = false;
+  let anyAccepted = false;
+  let handled = false;
+  let useBrowser = false;
+  let checking = false;
   let dialog = $state<ReturnType<typeof AddDownloadDialog>>();
   let connections = $state(DEFAULT_REQUEST_LIMIT);
 
@@ -34,26 +37,31 @@
   }
 
   async function next() {
-    if (open) return;
+    if (open || incoming || checking) return;
+    checking = true;
     const draft = await takeIncomingDownload().catch(() => null);
+    checking = false;
     if (draft && !(draft.expiresAtMs && draft.expiresAtMs <= Date.now())) {
       readPreferences();
       incoming = draft;
-      accepted = false;
+      handled = false;
+      useBrowser = false;
       open = true;
       return;
     }
-    await offerWindowDone(accepted);
+    await offerWindowDone(anyAccepted);
   }
 
-  // Closing the card without starting it cancels the download, like IDM: the browser does not
-  // download it either. Then the next offer shows, if one is waiting.
+  // Keep this offer until the host receives the decision. A new link can arrive mid-command.
   $effect(() => {
     const draft = incoming;
     if (open || !draft) return;
-    incoming = undefined;
     void (async () => {
-      if (!accepted && draft.offerId) await declineBrowserDownload(draft.offerId).catch(console.warn);
+      if (!handled && draft.offerId) {
+        const expired = draft.expiresAtMs != null && Date.now() >= draft.expiresAtMs;
+        await declineBrowserDownload(draft.offerId, useBrowser || expired).catch(console.warn);
+      }
+      incoming = undefined;
       await next();
     })();
   });
@@ -61,8 +69,19 @@
   $effect(() => {
     const draft = incoming;
     if (!open || !draft?.expiresAtMs) return;
-    const timer = setTimeout(() => dialog?.dismissFromBack(), Math.max(0, draft.expiresAtMs - Date.now()));
-    return () => clearTimeout(timer);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    function withdraw() {
+      if (!active || !open || incoming !== draft) return;
+      useBrowser = true;
+      dialog?.dismissFromBack();
+      // A native directory picker or an in-flight submission can defer dismissal.
+      clearTimeout(timer);
+      if (open) timer = setTimeout(withdraw, 250);
+    }
+    timer = setTimeout(withdraw, Math.max(0, draft.expiresAtMs - Date.now()));
+    if (native && draft.offerId) void waitForBrowserOfferEnd(draft.offerId).then(withdraw).catch(console.warn);
+    return () => { active = false; clearTimeout(timer); };
   });
 
   onMount(() => {
@@ -97,7 +116,8 @@
 </header>
 
 <AddDownloadDialog bind:this={dialog} bind:open compact platform="desktop" mobile={false} defaultConnections={connections}
-  {incoming} onSent={() => {}} onAdded={() => { accepted = true; }} onBrowserFallback={() => {}} />
+  {incoming} onSent={() => {}} onAdded={() => { handled = anyAccepted = true; }}
+  onUseBrowser={() => { useBrowser = true; open = false; }} onBrowserFallback={() => { handled = true; }} />
 
 <style>
   .brand { position: fixed; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 var(--space-5); z-index: 72; }

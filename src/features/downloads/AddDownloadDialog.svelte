@@ -12,7 +12,7 @@
   } from '$lib/api/downloads';
   import { readError } from '$lib/format/transfer';
 
-  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], compact = false, onSent, onAdded, onBrowserFallback }: {
+  let { open = $bindable(), platform, mobile, defaultConnections, prefill = '', incoming, devices = [], compact = false, onSent, onAdded, onBrowserFallback, onUseBrowser }: {
     open: boolean;
     platform: RuntimePlatform | undefined;
     mobile: boolean;
@@ -25,7 +25,18 @@
     onSent?: (item: Sent) => void;
     onAdded: (item: Download) => void;
     onBrowserFallback: () => void;
+    onUseBrowser?: () => void;
   } = $props();
+
+  let browserSeconds = $state(0);
+  $effect(() => {
+    const expires = incoming?.expiresAtMs;
+    if (!open || !incoming?.captured || !expires) return;
+    const tick = () => { browserSeconds = Math.max(0, Math.ceil((expires - Date.now()) / 1000)); };
+    tick();
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
+  });
 
   let address = $state('');
   let expanded = $state(false);
@@ -65,8 +76,8 @@
           result: { fileName: offer.fileName || suggestedName(value) || 'download', totalBytes: offer.totalBytes, resumable: false, finalUrl: value },
         };
       });
-      // Chrome is paused before it reads the reply, so it may not know the name or size yet: ask the server.
-      if (!offer.fileName || !offer.totalBytes) {
+      // An automatic capture already used the link. A second request can consume a one-use URL.
+      if (!offer.captured && (!offer.fileName || !offer.totalBytes)) {
         void probeLink(value).then(result => {
           if (probe?.url !== key || !probe.result) return;
           probe = { ...probe, result: { ...probe.result,
@@ -314,7 +325,9 @@
                       <b title={probe.result.fileName}><MidName name={probe.result.fileName} /></b>
                       <small>
                         {probe.result.totalBytes ? units(probe.result.totalBytes) : 'Size unknown'}
-                        {#if probe.browser}<span>From Chrome</span>
+                        {#if incoming?.captured && incoming.expiresAtMs && !adding}
+                          <span role="timer" aria-live="off">Chrome resumes in {browserSeconds}s</span>
+                        {:else if probe.browser}<span>From Chrome</span>
                         {:else if probe.remote}<span>Checked by {targetDevice?.deviceName}</span>
                         {:else if probe.result.resumable}<span class="ok"><IconResume size={14} /> Can resume</span>
                         {:else}<span class="warn"><IconNoResume size={14} /> Restarts if paused</span>{/if}
@@ -385,6 +398,9 @@
         </div>
 
         <ModalFooter note={platform === 'preview' && !mobile ? 'Simulated transfer' : undefined}>
+          {#if incoming?.captured && onUseBrowser}
+            <Button class="use-browser" disabled={adding || choosingFolder} onclick={onUseBrowser}>Use browser</Button>
+          {/if}
           {#if !mobile}<Dialog.Close disabled={adding || choosingFolder}>{#snippet child({ props })}<Button {...props}>
             Cancel
           </Button>{/snippet}</Dialog.Close>{/if}
@@ -394,6 +410,9 @@
 </Modal>
 
 <style>
+  :global(.offer-window .foot) { flex-wrap: wrap; }
+  :global(.offer-window .foot .btn) { padding-inline: 13px; }
+  :global(.offer-window .foot .use-browser) { margin-right: auto; }
   .form-fields.folded :global(.fold) { display: none; }
   details.advanced.flat > summary { display: none; }
   .more { align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 6px 0; border: 0; background: none; font: 600 13px var(--font); color: var(--ink-2); cursor: pointer; text-align: left; }

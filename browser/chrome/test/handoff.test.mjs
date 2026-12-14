@@ -24,15 +24,41 @@ function held(run, id = item.id) {
   return run.saved.heldChromeDownloads?.[id];
 }
 
+function assertCaptured(offer, metadata = { fileName: 'release.zip', totalBytes: item.totalBytes }) {
+  const { expiresAtMs, ...message } = offer;
+  assert.ok(Number.isSafeInteger(expiresAtMs));
+  assert.deepEqual(message, { action: 'offer', url: item.url, captured: true, ...metadata });
+}
+
+// Stall a specific persistence step while other Chrome events are dispatched.
+function delayHoldWrite(run, matches) {
+  const storage = run.chrome.storage.local;
+  const original = storage.set;
+  const gate = Promise.withResolvers();
+  let blocked = false;
+  storage.set = async values => {
+    if (matches(values.heldChromeDownloads)) {
+      blocked = true;
+      storage.set = original;
+      await gate.promise;
+    }
+    return original(values);
+  };
+  return () => {
+    assert.ok(blocked, 'expected a hold write to be pending');
+    gate.resolve();
+  };
+}
+
 function event() {
   const listeners = [];
   return {
     addListener(listener) { listeners.push(listener); },
-    emit(...args) { for (const listener of listeners) listener(...args); },
+    emit(...args) { return listeners.map(listener => listener(...args)); },
   };
 }
 
-function fixture({ enabled = true, hold, legacyHold, running = false, fields, onProbe, onPause, onResume, onDownload } = {}) {
+function fixture({ enabled = true, hold, legacyHold, running = false, fields, onPause, onResume, onDownload } = {}) {
   const calls = [];
   const ui = [];
   const saved = { ...(enabled === null ? {} : { [ENABLED_KEY]: enabled }), ...(hold ? { heldChromeDownloads: { [hold.id]: hold } } : {}), ...(legacyHold ? { heldChromeDownload: legacyHold } : {}) };
@@ -53,7 +79,6 @@ function fixture({ enabled = true, hold, legacyHold, running = false, fields, on
           if (message.action === 'offer') {
             native.offer = port;
           } else {
-            onProbe?.(current, onChanged);
             queueMicrotask(() => port.onMessage.emit({ status: native.probeResult }));
           }
         },
@@ -67,6 +92,7 @@ function fixture({ enabled = true, hold, legacyHold, running = false, fields, on
     runtime: native,
     downloads: {
       onCreated,
+      onDeterminingFilename: event(),
       onChanged,
       async search(query) {
         if (query.state) return running && current.state === query.state ? [{ ...current }] : [];
@@ -110,6 +136,7 @@ function fixture({ enabled = true, hold, legacyHold, running = false, fields, on
     },
     alarms: {
       onAlarm: alarms,
+      async get(name) { return this.pending?.name === name ? this.pending : undefined; },
       async create(name, details) { this.pending = { name, details }; },
       async clear() { delete this.pending; },
     },
@@ -135,30 +162,86 @@ test('pins the identifier used in the native host allowlist', async () => {
   assert.equal(manifest.host_permissions, undefined);
 });
 
-test('takes the download off Chrome\'s list, then offers its original URL, basename and size', async () => {
+test('holds the original without storing its URL until the app accepts', async () => {
   const run = fixture();
   run.create();
   await flush();
-  assert.deepEqual(run.calls, [
-    ['pause', item.id], { action: 'probe' }, ['cancel', item.id], ['erase', item.id],
-    { action: 'offer', url: item.url, fileName: 'release.zip', totalBytes: 998_171 },
-  ]);
-  // Until the app answers, recovery would start it in Chrome again.
+  assert.equal(run.calls.length, 2);
+  assert.deepEqual(run.calls[0], ['pause', item.id]);
+  assertCaptured(run.calls[1]);
   const { at, ...hold } = held(run);
-  assert.deepEqual(hold, { id: item.id, startTime: item.startTime, restart: item.url });
+  assert.deepEqual(hold, { id: item.id, startTime: item.startTime });
   assert.ok(Date.now() - at < 1000);
   run.reply('accepted');
   await flush();
-  assert.equal(run.calls.at(-1).action, 'offer');
+  assert.deepEqual(run.calls.slice(2), [['cancel', item.id], ['erase', item.id]]);
   assert.equal(held(run), undefined);
   assert.equal(run.chrome.alarms.pending, undefined);
+});
+
+test('holds the filename decision through acceptance or fallback and always releases it once', async () => {
+  for (const reply of ['accepted', 'declined', 'cancelled']) {
+    const run = fixture({ fields: { filename: '' } });
+    let suggestions = 0;
+    run.create();
+    const pending = run.chrome.downloads.onDeterminingFilename.emit({ ...item, filename: 'suggested.zip' }, () => suggestions++);
+    assert.deepEqual(pending, [true], 'Chrome only waits when the listener returns true');
+    await flush();
+    assertCaptured(run.calls.at(-1), { fileName: 'suggested.zip', totalBytes: item.totalBytes });
+    assert.equal(suggestions, 0);
+    run.reply(reply);
+    await flush();
+    assert.equal(suggestions, 1);
+    assert.deepEqual(run.calls.slice(2), reply === 'declined' ? [['resume', item.id]] : [['cancel', item.id], ['erase', item.id]]);
+  }
+});
+
+test('a disabled extension leaves both the download and the filename decision to Chrome', async () => {
+  const run = fixture({ enabled: false });
+  await flush();
+  run.create();
+  const suggestions = [];
+  const pending = run.chrome.downloads.onDeterminingFilename.emit(item, (...args) => suggestions.push(args));
+  assert.deepEqual(pending, [undefined]);
+  assert.deepEqual(suggestions, [[]]);
+  await flush();
+  assert.deepEqual(run.calls, []);
+  assert.equal(held(run), undefined);
+});
+
+test('a filename event for a reused ID is released immediately without changing the offer', async () => {
+  const run = fixture();
+  run.create();
+  let releases = 0;
+  run.chrome.downloads.onDeterminingFilename.emit(
+    { ...item, startTime: 'another time', filename: 'other.zip' }, () => releases++,
+  );
+  assert.equal(releases, 1);
+  await flush();
+  assertCaptured(run.calls.at(-1));
+  run.reply('declined');
+  await flush();
+  assert.equal(releases, 1);
+});
+
+test('never takes a download after a failed or ineffective pause', async () => {
+  for (const reject of [false, true]) {
+    const run = fixture();
+    run.chrome.downloads.pause = async () => { if (reject) throw new Error('too late'); };
+    run.create();
+    await flush();
+    assert.deepEqual(run.calls, []);
+    assert.equal(held(run), undefined);
+    assert.equal(run.ui.at(-1), true);
+  }
 });
 
 test('catches downloads by default, before the person has touched the switch', async () => {
   const run = fixture({ enabled: null });
   run.create();
   await flush();
-  assert.deepEqual(run.calls.slice(0, 2), [['pause', item.id], { action: 'probe' }]);
+  assert.deepEqual(run.calls[0], ['pause', item.id]);
+  assert.equal(run.calls[1].action, 'offer');
 });
 
 test('does not interfere until enabled or with nonstandard and flagged downloads', async () => {
@@ -184,33 +267,33 @@ test('does not interfere until enabled or with nonstandard and flagged downloads
 
 test('lets Chrome continue when the app is missing or the download already finished', async () => {
   const missing = fixture();
-  missing.native.probeResult = 'unavailable';
+  missing.native.connectNative = () => { throw Error('missing host'); };
   missing.create();
   await flush();
-  assert.deepEqual(missing.calls, [['pause', item.id], { action: 'probe' }, ['resume', item.id]]);
+  assert.deepEqual(missing.calls, [['pause', item.id], ['resume', item.id]]);
   assert.equal(held(missing), undefined);
 
-  const fast = fixture({ onProbe(current) { current.state = 'complete'; } });
+  const fast = fixture({ onPause(current) { current.state = 'complete'; } });
   fast.create();
   await flush();
-  assert.deepEqual(fast.calls, [['pause', item.id], { action: 'probe' }]);
+  assert.deepEqual(fast.calls, [['pause', item.id]]);
 });
 
 test('rechecks eligibility before removing and omits misleading metadata', async () => {
   const flagged = fixture({ onPause(current) { current.danger = 'asyncScanning'; } });
   flagged.create();
   await flush();
-  assert.deepEqual(flagged.calls, [['pause', item.id], { action: 'probe' }, ['resume', item.id]]);
+  assert.deepEqual(flagged.calls, [['pause', item.id], ['resume', item.id]]);
 
   const unknown = fixture({ fields: { filename: '/tmp/draft.crdownload', totalBytes: -1 } });
   unknown.create();
   await flush();
-  assert.deepEqual(unknown.calls.at(-1), { action: 'offer', url: item.url });
+  assertCaptured(unknown.calls.at(-1), {});
   unknown.reply('declined');
   await flush();
 });
 
-test('starts it in Chrome again when the app declines, is missing, gives a bad reply, a bad reply, disconnect or disabling', async () => {
+test('resumes the same ID on decline, bad reply, disconnect or disabling', async () => {
   for (const stop of [
     run => run.reply('declined'),
     run => run.reply('unavailable'),
@@ -220,49 +303,176 @@ test('starts it in Chrome again when the app declines, is missing, gives a bad r
   ]) {
     const run = fixture();
     run.create();
+    const suggestions = [];
+    run.chrome.downloads.onDeterminingFilename.emit(item, (...args) => suggestions.push(args));
     await flush();
     stop(run);
     await flush();
-    assert.deepEqual(run.calls.at(-1), ['download', item.url]);
-    assert.equal(run.calls.filter(call => call[0] === 'download').length, 1);
+    run.reply('accepted');
+    await flush();
+    assert.deepEqual(suggestions, [[]]);
+    assert.deepEqual(run.calls.at(-1), ['resume', item.id]);
+    assert.equal(run.current.paused, false);
+    assert.equal(run.calls.filter(call => ['cancel', 'erase', 'download'].includes(call[0])).length, 0);
     assert.equal(held(run), undefined);
   }
 });
 
-test('cancels it, never giving it to Chrome, when the offer is closed or left unanswered', async () => {
+test('honors explicit cancellation without restarting the file', async () => {
   const run = fixture();
   run.create();
   await flush();
   run.reply('cancelled');
   await flush();
-  assert.equal(run.calls.at(-1).action, 'offer');
+  assert.deepEqual(run.calls.slice(-2), [['cancel', item.id], ['erase', item.id]]);
   assert.equal(run.calls.filter(call => call[0] === 'download' || call[0] === 'resume').length, 0);
   assert.equal(held(run), undefined);
 });
 
-test('starts it in Chrome again when the app itself never answers', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('releases the original before Chrome’s 15 second filename timeout and ignores late acceptance', async t => {
+  const started = Date.parse(item.startTime);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: started });
+  const run = fixture();
+  const release = delayHoldWrite(run, holds => holds[item.id]);
+  const suggestions = [];
+  run.create();
+  run.chrome.downloads.onDeterminingFilename.emit(item, () => suggestions.push(Date.now() - started));
+  await flush();
+  // Slow storage uses part of the original budget. The native port cannot restart the clock.
+  t.mock.timers.tick(2_000);
+  release();
+  await flush();
+  assert.equal(run.calls.at(-1).expiresAtMs, started + 13_000);
+  t.mock.timers.tick(11_999);
+  await flush();
+  assert.equal(run.current.paused, true);
+  assert.deepEqual(suggestions, []);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.deepEqual(suggestions, [14_000]);
+  assert.equal(run.current.paused, false);
+  t.mock.timers.tick(1_000);
+  run.reply('accepted');
+  await flush();
+  assert.deepEqual(suggestions, [14_000]);
+  assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id], ['resume', item.id]]);
+  assert.equal(held(run), undefined);
+  assert.equal(run.chrome.alarms.pending, undefined);
+});
+
+test('honors an acceptance in transit during the one second reply allowance', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse(item.startTime) });
   const run = fixture();
   run.create();
   await flush();
-  t.mock.timers.tick(10 * 60_000 + 14_999);
+  t.mock.timers.tick(13_500);
+  run.reply('accepted');
   await flush();
-  assert.equal(run.calls.at(-1).action, 'offer');
-  t.mock.timers.tick(1);
+  t.mock.timers.tick(1_500);
   await flush();
-  assert.deepEqual(run.calls.at(-1), ['download', item.url]);
+  assert.deepEqual(run.calls.slice(2), [['cancel', item.id], ['erase', item.id]]);
+  assert.equal(held(run), undefined);
 });
 
-test('leaves a download to Chrome when the person resumes it while the app is asked', async () => {
-  const run = fixture({
-    onProbe(current, onChanged) {
-      current.paused = false;
-      onChanged.emit({ id: current.id, paused: { current: false } });
-    },
-  });
+test('never opens an expired offer when pausing used up the capture window', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse(item.startTime) });
+  const run = fixture({ onPause() { t.mock.timers.tick(13_000); } });
   run.create();
   await flush();
-  assert.deepEqual(run.calls, [['pause', item.id], { action: 'probe' }]);
+  assert.deepEqual(run.calls, [['pause', item.id], ['resume', item.id]]);
+  assert.equal(held(run), undefined);
+});
+
+test('a user resume and pause during acknowledgement persistence takes priority over cancellation', async () => {
+  const run = fixture();
+  run.create();
+  await flush();
+  const release = delayHoldWrite(run, holds => holds[item.id]?.discard);
+  run.reply('accepted');
+  await flush();
+  for (const paused of [false, true]) {
+    run.current.paused = paused;
+    run.onChanged.emit({ id: item.id, paused: { current: paused } });
+  }
+  release();
+  await flush();
+  run.alarms.emit({ name: 'restoreChromeDownload' });
+  await flush();
+  assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id]]);
+  assert.equal(run.current.paused, true);
+  assert.equal(held(run), undefined);
+});
+
+test('disabling capture after acknowledgement still settles the original Chrome download', async () => {
+  const run = fixture();
+  run.create();
+  await flush();
+  const release = delayHoldWrite(run, holds => holds[item.id]?.discard);
+  run.reply('accepted');
+  await flush();
+  run.disable();
+  release();
+  await flush();
+  assert.deepEqual(run.calls.slice(2), [['cancel', item.id], ['erase', item.id]]);
+  assert.equal(held(run), undefined);
+  assert.equal(run.chrome.alarms.pending, undefined);
+  assert.equal(run.ui.at(-1), true);
+});
+
+test('saving a second hold during cleanup of the first leaves its recovery alarm armed', async () => {
+  const run = fixture();
+  run.create();
+  await flush();
+  const release = delayHoldWrite(run, holds => !Object.keys(holds).length);
+  run.reply('declined');
+  await flush();
+  assert.deepEqual(run.calls.at(-1), ['resume', item.id]);
+  run.current.id = 13;
+  run.create();
+  await flush();
+  release();
+  await flush();
+  assert.equal(held(run), undefined);
+  assert.equal(held(run, 13).id, 13);
+  assert.equal(run.current.paused, true);
+  assert.equal(run.chrome.alarms.pending?.name, 'restoreChromeDownload');
+  run.reply('declined');
+  await flush();
+  assert.deepEqual(run.calls.at(-1), ['resume', 13]);
+  assert.equal(run.chrome.alarms.pending, undefined);
+});
+
+test('respects a user resume, interruption or completed file during the offer', async () => {
+  for (const change of [{ paused: false }, { state: 'complete' }, { state: 'interrupted' }]) {
+    const run = fixture();
+    run.create();
+    await flush();
+    Object.assign(run.current, change);
+    const key = Object.keys(change)[0];
+    run.onChanged.emit({ id: item.id, [key]: { current: change[key] } });
+    run.reply('accepted');
+    await flush();
+    assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id]]);
+    assert.equal(held(run), undefined);
+  }
+});
+
+test('does not erase a different download with the same id or a finished download', async () => {
+  for (const change of [{ startTime: 'another time' }, { state: 'complete' }, { paused: false }]) {
+    const run = fixture();
+    run.create();
+    await flush();
+    Object.assign(run.current, change);
+    run.reply('accepted');
+    await flush();
+    assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id]]);
+  }
+});
+
+test('recovery completes acknowledged cancellation instead of resuming a duplicate', async () => {
+  const run = fixture({ fields: { paused: true, canResume: true }, hold: { id: item.id, startTime: item.startTime, discard: true } });
+  await flush();
+  assert.deepEqual(run.calls, [['cancel', item.id], ['erase', item.id]]);
   assert.equal(held(run), undefined);
 });
 
@@ -280,7 +490,7 @@ test('recovers a stale pause or removal and leaves a mismatched download alone',
 
 test('retries giving the download back to Chrome after a transient error', async () => {
   let attempts = 0;
-  const run = fixture({ onDownload() { if (++attempts === 1) throw Error('temporary Chrome error'); } });
+  const run = fixture({ onResume() { if (++attempts === 1) throw Error('temporary Chrome error'); } });
   run.create();
   await flush();
   run.reply('declined');
@@ -300,10 +510,10 @@ test('a hold left by a stopped worker never keeps new downloads in Chrome', asyn
   run.create();
   await flush();
   await flush();
-  assert.deepEqual(run.calls.at(-1), { action: 'offer', url: item.url, fileName: 'release.zip', totalBytes: 998_171 });
-  assert.deepEqual(run.calls.filter(Array.isArray).slice(-3), [['pause', item.id], ['cancel', item.id], ['erase', item.id]]);
+  assertCaptured(run.calls.at(-1));
+  assert.deepEqual(run.calls.filter(Array.isArray).slice(-1), [['pause', item.id]]);
   assert.equal(run.saved.heldChromeDownload, undefined);
-  assert.equal(held(run).restart, item.url);
+  assert.equal(held(run).restart, undefined);
 });
 
 test('drops a leftover too old to start again instead of surprising the person in Chrome', async () => {
@@ -340,23 +550,24 @@ test('offers a second download while the first offer is still open', async () =>
   assert.equal(offers.length, 2);
   assert.notEqual(run.native.offer, first);
   assert.deepEqual(run.calls.filter(Array.isArray).map(([what, id]) => what + id), [
-    'pause12', 'cancel12', 'erase12', 'pause13', 'cancel13', 'erase13',
+    'pause12', 'pause13',
   ]);
 });
 
 test('hides Chrome\'s bubble while catching and shows it for downloads Chrome keeps', async () => {
   const run = fixture();
   await flush();
-  assert.deepEqual(run.ui, [false]);
+  assert.deepEqual(run.ui, [true]);
   run.create();
+  assert.equal(run.ui.at(-1), false);
   await flush();
   run.reply('declined');
   await flush();
-  // Handed back to Chrome: the bubble shows for the restarted download until it ends.
+  // Handed back to Chrome: the original remains visible.
   assert.equal(run.ui.at(-1), true);
-  run.onChanged.emit({ id: 99, state: { current: 'complete' } });
+  run.onChanged.emit({ id: item.id, state: { current: 'complete' } });
   await flush();
-  assert.equal(run.ui.at(-1), false);
+  assert.equal(run.ui.at(-1), true);
 
   const off = fixture({ enabled: false });
   await flush();
@@ -378,7 +589,10 @@ function menuFixture({ reply = 'accepted', host = true } = {}) {
           onMessage: event(),
           onDisconnect: event(),
           disconnect() {},
-          postMessage(message) { calls.push(message); queueMicrotask(() => port.onMessage.emit({ status: reply })); },
+          postMessage(message) {
+            calls.push(message);
+            if (reply !== null) queueMicrotask(() => port.onMessage.emit({ status: reply }));
+          },
         };
         return port;
       },
@@ -407,6 +621,18 @@ test('offers a right-clicked link without its fragment', async () => {
   clicked.emit({ menuItemId: 'bododownload-link', linkUrl: 'https://example.com/file.zip#part' }, { id: 4, incognito: false });
   await flush();
   assert.deepEqual(calls, [{ action: 'offer', url: 'https://example.com/file.zip' }]);
+});
+
+test('right-click offers keep their longer timeout because Chrome has no pending download', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { calls, clicked } = menuFixture({ reply: null });
+  clicked.emit({ menuItemId: 'bododownload-link', linkUrl: item.url }, { id: 4 });
+  t.mock.timers.tick(10 * 60_000 + 14_999);
+  await flush();
+  assert.deepEqual(calls, [{ action: 'offer', url: item.url }]);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.deepEqual(calls.at(-1), ['badge', '!', 4]);
 });
 
 test('flags the button when the app is missing or the link cannot be handed off', async () => {

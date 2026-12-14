@@ -760,6 +760,7 @@ async fn transfer_wave(
             .segments
             .iter()
             .all(|segment| segment.written == 0);
+    let mut check_last = check_skew;
     for (index, segment) in record.download.segments.iter().cloned().enumerate() {
         if segment.written >= segment.end - segment.start {
             continue;
@@ -830,7 +831,22 @@ async fn transfer_wave(
                 check_skew = false;
                 if let Some(slow) = engine.outlying_range(&record.download.id)? {
                     if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
+                        check_last = false;
                         request.cancel();
+                    }
+                }
+                continue;
+            }
+            // A short range cannot split. Give the last worker time to catch up before
+            // reopening its unwritten suffix once through the same validated retry path.
+            _ = tokio::time::sleep(Duration::from_millis(300)),
+                if check_last && workers.len() == 1 && !wave_stop.is_cancelled() => {
+                check_last = false;
+                if peers.receiving() == 1 {
+                    if let Some(slow) = engine.lagging_tail(&record.download.id)? {
+                        if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
+                            request.cancel();
+                        }
                     }
                 }
                 continue;
@@ -1110,7 +1126,7 @@ struct WriteBatch {
     #[cfg(unix)]
     chunks: Vec<Bytes>,
     #[cfg(not(unix))]
-    buffer: Vec<u8>,
+    buffer: ContiguousBuffer,
     len: usize,
 }
 
@@ -1120,7 +1136,7 @@ impl WriteBatch {
             #[cfg(unix)]
             chunks: Vec::with_capacity(WRITE_BATCH_SLICES),
             #[cfg(not(unix))]
-            buffer: Vec::new(),
+            buffer: ContiguousBuffer::default(),
             len: 0,
         }
     }
@@ -1131,9 +1147,8 @@ impl WriteBatch {
         let bytes = input.split_to(len);
         #[cfg(unix)]
         self.chunks.push(bytes);
-        // Windows std file I/O handles only the first slice in write_vectored.
         #[cfg(not(unix))]
-        self.buffer.extend_from_slice(&bytes);
+        self.buffer.push(bytes);
         self.len += len;
     }
 
@@ -1169,7 +1184,7 @@ impl WriteBatch {
 
     #[cfg(not(unix))]
     fn write_all(&self, file: &mut impl Write) -> io::Result<()> {
-        file.write_all(&self.buffer)
+        file.write_all(self.buffer.as_slice())
     }
 
     fn clear(&mut self) {
@@ -1179,6 +1194,67 @@ impl WriteBatch {
         self.buffer.clear();
         self.len = 0;
     }
+}
+
+// Windows std file I/O writes only the first slice of a vectored write.
+// Keep a single write per batch, even when the network reads are fragmented.
+#[cfg(any(not(unix), test))]
+#[derive(Default)]
+struct ContiguousBuffer {
+    scratch: Vec<u8>,
+    direct: Option<Bytes>,
+}
+
+#[cfg(any(not(unix), test))]
+impl ContiguousBuffer {
+    fn push(&mut self, bytes: Bytes) {
+        if bytes.len() == WRITE_BATCH_BYTES {
+            // A full chunk already occupies the entire batch. Move it to the writer.
+            debug_assert!(self.scratch.is_empty());
+            self.direct = Some(bytes);
+        } else {
+            // Uneven reads can otherwise double the allocation just short of the limit.
+            if self.scratch.is_empty() {
+                self.scratch.reserve_exact(WRITE_BATCH_BYTES);
+            }
+            self.scratch.extend_from_slice(&bytes);
+        }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        self.direct.as_deref().unwrap_or(&self.scratch)
+    }
+
+    fn clear(&mut self) {
+        self.direct = None;
+        self.scratch.clear();
+    }
+}
+
+#[test]
+fn contiguous_batches_reuse_scratch_and_forward_whole_chunks() {
+    let mut buffer = ContiguousBuffer::default();
+    let full = Bytes::from(vec![1; WRITE_BATCH_BYTES]);
+    let data = full.as_ptr();
+    buffer.push(full);
+    assert_eq!(buffer.as_slice().as_ptr(), data);
+    assert_eq!(buffer.scratch.capacity(), 0);
+    buffer.clear();
+
+    buffer.push(Bytes::from(vec![2; WRITE_BATCH_BYTES - 1]));
+    let scratch = buffer.scratch.as_ptr();
+    buffer.push(Bytes::from_static(&[3]));
+    assert_eq!(buffer.as_slice().as_ptr(), scratch);
+    assert_eq!(buffer.as_slice().len(), WRITE_BATCH_BYTES);
+    assert_eq!(&buffer.as_slice()[WRITE_BATCH_BYTES - 2..], &[2, 3]);
+    buffer.clear();
+
+    buffer.push(Bytes::from(vec![4; WRITE_BATCH_BYTES]));
+    assert_eq!(buffer.as_slice()[0], 4);
+    buffer.clear();
+    buffer.push(Bytes::from_static(b"end"));
+    assert_eq!(buffer.as_slice(), b"end");
+    assert_eq!(buffer.as_slice().as_ptr(), scratch);
 }
 
 async fn on_disk<T: Send + 'static>(

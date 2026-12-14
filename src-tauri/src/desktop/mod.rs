@@ -107,6 +107,7 @@ pub(crate) fn setup(app: &App) {
     } else {
         open_main_window(app.handle());
     }
+    #[cfg(not(feature = "mac-app-store"))]
     std::thread::spawn(|| {
         if let Err(error) = browsers::register() {
             eprintln!("Could not connect BodoDownload to browsers: {error}");
@@ -152,21 +153,90 @@ fn open_main_window(app: &AppHandle) {
     }
 }
 
-/// Which browsers can hand downloads to the app. Registers again, so a browser installed
-/// since the app started shows up.
-#[tauri::command]
-pub(crate) async fn browser_connector() -> Result<browsers::Connector, String> {
-    tauri::async_runtime::spawn_blocking(browsers::register)
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| format!("Could not connect to browsers: {error}"))
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BrowserSetup {
+    #[serde(flatten)]
+    connector: browsers::Connector,
+    folder: Option<std::path::PathBuf>,
+    store: bool,
 }
 
-/// Where people get the browser extension until it is in the browsers' stores.
-const EXTENSION_PAGE: &str = "https://github.com/BodoDownload/releases/releases/latest";
+fn extension_folder(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let folder = app
+        .path()
+        .resource_dir()
+        .ok()?
+        .join("BodoDownload Extension");
+    folder.join("manifest.json").is_file().then_some(folder)
+}
+
+// Trust only the published listing whose ID our native messaging host accepts.
+fn extension_store(value: &str) -> Option<&str> {
+    let path = value.strip_prefix("https://chromewebstore.google.com/detail/")?;
+    let id = path.trim_end_matches('/').rsplit('/').next()?;
+    if !path.contains(['?', '#', '\\'])
+        && format!("chrome-extension://{id}/") == crate::browser_host::ORIGIN
+    {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+fn configured_store() -> Option<&'static str> {
+    option_env!("BODODOWNLOAD_CHROME_STORE_URL").and_then(extension_store)
+}
+
+/// Refresh registration for browsers installed since the app started.
+#[tauri::command]
+pub(crate) async fn browser_connector(app: AppHandle) -> Result<Option<BrowserSetup>, String> {
+    if cfg!(feature = "mac-app-store") {
+        return Ok(None);
+    }
+    let connector = tauri::async_runtime::spawn_blocking(browsers::register)
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("Could not connect to browsers: {error}"))?;
+    Ok(Some(BrowserSetup {
+        connector,
+        folder: extension_folder(&app),
+        store: configured_store().is_some(),
+    }))
+}
 
 #[tauri::command]
-pub(crate) fn open_browser_extension_page() -> Result<(), String> {
-    tauri_plugin_opener::open_url(EXTENSION_PAGE, None::<&str>)
+pub(crate) fn open_browser_extension_page(app: AppHandle, folder: bool) -> Result<(), String> {
+    if cfg!(feature = "mac-app-store") {
+        return Err("Browser integration is unavailable in this edition.".into());
+    }
+    if folder {
+        let path = extension_folder(&app).ok_or("The browser extension folder is missing.")?;
+        return tauri_plugin_opener::reveal_item_in_dir(path)
+            .map_err(|error| format!("Could not show the extension folder: {error}"));
+    }
+    let page = configured_store().unwrap_or("https://bododownload.com/#browser-extension");
+    tauri_plugin_opener::open_url(page, None::<&str>)
         .map_err(|error| format!("Could not open the extension page: {error}"))
+}
+
+#[cfg(test)]
+mod extension_tests {
+    use super::extension_store;
+
+    #[test]
+    fn accepts_only_our_chrome_web_store_listing() {
+        let published = "https://chromewebstore.google.com/detail/bododownload/gjjjikammdocmkfdbahglcnoidlbfbbb";
+        assert_eq!(extension_store(published), Some(published));
+        assert_eq!(extension_store(""), None);
+        assert_eq!(
+            extension_store("https://chromewebstore.google.com/detail/bododownload/other"),
+            None
+        );
+        assert_eq!(
+            extension_store(&published.replace("google.com", "example.org")),
+            None
+        );
+        assert_eq!(extension_store(&published.replace("https:", "http:")), None);
+    }
 }

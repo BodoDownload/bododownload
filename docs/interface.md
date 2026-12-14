@@ -49,7 +49,7 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 
 ### Add a download
 
-Paste a link into the paste field and press Return, or open the full dialog with ⋯ or ⌘/Ctrl+N. The dialog takes one URL and an optional filename. Desktop initializes the destination from the OS Downloads directory and offers a native folder picker. Connections (1–16) are typed under Download options. Let the user submit as soon as the input is valid. Resolve server range support in the new row's **Preparing** state.
+Paste a link into the paste field and press Return, or open the full dialog with ⋯ or ⌘/Ctrl+N. The dialog takes one URL and an optional filename. Desktop initializes the destination from the OS Downloads directory and offers a native folder picker. Connections (1–64) are typed under Download options. Let the user submit as soon as the input is valid. Resolve server range support in the new row's **Preparing** state.
 
 If the location is not writable, preserve the URL and entered filename and focus the destination field. If the final filename is already in use, offer to keep both or choose a new name. The default behavior preserves the existing file. A missing filename or unknown length still allows an ordinary download when a safe name can be inferred or provided.
 

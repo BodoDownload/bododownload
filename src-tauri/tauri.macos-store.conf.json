@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "plugins": { "updater": null },
+  "bundle": {
+    "targets": ["app"],
+    "resources": null,
+    "category": "Utility",
+    "createUpdaterArtifacts": false,
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "entitlements": "MacAppStore.entitlements",
+      "infoPlist": "MacAppStoreInfo.plist"
+    }
+  }
+}

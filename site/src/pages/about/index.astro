@@ -1,0 +1,54 @@
+---
+import Base from '../../layouts/Base.astro';
+import Octopus from '../../components/Octopus.astro';
+import { SITE } from '../../consts';
+
+const description =
+  'BodoDownload is made by ByBodo Inc., the team behind BodoVPN. Why we built a simpler, faster download manager, and why it’s an octopus.';
+const schema = [{ '@type': 'AboutPage', '@id': `${SITE.url}/about/#page`, url: `${SITE.url}/about/`, name: 'About BodoDownload', about: { '@id': `${SITE.url}/#org` } }];
+---
+<Base title="About BodoDownload | ByBodo" description={description} schema={schema}>
+  <article class="doc">
+    <Octopus variant="art" size={120} class="px about-octo" />
+    <h1>About BodoDownload</h1>
+
+    <p class="lead">
+      Losing Wi-Fi with a few megabytes left is a bad time to find out a download can’t resume.
+      BodoDownload checks the link up front so you know what to expect.
+    </p>
+
+    <h2>Why we built it</h2>
+    <p>
+      We wanted to paste a link once, see how much time was left and open the folder when the file arrived.
+      That’s why the <a href="/#controls">download queue</a> sits at the center of the app, on both desktop and Android.
+    </p>
+
+    <h2>Why an octopus</h2>
+    <p>
+      The octopus is a nod to the 8 connections BodoDownload uses by default. Each one can fetch a different
+      part of the same file. Our <a href="/#speed">speed test</a> shows when it helps to raise the limit to 64.
+    </p>
+
+    <h2>How it’s made</h2>
+    <p>
+      The transfer engine is written in Rust and keeps memory use low even for very large files. The same interface runs on
+      Windows, macOS, Linux and Android. The source is public on <a href={SITE.source}>GitHub</a> under the PolyForm
+      Noncommercial license.
+    </p>
+
+    <h2>Who we are</h2>
+    <p>
+      BodoDownload is made by <a href={SITE.companyUrl}>{SITE.company}</a>, which also makes
+      <a href="https://bodovpn.com">BodoVPN</a>. We make small, honest tools that do one thing well and don’t track you
+      while they do it.
+    </p>
+
+    <h2>Say hello</h2>
+    <p>Questions, ideas or a bug to report? Write to <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>
+  </article>
+</Base>
+
+<style>
+  .about-octo { width: 120px; height: auto; margin-bottom: 24px; }
+  .lead { font-size: 21px; color: var(--ink); }
+</style>

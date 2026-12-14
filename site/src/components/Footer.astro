@@ -1,0 +1,23 @@
+---
+import Octopus from './Octopus.astro';
+import Wordmark from './Wordmark.astro';
+import { SITE } from '../consts';
+const year = new Date().getFullYear();
+---
+<footer class="site-footer">
+  <div class="wrap foot">
+    <div class="foot-brand">
+      <a class="brand" href="/" aria-label="BodoDownload home"><Octopus size={32} /><Wordmark /></a>
+      <p>A download manager for Windows, macOS, Linux and Android, made by <a href={SITE.companyUrl}>{SITE.company}</a></p>
+    </div>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="/#download">Download</a>
+      <a href="/about/">About</a>
+      <a href="/privacy/">Privacy</a>
+      <a href="/terms/">Terms</a>
+      <a href={SITE.source} rel="noopener">Source code</a>
+      <a href={`mailto:${SITE.email}`}>{SITE.email}</a>
+    </nav>
+    <p class="copy">© {year} {SITE.company}</p>
+  </div>
+</footer>

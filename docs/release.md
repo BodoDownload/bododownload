@@ -1,77 +1,124 @@
 # Releases
 
-`.github/workflows/release.yml` builds, signs and publishes BodoDownload. Releases run on `main`
-on montana, the team's own Mac mini; pull requests that touch the release get a dry run on
-GitHub's hosted runners.
+[Release](../.github/workflows/release.yml) publishes to [BodoDownload/bododownload](https://github.com/BodoDownload/bododownload/releases).
+Only the final job on the Mac has permission to write repository contents. The Windows, macOS,
+Linux, Android and extension builds hand it artifacts with a two-day retention period.
 
-| Platform | File | Signing |
+| Platform | Installer on bododownload.com | Publisher checks |
 | --- | --- | --- |
-| Windows x64 | `bododownload-vX.Y.Z-windows-x64-setup.exe` (NSIS) | Authenticode through Azure Artifact Signing |
-| macOS Apple Silicon | `bododownload-vX.Y.Z-macos-arm64.dmg` | Developer ID, notarized and stapled |
-| Linux ARM64 | `bododownload-vX.Y.Z-linux-arm64.deb` | none |
-| Android | `bododownload-vX.Y.Z-android-arm64.apk`, `bododownload-vX.Y.Z-android.aab` | the upload key; Play re-signs its installs |
+| Windows x64 | `BodoDownload-windows-x64-setup.exe` | Authenticode through Azure Artifact Signing |
+| macOS Apple silicon | `BodoDownload-macos-arm64.dmg` | Developer ID, notarization and stapling |
+| Linux ARM64 | `BodoDownload-linux-arm64.deb` | Package version, no publisher signature |
+| Android ARM64 | `BodoDownload-android-arm64.apk` | Release keystore signature, also used on the Play upload bundle |
+
+Every release includes `BodoDownload-browser-extension.zip` and the same ZIP under a versioned
+filename. The extension job runs its browser handoff tests and uses `scripts/package-extension.sh`
+to stamp the release version without changing the extension ID. Direct desktop installers
+also include the unpacked **BodoDownload Extension** folder. **Settings → Browser → Show folder**
+reveals it for manual installation. Android and Mac App Store packages exclude it.
+See [installation instructions](https://bododownload.com/#browser-extension).
+
+Once the matching extension is published, set the optional Actions variable
+`BODODOWNLOAD_CHROME_STORE_URL` to the canonical HTTPS Chrome Web Store detail URL.
+The native app checks the host and extension ID against its native messaging registration.
+Users still confirm installation in their browser. A missing or invalid listing keeps
+manual setup available.
 
 ## Cutting a release
 
-1. Merge to `main` with every CI job green.
-2. Actions → Release → Run workflow on `main`, with `tag` set to the new version (`v0.2.0`) and
-   `dry_run` off: `gh workflow run release.yml --ref main -f tag=v0.2.0 -f dry_run=false`.
-3. The workflow tags the commit it builds, builds every platform into a draft release, and
-   publishes it once every file is attached. Google Play gets the AAB on the `PLAY_TRACK` track.
+1. Merge to `main` with CI green. Pick a new `vX.Y.Z` version. The workflow stamps each package
+   during the build. Android uses `X*1000000 + Y*1000 + Z` as its version code.
+2. Choose `all` or a comma-separated subset of `windows,macos,linux,android`. Use the same
+   list for the website build. Keep every platform already linked from the live site in the
+   release because its URLs follow the latest published version.
+3. For a rehearsal, leave `dry_run` on. Pull requests also exercise the workflow without
+   publisher credentials. Only `main` uses the team runners and production signing.
+4. To publish, run the workflow on `main` with `dry_run` off. This example selects three packages.
 
-Releases start only this way. A pushed tag starts nothing: montana builds only workflow files from
-`main`, and a tag's run would not be one.
+```sh
+gh workflow run release.yml --ref main -f tag=v0.1.0 -f dry_run=false \
+  -f platforms=windows,linux,android -f minimum_version=0.0.0
+```
 
-`vX.Y.Z` becomes the version of every package. Android's versionCode is Tauri's
-`X*1000000 + Y*1000 + Z`, so each new tag uploads a higher build to Play; a tag is never reused.
-Nothing commits a version bump: the build stamps the tag's version into its own config.
+A failed selected build stops publication. The final job verifies downloaded artifacts, creates
+the installer aliases, signs the updates and generates `SHA256SUMS`. It tags the exact commit,
+uploads everything to a GitHub draft and then marks the release latest. A retry can finish a draft
+for the same commit. A published tag cannot be reused. A v0 release has an Alpha label in the
+title and supports GitHub’s latest download URLs.
 
-A run with `dry_run` on builds any branch and publishes nothing; its files stay two days as the
-run's artifacts. Re-running a release whose tag already names this commit finishes it; a tag that
-names another commit stops the run. A pull request that changes the release files gets a dry run
-too.
+After publication, check the [latest release](https://github.com/BodoDownload/bododownload/releases/latest)
+and build the site with matching platform names. For example, run
+`BODODOWNLOAD_PLATFORMS=windows,linux,android pnpm --filter bododownload-site build`.
+Each card links directly to `releases/latest/download/<installer>` on the main repository.
+The browser needs no API call or JavaScript to start the download.
 
-Signing turns on per platform as its secrets are set. A real release fails on a platform whose
-signing is missing, so nothing ships half signed; a dry run builds it unsigned and warns.
+## Update policy
 
-## Settings
+The release contains [Tauri update files](https://v2.tauri.app/plugin/updater/) alongside the
+installers. `latest.json` maps each published platform to a versioned URL such as
+`releases/download/v0.1.0/bododownload-v0.1.0-windows-x64-setup.exe`. The Mac updater uses
+`bododownload-v0.1.0-macos-arm64.app.tar.gz`, created from the app inside the verified DMG.
+The signer checks the desktop payload signatures and `latest.json.sig` against the public key
+embedded in the builds. The updater key is separate from the operating system publisher keys.
 
-All on this repository (Settings → Secrets and variables → Actions). Set a secret straight from the
-file, e.g. `gh secret set ANDROID_KEYSTORE_BASE64 < <(base64 -i release.keystore)`, so it never
-passes through anything else.
+The `minimum_version` input sets the signed `minimumVersion` field. Leave it at `0.0.0` for
+optional updates. To require an upgrade for installs older than 0.2.0, set it to `0.2.0` on
+that and subsequent releases. It cannot exceed the new release version. An omitted platform
+receives no update offer. See [app update behavior](updates.md).
 
-| Name | Kind | What |
+Run `node --test scripts/sign-release.test.mjs` to exercise signing with disposable keys.
+
+## Repository settings
+
+Set these in GitHub under Settings → Secrets and variables → Actions. Back up the signing
+keys securely before adding secrets. GitHub does not show secret values again.
+
+| Name | Kind | Purpose |
 | --- | --- | --- |
-| `ARTIFACT_SIGNING_PROFILE` | variable | Turns on Windows signing: `bybodo-public` |
-| `ARTIFACT_SIGNING_TENANT_ID`, `ARTIFACT_SIGNING_CLIENT_ID`, `ARTIFACT_SIGNING_CLIENT_SECRET` | secrets | An Azure app registration with the Artifact Signing Certificate Profile Signer role on that profile (account `bybodo-signing`) |
-| `MACOS_DEVID_P12_BASE64`, `MACOS_DEVID_P12_PASSWORD` | secrets | The Developer ID Application certificate and key, as a .p12 |
-| `MACOS_NOTARY_KEY_BASE64`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER_ID` | secrets | An App Store Connect API key for notarization |
-| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | secrets | BodoDownload's upload key (below) |
-| `PLAY_SERVICE_ACCOUNT_JSON` | secret | A Play Console service account allowed to release `com.bybodo.bododownload` |
+| `TAURI_UPDATER_PUBLIC_KEY` | variable | Contents of the Tauri signer’s public key file |
+| `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | secrets | Encrypted private key contents and password, used only in the publish job |
+| `ARTIFACT_SIGNING_PROFILE` | variable | Certificate profile in the `bybodo-signing` account |
+| `ARTIFACT_SIGNING_TENANT_ID`, `ARTIFACT_SIGNING_CLIENT_ID` | variables or secrets | Microsoft Entra tenant and application IDs |
+| `MACOS_DEVID_P12_BASE64`, `MACOS_DEVID_P12_PASSWORD` | secrets | The Developer ID Application certificate and key as a .p12 |
+| `MACOS_NOTARY_KEY_BASE64`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER_ID` | secrets | App Store Connect API key for notarization |
+| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | secrets | BodoDownload’s upload key |
+| `PLAY_SERVICE_ACCOUNT_JSON` | secret | Optional Play Console service account for `com.bybodo.bododownload` |
 | `PLAY_TRACK` | variable | `internal` (default), `alpha`, `beta` or `production` |
-| `RELEASES_REPO`, `RELEASES_TOKEN` | variable, secret | Publish to another repository: `BodoDownload/releases`, with a token that may write to it |
+
+### Windows signing
+
+Grant the Entra app the Artifact Signing Certificate Profile Signer role on the certificate profile.
+Configure a [federated credential](https://docs.github.com/en/actions/reference/security/oidc) with
+issuer `https://token.actions.githubusercontent.com` and audience `api://AzureADTokenExchange`.
+The subject must match the repository’s current immutable subject prefix plus
+`:ref:refs/heads/main`. Check it with this read-only request.
+
+```sh
+gh api repos/BodoDownload/bododownload/actions/oidc/customization/sub \
+  --jq '.sub_claim_prefix + ":ref:refs/heads/main"'
+```
+
+The Windows job requests a fresh GitHub token immediately before signing each file.
+[Microsoft’s signing client](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations)
+uses `WorkloadIdentityCredential`. The token file is removed after each operation.
 
 ### The Android upload key
 
-The keystore is BodoDownload's own, made on 2026-12-11 (alias `bododownload`, RSA 4096, certificate
-SHA-256 `C7:C7:CC:B7:55:1B:9D:3C:3F:4F:C7:99:C0:5D:F7:D9:B0:99:9F:69:40:7A:53:0D:CF:A1:17:BB:9A:9D:77:06`).
-It lives only in the `ANDROID_*` secrets, which GitHub never shows again. Google Play can reset a lost
-upload key, but an APK installed from the releases page updates only with this exact key. `src-tauri/gen/android/app/build.gradle.kts` reads it
-from `key.properties` beside it; without that file the release build stays unsigned.
-
-A release-signed APK does not install over a debug build (or the reverse): uninstall first, which
-deletes the app's downloads folder.
+The release keystore signed the APK in [run 49162340103](https://github.com/BodoDownload/bododownload/actions/runs/49162340103)
+with certificate SHA-256 `92:97:CA:2C:7F:AF:5C:A3:6A:A3:A2:6B:1B:C6:F4:95:03:BD:A2:16:60:B7:E8:88:44:14:A6:65:81:20:C6:98`.
+An APK installed from GitHub needs the same certificate for future updates. The Android build
+reads `key.properties` beside `src-tauri/gen/android/app/build.gradle.kts`. A release-signed APK
+cannot replace a debug build. Uninstalling a debug build deletes the app’s downloads folder.
 
 ### Google Play
 
-Play takes the AAB only. The first one goes up by hand: create the app in the Play Console, upload
+Play takes the AAB only. Create the app in the Play Console, upload
 the first release's AAB to internal testing, and enroll in Play App Signing (Google holds the app
-signing key; the keystore above becomes the upload key). Then give the service account release
+signing key and the keystore above becomes the upload key). Then give the service account release
 rights on the app and set `PLAY_SERVICE_ACCOUNT_JSON`. From then on each release uploads its AAB
 through `scripts/play-upload.sh`.
 
 ### App Store
 
-No iOS app exists yet (`src-tauri/gen` has only Android), and a Mac App Store build needs the app
-sandbox, which the LAN pairing and free choice of download folder don't pass unchanged. Both are
-their own work before a store lane can be added here.
+Use the [Mac App Store build guide](mac-app-store.md) for the sandboxed store build.
+The GitHub release uses the Developer ID build. No iOS target exists yet.

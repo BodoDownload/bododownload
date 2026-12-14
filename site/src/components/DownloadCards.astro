@@ -1,0 +1,104 @@
+---
+import { DOWNLOADS, SITE } from '../consts';
+import Glyph from './Glyph.astro';
+
+const available = DOWNLOADS.filter(d => d.published);
+const other = DOWNLOADS.filter(d => !d.published).map(d => d.name);
+if (!available.length) throw new Error('No release packages match BODODOWNLOAD_PLATFORMS.');
+---
+<div class="dl-grid">
+  {available.map((d) => (
+    <a class="dl-card" href={`${SITE.releases}/latest/download/${d.file}`} data-os={d.os} rel="nofollow">
+      <svg class="package" width="64" height="72" viewBox="0 0 32 36" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">
+        <path d="M5 1h15v2h3v3h3v3h3v24h-2v2H5v-2H3V3h2z"/>
+        <path d="M5 3h13v9h9v21H5zM20 5h2v3h3v2h-5z" fill="#fbfaf6"/>
+        <path d="M7 7h8v2H7zm0 5h8v2H7zm0 4h17v2H7z" fill="#d5d4c9"/>
+        <path d="M1 20h28v11H1z"/>
+        <text x="15" y="28" text-anchor="middle" font-weight="750" font-size="8" letter-spacing=".4" fill="#c6f36d">{d.file.split('.').pop()?.toUpperCase()}</text>
+      </svg>
+      <span class="dl-name">{d.name}</span>
+      <span class="dl-detail">{d.detail}</span>
+      <span class="dl-go" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v13M6 11l6 6 6-6M5 20h14" /></svg>
+      </span>
+    </a>
+  ))}
+</div>
+<section class="extension" id="browser-extension" aria-labelledby="extension-h">
+  <div class="extension-head">
+    <div>
+      <h3 class="dl-name" id="extension-h">Browser extension</h3>
+      <p>The desktop app includes the extension for Chrome, Edge, Brave, Opera, Opera GX and Vivaldi. You can also download it separately.</p>
+    </div>
+    <a class="btn btn-small" href={`${SITE.releases}/latest/download/BodoDownload-browser-extension.zip`} rel="nofollow">
+      <Glyph name="download" /> Download ZIP
+    </a>
+  </div>
+  <details>
+    <summary>How to install the extension</summary>
+    <ol>
+      <li>Open BodoDownload on your computer. Go to <strong>Settings → Browser → Show folder</strong>, or extract the ZIP to a folder you’ll keep.</li>
+      <li>Open your browser’s Extensions page and turn on <strong>Developer mode</strong>.</li>
+      <li>Choose <strong>Load unpacked</strong> and select the folder containing <code>manifest.json</code>.</li>
+      <li>To send only the links you choose, turn off <strong>Catch downloads</strong> in the extension. Then right-click a link and choose <strong>Download with BodoDownload</strong>.</li>
+    </ol>
+  </details>
+</section>
+<p class="dl-note">
+  {other.length ? (
+    <>Using {new Intl.ListFormat('en', { type: 'disjunction' }).format(other)}? You can <a href={SITE.source}>build from source</a> while we prepare the installer.</>
+  ) : (
+    <>Prefer to <a href={SITE.source}>build from source</a>? The code is on GitHub.</>
+  )}
+</p>
+
+<style>
+  .dl-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 14px; }
+  .dl-card {
+    position: relative; display: flex; flex-direction: column; gap: 4px; min-height: 148px;
+    padding: 22px 22px 20px; border-radius: var(--radius); background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line); text-decoration: none;
+    transition: transform var(--dur-press) var(--ease-out), box-shadow 160ms ease;
+  }
+  .package { margin: 0 0 16px -4px; transition: transform .28s var(--ease-out); }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .dl-card:hover .package { transform: translateY(-4px) rotate(-5deg); }
+  }
+  .dl-card:active { transform: scale(0.98); }
+  .dl-card[data-match] { background: var(--accent); box-shadow: none; color: #111110; }
+  .dl-name { font-size: 24px; font-weight: 700; letter-spacing: -0.03em; }
+  .dl-detail { font-size: 15px; color: var(--mute); }
+  .dl-card[data-match] .dl-detail { color: var(--accent-ink); }
+  .dl-card[data-match] .dl-go { background: #111110; color: var(--accent); }
+  .dl-go { position: absolute; top: 24px; right: 20px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--bg); }
+  .extension { margin-top: 14px; padding: 22px; border-radius: var(--radius); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+  .extension-head { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+  .extension p, .extension ol { margin-top: 4px; color: var(--mute); font-size: 15px; line-height: 1.5; }
+  .extension .btn { flex-shrink: 0; }
+  .extension .btn :global(svg) { width: 18px; color: var(--accent); }
+  .extension summary { margin-top: 12px; width: fit-content; cursor: pointer; font-size: 15px; font-weight: 600; }
+  .extension ol { margin-top: 12px; padding-left: 20px; color: var(--ink-2); }
+  .extension li + li { margin-top: 6px; }
+  .dl-note { margin-top: 20px; font-size: 15px; color: var(--mute); max-width: 720px; }
+  .dl-note a { color: var(--ink-2); text-underline-offset: 3px; }
+  @media (hover: hover) and (pointer: fine) { .dl-card:hover { box-shadow: 0 0 0 2px var(--ink); } }
+  @media (max-width: 1000px) {
+    .dl-grid:has(:nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 740px) {
+    .dl-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dl-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .extension-head { align-items: start; flex-direction: column; }
+  }
+  @media (max-width: 500px) {
+    .dl-grid { gap: 12px; }
+    .extension { padding: 17px 14px; margin-top: 12px; border-radius: 18px; }
+    .dl-card { padding: 17px 14px; gap: 6px; border-radius: 18px; }
+    .dl-name { font-size: clamp(18px, 5.5vw, 23px); }
+    .dl-detail { font-size: 13px; line-height: 1.4; }
+    .dl-go { top: 15px; right: 12px; width: 32px; height: 32px; }
+    .dl-go svg { width: 18px; }
+    .package { width: 48px; margin-bottom: 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .dl-card:active { transform: none; } }
+</style>

@@ -1,0 +1,48 @@
+---
+import Octopus from './Octopus.astro';
+import Wordmark from './Wordmark.astro';
+import Glyph from './Glyph.astro';
+
+const files = [
+  { name: 'forest-at-dawn.flac', kind: 'audio', size: 428, rate: 12.4, progress: 0, sample: true },
+  { name: 'fedora-workstation.iso', kind: 'disc', size: 7100, rate: 84.3, progress: .62 },
+  { name: 'alpine-trails.zip', kind: 'archive', size: 4800, rate: 21.6, progress: .36 },
+] as const;
+---
+<div id="demo" role="group" aria-label="Interactive sample queue. No files are downloaded.">
+  <div class="demo-heading">
+    <Octopus size={86} />
+    <div>
+      <Wordmark />
+      <div class="demo-time"><strong id="demo-time">3</strong> <span id="demo-unit">min</span></div>
+    </div>
+    <div class="totals">
+      <span><Glyph name="gauge" /><span id="demo-rate">105.9 MB/s</span></span>
+      <span><Glyph name="down" /><span id="demo-size">6.1 GB</span></span>
+    </div>
+    <button class="row-action" id="demo-all" type="button" aria-label="Pause all sample downloads"><Glyph name="pause"/><Glyph name="play"/><Glyph name="replay"/></button>
+  </div>
+  <button class="demo-link" type="button" aria-expanded="false" aria-controls="sample-download">
+    <Glyph name="link" /><span>Try a sample link</span><i><Glyph name="down" /><Glyph name="minus" /></i>
+  </button>
+  <span class="sr" role="status" id="sample-status"></span>
+  <div class="demo-label"><Glyph name="down" /><span id="demo-state">Downloading</span> <span id="demo-count">2</span></div>
+  {files.map(f => {
+    const row = (
+      <div class="file-row" data-kind={f.kind} data-size={f.size} data-rate={f.rate} data-start={f.progress} style={`--progress:${f.progress}`}>
+        <i class="file-icon"><Glyph name={f.kind} /></i>
+        <div class="file-copy">
+          <strong>{f.name}</strong>
+          <div class="file-meta">
+            <span class="amount">{(f.progress*f.size/1000).toFixed(1)} GB / {f.size/1000} GB</span>
+            <span><Glyph name="gauge"/><span class="rate">{f.rate} MB/s</span></span>
+            <span class="eta"><Glyph name="clock"/><span>{f.kind === 'archive' ? '3 min' : 'under a minute'}</span></span>
+          </div>
+        </div>
+        <span class="file-percent">{Math.floor(100*f.progress)}%</span>
+        <button type="button" class="row-action" aria-label={`Pause ${f.name}`}><Glyph name="pause"/><Glyph name="play"/><Glyph name="replay"/></button>
+      </div>
+    );
+    return 'sample' in f ? <div id="sample-download" inert><div>{row}</div></div> : row;
+  })}
+</div>

@@ -1,0 +1,41 @@
+---
+import { Picture } from 'astro:assets';
+import Glyph from './Glyph.astro';
+import desktop from '../assets/app-desktop.png';
+import phone from '../assets/app-phone.png';
+import desktopNight from '../assets/shots/desk-lime-night.png';
+import phoneNight from '../assets/shots/phone-lime-night.png';
+
+const themes = [
+  { name: 'Lime', desk: desktop, phone },
+  { name: 'Lime Night', desk: desktopNight, phone: phoneNight },
+];
+---
+<section id="design" class="devices" aria-labelledby="device-h">
+  <div class="wrapx">
+    <h2 class="h-xl reveal" id="device-h">Found it on your phone?<br />Save it on your computer.</h2>
+    <p class="intro reveal">Pair your Android phone and computer on the same local network. On your phone, open <strong>New download</strong> and choose your computer under <strong>Download on</strong>. Follow the progress under <strong>On your other devices</strong>.</p>
+    <div class="handoff reveal" role="group" aria-label="Sample device handoff">
+      <button type="button" id="send-example"><Glyph name="phone"/><span>Send a sample link</span><Glyph name="right" /></button>
+      <svg class="handoff-line" viewBox="0 0 128 32" aria-hidden="true">
+        <path d="M0 16H128" stroke="currentColor" stroke-dasharray="2 5" stroke-width="2" />
+        <rect width="13" height="13" y="9.5" rx="3" />
+      </svg>
+      <span class="receiver" role="status"><Glyph name="laptop"/><span>Office Mac</span></span>
+    </div>
+  </div>
+  <div class="device-stage" data-preview="Lime" id="device-stage">
+    <div class="screens">
+      <div class="desktop">
+        {themes.map(t => <Picture src={t.desk} widths={[720, 1160, 1920]} sizes="(max-width: 1200px) 75vw, 890px" quality={90} formats={['avif', 'webp']} alt={`Desktop queue in ${t.name} with two active downloads and two that need attention`} loading="lazy" pictureAttributes={{'data-look':t.name, hidden:t.name !== 'Lime'}} />)}
+        <div class="receipt"><Glyph name="archive" /><span>alpine-trails.zip<small>Downloading on Office Mac</small></span><Glyph name="down"/></div>
+      </div>
+      <div class="phone">
+        {themes.map(t => <Picture src={t.phone} widths={[195, 390, 585, 780]} sizes="(max-width: 700px) 24vw, (max-width: 1200px) 18vw, 210px" quality={90} formats={['avif', 'webp']} alt={`Android queue in ${t.name} with the controls along the bottom`} loading="lazy" pictureAttributes={{'data-look':t.name, hidden:t.name !== 'Lime'}} />)}
+      </div>
+    </div>
+    <div class="segments" role="radiogroup" aria-label="Preview the two default appearances">
+      {themes.map((t,i) => <button type="button" role="radio" data-look-button={t.name} aria-checked={i === 0 ? 'true':'false'}><Glyph name={i===0?'sun':'moon'} />{t.name}</button>)}
+    </div>
+  </div>
+</section>

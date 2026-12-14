@@ -9,25 +9,26 @@
   import AddDownloadDialog from '$features/downloads/AddDownloadDialog.svelte';
   import Octopus from '$lib/brand/Octopus.svelte';
   import { applyTheme, resolveTheme, type Appearance } from '$lib/design/theme';
-  import { declineBrowserDownload, defaultDirectory, native, takeIncomingDownload, type IncomingDownload } from '$lib/api/downloads';
+  import { DEFAULT_REQUEST_LIMIT, declineBrowserDownload, defaultDirectory, native, takeIncomingDownload, type IncomingDownload } from '$lib/api/downloads';
   import { offerWindowDone } from '$lib/api/browser';
 
   let incoming = $state.raw<IncomingDownload>();
   let open = $state(false);
   let accepted = false;
   let dialog = $state<ReturnType<typeof AddDownloadDialog>>();
-  let connections = $state(16);
+  let connections = $state(DEFAULT_REQUEST_LIMIT);
 
-  // The main window keeps the person's theme in local storage; this window shares it.
-  function readTheme() {
+  // An existing offer window can receive more links after Settings changes.
+  function readPreferences() {
     let id = 'lime';
     let appearance: Appearance = 'auto';
+    connections = DEFAULT_REQUEST_LIMIT;
     try {
       id = localStorage.getItem('bododownload.themeId') ?? id;
       const stored = localStorage.getItem('bododownload.appearance');
       if (stored === 'auto' || stored === 'light' || stored === 'dark') appearance = stored;
       const limit = Number(localStorage.getItem('bododownload.connections'));
-      if (Number.isInteger(limit) && limit >= 1 && limit <= 16) connections = limit;
+      if (Number.isInteger(limit) && limit >= 1 && limit <= 64) connections = limit;
     } catch {}
     applyTheme(resolveTheme(id, appearance, matchMedia('(prefers-color-scheme: dark)').matches));
   }
@@ -36,6 +37,7 @@
     if (open) return;
     const draft = await takeIncomingDownload().catch(() => null);
     if (draft && !(draft.expiresAtMs && draft.expiresAtMs <= Date.now())) {
+      readPreferences();
       incoming = draft;
       accepted = false;
       open = true;
@@ -64,7 +66,6 @@
   });
 
   onMount(() => {
-    readTheme();
     document.body.classList.add('offer-window');
     void defaultDirectory().catch(() => {});
     let unlisten: (() => void) | undefined;

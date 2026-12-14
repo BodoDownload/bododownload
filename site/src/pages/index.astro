@@ -1,0 +1,306 @@
+---
+import { ticks } from '../ticks';
+import { connectionPaths } from '../lanes';
+import Base from '../layouts/Base.astro';
+import QueuePreview from '../components/QueuePreview.astro';
+import Glyph from '../components/Glyph.astro';
+import Highlights from '../components/Highlights.astro';
+import Controls from '../components/Controls.astro';
+import Devices from '../components/Devices.astro';
+import DownloadCards from '../components/DownloadCards.astro';
+import WindowsComparison from '../components/WindowsComparison.astro';
+import { DOWNLOADS, SITE } from '../consts';
+import '../styles/landing.css';
+
+const title = 'Free Download Manager for Large Files | BodoDownload';
+const description =
+  'Download large files in parallel, resume interrupted transfers and send links to your computer. Free for personal use on Windows, Mac, Linux and Android.';
+
+const faq = [
+  {
+    q: 'What can I download?',
+    a: 'Paste a direct HTTP or HTTPS link to a file, such as a disk image, ZIP archive or video. If a link needs a signed-in browser session, you may need to download it in your browser.',
+  },
+  {
+    q: 'Can I choose which browser downloads go to BodoDownload?',
+    a: 'Yes. In the desktop app, open Settings › Browser and follow the setup steps there. By default, it asks you to confirm eligible downloads. Closing the prompt cancels the download. To send only the links you choose, turn off “Catch downloads” in the extension. Then right-click a link and choose “Download with BodoDownload”.',
+  },
+  {
+    q: 'How can I tell if a download will resume?',
+    a: 'Look for “Can resume” when BodoDownload checks the link. If you see “Restarts if paused”, the server won’t let the app safely continue from a saved position.',
+  },
+  {
+    q: 'What happens if I close the app?',
+    a: 'BodoDownload saves progress on your device. When you reopen the app, resume a stopped file from the queue. If the server has replaced the file, you’ll need to start a new download.',
+  },
+  {
+    q: 'Does using more connections always help?',
+    a: 'No. If one connection already uses all your bandwidth, adding more can slow things down. When the server limits each connection separately, downloading several parts at once can help. In Settings › Transfers, set “Connections per download” to any number from 1 to 64. The default is 8.',
+  },
+  {
+    q: 'How do I pair my phone and computer?',
+    a: 'Connect both devices to the same local network. In BodoDownload, open Settings › Devices › Pair a device on your computer and your Android phone. On the phone, tap “Scan the code” and scan the QR code on the computer. You can also copy the pairing code from the computer, paste it on the phone and tap “Pair”.',
+  },
+  {
+    q: 'Which version should I install?',
+    a: `Choose ${new Intl.ListFormat('en', { type: 'disjunction' }).format(DOWNLOADS.filter(d => d.published).map(d => d.choice))}. BodoDownload is currently in alpha.`,
+  },
+  {
+    q: 'Who can see my download history?',
+    a: 'The app stores your queue, links and settings on your device. It sends no analytics or crash reports to ByBodo. The server hosting a file sees your request, just as it would in a browser.',
+  },
+  {
+    q: 'Is BodoDownload free?',
+    a: 'Yes. You can use, change and share the app for noncommercial purposes under the PolyForm Noncommercial license. The source is on GitHub. For commercial use, contact ByBodo.',
+  },
+];
+// Dec 13, 2026, macOS 27.2 arm64, APFS. Release transfer_probe and bench-loopback.py
+// at c03b101. FixtureServer(256 * MIB, 2 * MIB) with request_queue_size = 128.
+// run_probe used 8/16/32/64, 64/32/16/8, 16/64/8/32 in that order. Every peak matched
+// the requested ranges and SHA-256 1b0c08c3491737224d4e4ca185ac50b31f9ddb1f2ed437d65441ea515208b2bc.
+const speed = [
+  { n: 8, trials: [16.081159750, 16.105699959, 16.074001750] },
+  { n: 16, trials: [8.187518458, 8.206289583, 8.173939542] },
+  { n: 32, trials: [4.332653041, 4.466553167, 4.357425292] },
+  { n: 64, trials: [2.247818875, 2.350839000, 2.312053500] },
+].map(({ n, trials }) => ({ n, s: Number(trials.sort((a, b) => a - b)[1].toFixed(2)) }));
+const selectedSpeed = speed[speed.length - 1];
+
+type Cell = true | false | string;
+const compare: { label: string; bodo: Cell; idm: Cell }[] = [
+  { label: 'Windows', bodo: true, idm: true },
+  { label: 'Mac', bodo: true, idm: false },
+  { label: 'Linux', bodo: true, idm: false },
+  { label: 'Android', bodo: true, idm: false },
+  { label: 'Default connections per file', bodo: '8', idm: '8' },
+  { label: 'Maximum connections per file', bodo: '64', idm: '32' },
+  { label: 'Parallel downloads', bodo: true, idm: true },
+  { label: 'Resume interrupted files', bodo: true, idm: true },
+  { label: 'Send links from Android to desktop', bodo: true, idm: false },
+  { label: 'Price', bodo: 'Free for personal use', idm: 'Paid after a 30-day trial' },
+  { label: 'Source code', bodo: 'Public', idm: 'Closed' },
+];
+
+const schema = [
+  {
+    '@type': 'SoftwareApplication',
+    '@id': `${SITE.url}/#app`,
+    name: SITE.name,
+    description,
+    url: `${SITE.url}/`,
+    applicationCategory: 'UtilitiesApplication',
+    applicationSubCategory: 'Download manager',
+    operatingSystem: 'Windows 10, Windows 11, macOS, Linux, Android',
+    releaseNotes: SITE.releases,
+    image: new URL('/icon-512.png', SITE.url).href,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    publisher: { '@id': `${SITE.url}/#org` },
+    license: SITE.license,
+  },
+  {
+    '@type': 'FAQPage',
+    '@id': `${SITE.url}/#faq`,
+    mainEntity: faq.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+  },
+];
+
+---
+<Base title={title} description={description} schema={schema}>
+  <nav class="lnav" id="lnav" aria-label="On this page">
+    <div class="lnav-pill">
+      <a class="lnav-title" href="#main">BodoDownload</a>
+      <div class="lnav-end">
+        <details class="explore">
+          <summary class="lnav-link">Explore <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
+          <div class="explore-menu">
+            <a href="#highlights">Features</a>
+            <a href="#lanes">Connections</a>
+            <a href="#speed">Speed test</a>
+            <a href="#controls">Queue controls</a>
+            <a href="#design">Device pairing</a>
+            <a href="#compare">Compare with IDM</a>
+            <a href="#faq">FAQ</a>
+          </div>
+        </details>
+        <a class="lnav-buy" href="#download">Download</a>
+      </div>
+    </div>
+  </nav>
+
+  <section class="hero" aria-labelledby="hero-h">
+    <div class="hero-copy">
+      <h1 id="hero-h"><span class="sr">BodoDownload, a free download manager. </span>{SITE.slogan}</h1>
+      <p>A free download manager for big files and spotty Wi-Fi.</p>
+      <div class="buy">
+        <a class="btn" href="#download" id="primary-download"><Glyph name="download" /><span>Download</span></a>
+        <a class="arrow-link" href="#download">All platforms <Glyph name="next" /></a>
+      </div>
+    </div>
+    <div class="hero-stage">
+      <div class="landscape" aria-hidden="true"></div>
+      <QueuePreview />
+    </div>
+  </section>
+  <Highlights />
+  <div class="performance">
+    <section class="split" id="lanes" aria-labelledby="split-h">
+      <div class="split-pin">
+        <div class="split-copy">
+          <h2 class="split-h" id="split-h">One file.<br />Many connections.</h2>
+        </div>
+        <svg class="split-lanes" aria-hidden="true" viewBox="0 -240 1000 480" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="stream" gradientUnits="userSpaceOnUse" x1="0" x2="1000" y1="0" y2="0">
+              <stop stop-color="#5c791f" />
+              <stop offset=".5" stop-color="#c6f36d" />
+              <stop offset="1" stop-color="#eeffd0" />
+            </linearGradient>
+            <g id="branches" fill="none" stroke-width="2" stroke-linecap="round">
+              {connectionPaths(1).map(d => <path vector-effect="non-scaling-stroke" d={d} />)}
+            </g>
+          </defs>
+          <use href="#branches" stroke="#252529" />
+          <use href="#branches" class="split-fill" stroke="url(#stream)" />
+        </svg>
+        <div class="split-status" aria-hidden="true">
+          <p class="split-count"><span id="split-n">64</span> <small id="split-unit">connections</small></p>
+          <span id="split-hint">Maximum per file</span>
+        </div>
+      </div>
+    </section>
+
+    <p class="intro performance-copy reveal">BodoDownload can use <strong>up to 64 connections per file</strong> to download different parts at once. The default is 8. How many it actually uses depends on the file size and what the server allows.</p>
+    <section class="speed" id="speed" aria-labelledby="speed-h">
+      <div class="wrapx speed-in">
+        <h2 class="h-xl reveal" id="speed-h">When do more connections help?</h2>
+        <p class="speed-lead reveal">On a server that capped each connection at <b>2 MiB/s</b>, the same <b>256 MiB file</b> took {speed[0].s} seconds with 8 connections and {selectedSpeed.s} seconds with 64. Pick a result to replay the test.</p>
+        <div class="speed-stage reveal">
+          <div class="speed-dial" aria-hidden="true">
+            <svg viewBox="0 0 400 400">
+              <path d={ticks(120, 195, 190, i => i % 5 !== 0)} stroke="#565659" />
+              <path d={ticks(120, 198, 187, i => i % 5 === 0)} stroke="#aaaab0" />
+              {speed.map(({s, n}, i) => (
+                <g transform="rotate(-90 200 200)" fill="none" stroke-width="10">
+                  <circle cx="200" cy="200" r={174 - 17 * i} stroke="#262629" />
+                  <circle class:list={['dial-ring', { selected: i === speed.length - 1 }]} cx="200" cy="200" r={174 - 17 * i} data-ring={n} pathLength="1"
+                    stroke-linecap="round" stroke-dasharray={`${s / speed[0].s} 1`} />
+                </g>
+              ))}
+            </svg>
+            <div class="speed-clock">
+              <span>256 MiB</span>
+              <strong><span id="speed-clock">{selectedSpeed.s.toFixed(2)}</span><small> s</small></strong>
+              <span class="speed-note">2× playback</span>
+            </div>
+          </div>
+          <div class="speed-options">
+            <div id="speed-seg" role="radiogroup" aria-label="Connections">
+              {speed.map((s, i) => (
+                <button type="button" role="radio" data-n={s.n} data-s={s.s} aria-checked={i === speed.length - 1 ? 'true' : 'false'}>
+                  <span>{s.n} connections</span><strong>{s.s.toFixed(2)} s</strong>
+                </button>
+              ))}
+            </div>
+            <p class="speed-cap" aria-live="polite">
+              <span id="speed-cap">{selectedSpeed.n} connections saved {(speed[0].s - selectedSpeed.s).toFixed(2)} seconds compared with 8.</span><sup><a href="#fn-1" aria-label="Footnote 1">1</a></sup>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+  <Controls />
+  <Devices />
+  <div class="light">
+    <section class="cmpx wrapx" id="compare" aria-labelledby="compare-h">
+      <h2 class="h-sec reveal" id="compare-h">How does it compare?</h2>
+      <div class="compare-select">
+        <label for="cmp-select">Compare BodoDownload with</label>
+        <select id="cmp-select">
+          <option value="idm">Internet Download Manager</option>
+          <option value="browser">A browser download</option>
+          <option value="mdm">Mister Download Manager</option>
+        </select>
+      </div>
+      <div class="cmp-content" aria-live="polite">
+        <div class="cmp-set" data-for="idm">
+          <WindowsComparison />
+          <div class="cmpx-card">
+            <div class="cmpx-cols" role="table" aria-label="BodoDownload compared with Internet Download Manager">
+              <div class="cmpx-row cmpx-headrow" role="row">
+                <span role="columnheader">Feature</span>
+                <span role="columnheader">BodoDownload</span>
+                <span role="columnheader">IDM</span>
+              </div>
+              {compare.map((r) => (
+                <div class="cmpx-row" role="row">
+                  <span role="rowheader">{r.label}</span>
+                  {[r.bodo, r.idm].map((c) => (
+                    <span role="cell">
+                      {c === true ? <span class="yes"><span class="sr">Yes</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-9" /></svg></span> : c === false ? <span class="no"><span class="sr">No</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" /></svg></span> : c}
+                    </span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+          <p class="fine">See <a href="https://www.internetdownloadmanager.com/">IDM features</a> and <a href="https://www.internetdownloadmanager.com/download.html">trial terms</a>. IDM is a trademark of Tonec Inc.</p>
+        </div>
+        <div class="cmp-set cmpx-card" data-for="browser" hidden>
+          <h3>When is a download manager worth it?</h3>
+          <p>For a small file, clicking a link in your browser may be all you need. For a batch of large files, BodoDownload lets you decide how many run at once, set a shared speed limit and check which files can resume before you start.</p>
+          <p>Already in Chrome? The <a href="#browser-extension">browser extension</a> can pass public download links to BodoDownload. Closing the prompt cancels that download. Turn off “Catch downloads” in the extension to download in Chrome instead.</p>
+        </div>
+        <div class="cmp-set" data-for="mdm" hidden>
+          <div class="cmpx-card" role="table" aria-label="Median download times using eight connections">
+            <div class="cmpx-row cmpx-headrow" role="row">
+              <span role="columnheader">Test file</span><span role="columnheader">BodoDownload</span><span role="columnheader">Mister 0.5.2</span>
+            </div>
+            {[
+              ['1 GiB, local', '0.474 s', '1.386 s'],
+              ['20.125 GiB, local', '8.896 s', '8.120 s'],
+              ['68 MB, public HTTPS', '1.023 s', '1.254 s'],
+            ].map(([file, bodo, mister]) => (
+              <div class="cmpx-row" role="row">
+                <span role="rowheader">{file}</span><span role="cell">{bodo}</span><span role="cell">{mister}</span>
+              </div>
+            ))}
+          </div>
+          <p class="fine">Median times with eight connections on the same Mac. Lower is faster. See the <a href={`${SITE.source}/blob/main/docs/performance.md`}>test methods and full results</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="dl wrapx" id="download" aria-labelledby="download-h">
+      <div class="sec-head">
+        <h2 class="h-sec reveal" id="download-h">Get BodoDownload.</h2>
+        <a class="arrow-link" href={SITE.releases}>All releases <Glyph name="next" /></a>
+      </div>
+      <p class="sec-lead">Download the alpha for your device. Free for personal use, with no account or ads.</p>
+      <div class="reveal"><DownloadCards /></div>
+    </section>
+
+    <section class="faqx wrapx" id="faq" aria-labelledby="faq-h">
+      <h2 class="h-sec reveal" id="faq-h">Frequently asked questions.</h2>
+      <div class="faq">
+        {faq.map(({ q, a }) => (
+          <details>
+            <summary><h3>{q}</h3><span class="faq-plus" aria-hidden="true"></span></summary>
+            <p>{a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+
+    <section class="notes wrapx" aria-label="Test details">
+      <ol>
+        <li id="fn-1">Each time is the median of three downloads on a Mac mini running macOS 27.2 with APFS. Our <a href={`${SITE.source}/blob/c03b1010dfbcc43f50ae6371ccffc28f4d046011/scripts/bench-loopback.py`}>local HTTP server</a> limited each connection to 2 MiB/s. All 12 downloads passed SHA-256 verification. Results depend on your bandwidth and the server.</li>
+      </ol>
+    </section>
+  </div>
+</Base>
+
+<script>
+  import '../scripts/landing';
+</script>

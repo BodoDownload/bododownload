@@ -21,11 +21,21 @@ pnpm run dev
 
 ## Browser download handoff
 
-The browser extension in `browser/chrome` works in Chrome, Edge, Brave, Opera, Opera GX and Vivaldi. The desktop app registers itself with each installed browser every time it starts, so open it once first. Then open the browser's extensions page, turn on Developer mode, choose **Load unpacked** and pick `browser/chrome` (or unzip the release's `-browser-extension.zip`). Turn on **Catch downloads** in the extension, or right-click a link and choose **Download with BodoDownload**. `scripts/package-extension.sh` builds the zip.
+The [browser extension](https://bododownload.com/#browser-extension) works in Chrome, Edge, Brave,
+Opera, Opera GX and Vivaldi. Open the desktop app and choose **Settings → Browser → Show folder**.
+The app includes the unpacked **BodoDownload Extension** folder. Alternatively, extract
+[BodoDownload-browser-extension.zip](https://github.com/BodoDownload/bododownload/releases/latest/download/BodoDownload-browser-extension.zip)
+to a folder you’ll keep. On your browser’s extensions page, enable **Developer mode**, choose
+**Load unpacked** and select the folder containing `manifest.json`. For development, select
+`browser/chrome` instead. The release job runs `scripts/package-extension.sh` to create the ZIP.
 
-Clicking an eligible HTTP(S) download opens the BodoDownload confirmation with the link and filename filled in. Chrome resumes if you close the confirmation or if BodoDownload cannot start the file. Links that require a signed-in browser session stay in Chrome if the direct request fails.
+**Catch downloads** is on by default. For eligible HTTP(S) downloads, BodoDownload opens **New download**.
+Choose **Start download** to accept. Closing the prompt cancels the download. If the app cannot
+take the download, the browser can try again. To leave ordinary downloads in your browser, turn off
+**Catch downloads** in the extension. You can still right-click a link and choose **Download with BodoDownload**.
 
-On Android, long-press the file link in Chrome, choose **Share link**, and select **BodoDownload**. The link opens in the existing Add Download screen for confirmation.
+On Android, long-press the file link in Chrome, choose **Share link**, and select **BodoDownload**.
+Review the link in **New download** before starting it.
 
 ## Verify and package
 

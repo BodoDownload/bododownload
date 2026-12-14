@@ -1,0 +1,25 @@
+---
+import Octopus from './Octopus.astro';
+import Wordmark from './Wordmark.astro';
+const path = Astro.url.pathname;
+---
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="BodoDownload home">
+      <Octopus size={36} />
+      <Wordmark />
+    </a>
+    <nav aria-label="Main">
+      {path === '/' && (
+        <>
+          <a href="#highlights">Features</a>
+          <a href="#speed">Performance</a>
+          <a href="#design">Devices</a>
+          <a href="#compare">Compare</a>
+        </>
+      )}
+      <a href="/about/" aria-current={path.startsWith('/about') ? 'page' : undefined}>About</a>
+      <a class="btn btn-small" href="/#download">Download</a>
+    </nav>
+  </div>
+</header>

@@ -13,9 +13,8 @@ build, so a release never ships half signed.
 Ported from BodoVPN's tool/sign_windows.ps1, with the same pins: the dlib and the .NET 8 runtime it
 needs are pinned by hash and cached, and one mismatch stops the script before anything is signed.
 
-The account comes from ARTIFACT_SIGNING_ENDPOINT, ARTIFACT_SIGNING_ACCOUNT and
-ARTIFACT_SIGNING_PROFILE; the signer from AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET,
-which the dlib reads (its EnvironmentCredential).
+The signing profile grants access to an Entra identity federated to GitHub Actions on main.
+The dlib uses WorkloadIdentityCredential and a fresh OIDC token for each invocation.
 
 .PARAMETER Path
 Files to sign, or folders whose .exe and .dll files (in every subfolder) are signed.
@@ -30,8 +29,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+if ($env:GITHUB_REPOSITORY -ne 'BodoDownload/bododownload' -or $env:GITHUB_REF -ne 'refs/heads/main') {
+  throw 'Windows signing requires the BodoDownload release workflow on main.'
+}
 $missing = @('ARTIFACT_SIGNING_ENDPOINT', 'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE',
-  'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET') |
+  'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN') |
   Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
 if ($missing) { throw "Windows signing needs $($missing -join ', ')" }
 
@@ -73,7 +75,11 @@ if (-not $signtool) { throw 'SignTool is missing: install the Windows SDK' }
 
 $metadata = Join-Path $Cache 'metadata.json'
 @{ Endpoint = $env:ARTIFACT_SIGNING_ENDPOINT; CodeSigningAccountName = $env:ARTIFACT_SIGNING_ACCOUNT
-  CertificateProfileName = $env:ARTIFACT_SIGNING_PROFILE } | ConvertTo-Json | Set-Content $metadata
+  CertificateProfileName = $env:ARTIFACT_SIGNING_PROFILE
+  ExcludeCredentials = @('EnvironmentCredential', 'ManagedIdentityCredential', 'SharedTokenCacheCredential',
+    'VisualStudioCredential', 'VisualStudioCodeCredential', 'AzureCliCredential', 'AzurePowerShellCredential',
+    'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
+} | ConvertTo-Json | Set-Content $metadata
 
 $files = foreach ($item in $Path) {
   if (Test-Path $item -PathType Container) {
@@ -89,9 +95,22 @@ if (-not $unsigned) {
   return
 }
 
-& $signtool.FullName sign /v /fd SHA256 /tr 'http://timestamp.acs.microsoft.com' /td SHA256 `
-  /dlib $dlib /dmdf $metadata @($unsigned.FullName)
-if ($LASTEXITCODE -ne 0) { throw "signtool exited $LASTEXITCODE" }
+# The Rust build can outlive the five-minute GitHub token. Request one only now.
+$tokenFile = Join-Path $Cache ([IO.Path]::GetRandomFileName())
+try {
+  $uri = "$env:ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange"
+  $token = Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN" }
+  if (-not $token.value) { throw 'GitHub did not issue an OIDC token.' }
+  Write-Host "::add-mask::$($token.value)"
+  [IO.File]::WriteAllText($tokenFile, $token.value)
+  $env:AZURE_FEDERATED_TOKEN_FILE = $tokenFile
+  & $signtool.FullName sign /v /fd SHA256 /tr 'http://timestamp.acs.microsoft.com' /td SHA256 `
+    /dlib $dlib /dmdf $metadata @($unsigned.FullName)
+  if ($LASTEXITCODE -ne 0) { throw "signtool exited $LASTEXITCODE" }
+} finally {
+  [IO.File]::Delete($tokenFile)
+  Remove-Item Env:AZURE_FEDERATED_TOKEN_FILE -ErrorAction SilentlyContinue
+}
 foreach ($file in $unsigned) {
   $status = (Get-AuthenticodeSignature $file.FullName).Status
   if ($status -ne 'Valid') { throw "$($file.Name): the signature reads $status" }

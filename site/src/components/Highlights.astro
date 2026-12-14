@@ -1,0 +1,99 @@
+---
+import { ticks } from '../ticks';
+import Glyph from './Glyph.astro';
+const moments = [
+  {
+    id: 'browser', title: 'Start in your browser.',
+    text: 'The extension sends eligible downloads to BodoDownload. Check the file name and folder, then choose “Start download”.',
+  },
+  {
+    id: 'resume', title: 'Wi-Fi cut out at 82%?',
+    text: 'BodoDownload saves your progress. Once you’re back online, it checks the file and requests just the missing 18% if the server supports resume.',
+  },
+  {
+    id: 'refresh', title: 'Replace an expired link.',
+    text: 'Paste a fresh link into the stopped download. If the server confirms it’s the same file, BodoDownload can pick up where it stopped.',
+  },
+  {
+    id: 'folder', title: 'Go straight to the file.',
+    text: 'Click the folder beside a finished download to see it on your computer. On Android, use Save to Files to put a copy wherever you want it.',
+  },
+];
+---
+<section class="hl" id="highlights" data-offscreen aria-labelledby="hl-h">
+  <header class="wrapx sec-head">
+    <h2 class="h-sec reveal" id="hl-h">From link to folder.</h2>
+    <div class="paddles">
+      <button type="button" class="paddle" data-dir="-1" aria-label="Previous feature" disabled><Glyph name="next" /></button>
+      <button type="button" class="paddle" data-dir="1" aria-label="Next feature"><Glyph name="next" /></button>
+    </div>
+  </header>
+  <div class="hl-viewport" id="hl-viewport" tabindex="0" role="region" aria-label="Download features. Use the arrow keys to browse.">
+    <ul class="hl-track" role="list">
+      {moments.map(({id, title, text}, i) => (
+        <li class="hl-card" data-scene={id} aria-label={`Feature ${i + 1} of ${moments.length}`}>
+          <div class="hl-cap"><h3>{title}</h3><p>{text}</p></div>
+          <div class="scene" aria-hidden="true">
+            {id === 'browser' && (
+              <div class="browser-art">
+                <div class="browser-page">
+                  <div class="browser-url"><i></i><span>alpine-trails.zip</span><Glyph name="download" /></div>
+                  <div class="browser-photo"></div>
+                </div>
+                <div class="app-sheet">
+                  <strong>New download</strong>
+                  <div class="art-input"><Glyph name="link"/>https://example.org/alpine-trails.zip</div>
+                  <div class="art-file"><i class="file-icon"><Glyph name="archive" /></i>
+                    <div>alpine-trails.zip<small>4.8 GB · From Chrome</small></div>
+                  </div>
+                  <div class="sheet-foot"><Glyph name="folder"/> Downloads <span>Start download</span></div>
+                </div>
+              </div>
+            )}
+            {id === 'resume' && (
+              <div class="checkpoint-art">
+                <svg viewBox="0 0 400 400">
+                  <g stroke-width="6" stroke-linecap="round">
+                    <path d={ticks(100, 192, 152, i => i < 82)} stroke="#c6f36d" />
+                    <path d={ticks(100, 192, 152, i => i >= 82)} stroke="#46493f" />
+                  </g>
+                </svg>
+                <div><Glyph name="wifi" /><strong>82<span>%</span></strong><small>3.94 GB of 4.8 GB</small></div>
+              </div>
+            )}
+            {id === 'refresh' && (
+              <div class="refresh-art">
+                <svg viewBox="0 0 440 198" fill="none" stroke-width="33">
+                  {[0,1].map(k => (
+                    <g transform={`translate(${104 + k*232} 99) rotate(-28)`}>
+                      <rect x="-82" y="-44" width="164" height="88" rx="44" stroke="#111110"/>
+                    </g>
+                  ))}
+                  <path d="M139 84h162" stroke="#c6f36d" stroke-linecap="round"/>
+                </svg>
+                <div class="expired"><Glyph name="link" />Link expired. Paste a fresh one.</div>
+                <div class="fresh"><Glyph name="link"/>alpine-trails.zip<Glyph name="check"/></div>
+              </div>
+            )}
+            {id === 'folder' && (
+              <div class="folder-art">
+                <div class="paper-back"></div>
+                <div class="print"></div>
+                <div class="folder-front"><Glyph name="down" /></div>
+                <div class="arrived"><Glyph name="check" /> alpine-trails.zip <Glyph name="folder" /></div>
+              </div>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  </div>
+  <div class="aap">
+    <button type="button" class="aap-play" id="hl-play" aria-label="Pause the highlights"><Glyph name="pause" /><Glyph name="play" /></button>
+    <div class="aap-dots" role="group" aria-label="Choose a feature">
+      {moments.map((m, i) => (
+        <button type="button" class="aap-dot" aria-label={m.title} aria-current={i === 0 ? 'true' : undefined}><span></span></button>
+      ))}
+    </div>
+  </div>
+</section>

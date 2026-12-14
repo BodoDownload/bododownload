@@ -1,0 +1,72 @@
+---
+import Base from '../../layouts/Base.astro';
+import { SITE } from '../../consts';
+
+const updated = 'December 13, 2026';
+const description = 'BodoDownload has no account, no analytics and no tracking. What the app and this website handle, and why.';
+---
+<Base title="Privacy policy | BodoDownload" description={description}>
+  <article class="doc">
+    <h1>Privacy policy</h1>
+    <p class="updated">Updated {updated}</p>
+
+    <p>
+      This policy covers the BodoDownload apps for Windows, macOS, Linux and Android, the BodoDownload browser extension, and
+      this website, bododownload.com. {SITE.company} (“we”) makes them and is responsible for them.
+    </p>
+
+    <h2>The short version</h2>
+    <p>
+      BodoDownload has no account, shows no ads and contains no analytics, tracking or crash reporting. Your download history and settings stay on your device.
+    </p>
+
+    <h2>What the app connects to</h2>
+    <ul>
+      <li><strong>The servers you download from.</strong> When you add a link, the app connects to that link’s server to fetch the file. That server sees your IP address, as it would if you downloaded the file in a browser.</li>
+      <li><strong>Your own devices, if you pair them.</strong> Pairing connects your phone and computer directly over your local network. Links and files you send between them go device to device, encrypted, and never through us.</li>
+      <li><strong>Updates.</strong> The app checks GitHub Releases for a signed list of available versions. Direct desktop installs can download updates in the background. Store editions may also check the store for an available version. These services receive your IP address and request details. The app compares versions on your device without sending your download links or history.</li>
+    </ul>
+
+    <h2>What stays on your device</h2>
+    <p>
+      To pause and resume, the app stores each download’s link, file name, size, destination and progress, plus your settings
+      and the devices you paired. This lives in the app’s own folder on your device. Removing a download from the list removes
+      its record. Uninstalling the app may leave settings and downloaded files behind.
+    </p>
+
+    <h2>Permissions on Android</h2>
+    <ul>
+      <li><strong>Internet</strong>, to download files.</li>
+      <li><strong>Notifications and a foreground service</strong>, so downloads keep running when the app is in the background and you can see their progress.</li>
+      <li><strong>Camera</strong>, only to scan the QR code when you pair with a computer. Nothing is recorded or stored.</li>
+      <li><strong>Nearby devices / local network</strong> (on newer Android versions), only to reach a computer you paired with.</li>
+    </ul>
+
+    <h2>The browser extension</h2>
+    <p>
+      When you turn it on, the extension offers to hand eligible downloads to BodoDownload on the same computer. It passes the
+      download’s link and file name straight to the app on your computer, never to us. It doesn’t read your pages, your
+      browsing history or your passwords.
+    </p>
+
+    <h2>This website</h2>
+    <p>
+      We serve the site, fonts and images through Cloudflare Pages. We don’t run analytics or set tracking cookies.
+      Cloudflare receives your IP address and browser details to deliver the site and protect it from abuse.
+      When you request an installer, your browser downloads the file from GitHub Releases.
+      GitHub handles those requests under its <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.
+    </p>
+
+    <h2>Email</h2>
+    <p>If you write to us, we keep your message and address only to answer you.</p>
+
+    <h2>Children</h2>
+    <p>BodoDownload doesn’t collect personal information from anyone, including children.</p>
+
+    <h2>Changes</h2>
+    <p>When we change this policy, we update the date at the top of this page.</p>
+
+    <h2>Contact</h2>
+    <p>{SITE.company} · <a href={`mailto:${SITE.email}`}>{SITE.email}</a></p>
+  </article>
+</Base>

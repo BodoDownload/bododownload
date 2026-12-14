@@ -1,10 +1,10 @@
 <script lang="ts">
   import { Button, Segmented, Stepper } from '$lib/ui';
   import { onDestroy, tick } from 'svelte';
-  import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconGauge, IconInfinity, IconLayers, IconMinus, IconMoon, IconStreams, IconSun } from '$lib/icons';
+  import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconFolder, IconGauge, IconInfinity, IconLayers, IconMinus, IconMoon, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
-  import { browserConnector, openExtensionPage } from '$lib/api/browser';
+  import { browserConnector, openExtensionPage, type BrowserConnector } from '$lib/api/browser';
 
   let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, desktop, engine, onMaxActive, onSpeedLimit, onError }: {
     themeId: string;
@@ -21,15 +21,18 @@
   } = $props();
 
   // Asking also registers again, so a browser installed since the app started shows up.
-  let browsers = $state<string[]>();
+  let connector = $state<BrowserConnector | null>();
   $effect(() => {
     if (!desktop) return;
-    browserConnector().then(value => { browsers = value.browsers; }, () => { browsers = []; });
+    browserConnector().then(value => { connector = value; }, error => {
+      connector = null;
+      onError(error instanceof Error ? error.message : String(error));
+    });
   });
   const listFormat = new Intl.ListFormat(undefined, { type: 'conjunction' });
 
-  function getExtension() {
-    openExtensionPage().catch(error => onError(error instanceof Error ? error.message : String(error)));
+  function getExtension(folder = false) {
+    openExtensionPage(folder).catch(error => onError(error instanceof Error ? error.message : String(error)));
   }
 
   const MB = 1_000_000;
@@ -167,21 +170,45 @@
   </div>
 </section>
 
-{#if desktop}
+{#if desktop && connector}
 <section class="set" aria-labelledby="set-browser">
   <h3 id="set-browser">Browser</h3>
   <div class="srow">
     <span class="sl"><IconBrowser size={18} /><span>Browser extension<small>
-      {#if browsers === undefined}Looking for browsers…
-      {:else if browsers.length}Works with {listFormat.format(browsers)}
-      {:else}Open Chrome, Edge, Opera or Brave once, then come back{/if}
+      {#if connector.browsers.length}Works with {listFormat.format(connector.browsers)}
+      {:else}Open your browser once, then reopen Settings.{/if}
     </small></span></span>
-    <Button size="sm" onclick={getExtension}>Get it<IconExternal size={16} /></Button>
+    {#if connector.store}
+      <Button size="sm" onclick={() => getExtension()}>Chrome Web Store<IconExternal size={16} /></Button>
+    {:else if connector.folder}
+      <Button size="sm" onclick={() => getExtension(true)}><IconFolder size={16} />Show folder</Button>
+    {:else}
+      <Button size="sm" onclick={() => getExtension()}>Get extension<IconExternal size={16} /></Button>
+    {/if}
   </div>
+  {#if connector.folder}
+    <details class="extension-setup" open={!connector.store}>
+      <summary>Install from the included folder</summary>
+      {#if connector.store}
+        <Button size="sm" onclick={() => getExtension(true)}><IconFolder size={16} />Show folder</Button>
+      {/if}
+      <ol>
+        <li>Open your browser’s Extensions page and enable <strong>Developer mode</strong>.</li>
+        <li>Choose <strong>Load unpacked</strong> and select the <strong>BodoDownload Extension</strong> folder. You can copy its location below.</li>
+      </ol>
+      <input class="input" aria-label="Extension folder path" readonly value={connector.folder.replace(/^\\\\\?\\(?=[a-z]:\\)/i, '')} onfocus={event => event.currentTarget.select()} />
+    </details>
+  {/if}
 </section>
 {/if}
 
 <style>
+  .extension-setup { border-radius: var(--r-md); padding: 12px 14px; background: var(--fill); color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+  .extension-setup summary { color: var(--ink); font-weight: 600; cursor: pointer; }
+  .extension-setup[open] summary { margin-bottom: 8px; }
+  .extension-setup ol { padding-left: 18px; margin: 8px 0; }
+  .extension-setup li + li { margin-top: 5px; }
+  .extension-setup input { height: 36px; font-size: 13px; user-select: text; }
   .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 10px; }
   .swatch { position: relative; aspect-ratio: 1; border-radius: 14px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent); overflow: hidden; }
   .swatch-group { display: block; margin: 12px 0 8px; font-size: 12px; font-weight: 600; color: var(--mute); }

@@ -9,6 +9,8 @@ type Rect = [f32; 4];
 pub enum Command {
     All,
     FullApp,
+    Install(String),
+    Later,
     Ready,
     PauseAll,
     ResumeAll,
@@ -41,6 +43,21 @@ pub struct Ui {
     pub selected: Vec<String>,
     pub status: String,
     pub keyboard: Option<Command>,
+    pub update: Option<(String, bool)>,
+    pub dismissed: Option<String>,
+}
+
+impl Ui {
+    pub fn offer_update(&mut self, version: Option<String>, staged: bool) {
+        self.update = version
+            .filter(|v| self.dismissed.as_ref() != Some(v))
+            .map(|v| (v, staged));
+    }
+    pub fn dismiss_update(&mut self) {
+        if let Some((version, _)) = self.update.take() {
+            self.dismissed = Some(version);
+        }
+    }
 }
 #[derive(Debug, Clone)]
 pub struct Hit {
@@ -282,6 +299,39 @@ impl Screen<'_> {
             }
             self.button([right, 18., 36., 36.], icon, 18., (p.chip(), p.ink), cmd);
             right -= 46.;
+        }
+        if let Some((version, staged)) = &self.ui.update {
+            let verb = if *staged { "Restart" } else { "Update" };
+            let label = format!("{verb} · {version}");
+            let available = right + 36. - (left + 2. * tab + 18.);
+            let text = if self.c.measure(&label, 13., 600) + 64. <= available {
+                label.as_str()
+            } else {
+                verb
+            };
+            let w = self.c.measure(text, 13., 600) + 28.;
+            let x = right + 36. - w - 38.;
+            if available >= w + 38. {
+                let rect = [x, 18., w, 36.];
+                self.c.rect(x, 18., w, 36., 18., p.accent);
+                self.centered(rect, text, 13., 600, p.on_accent);
+                self.bind(rect, Install(version.clone()));
+                self.button(
+                    [x + w + 4., 19., 34., 34.],
+                    "x",
+                    16.,
+                    (p.chip(), p.ink),
+                    Later,
+                );
+            } else if available >= 36. {
+                self.button(
+                    [right, 18., 36., 36.],
+                    if *staged { "refresh" } else { "arrow-down" },
+                    18.,
+                    (p.accent, p.on_accent),
+                    Install(version.clone()),
+                );
+            }
         }
     }
     fn hero(&mut self, x: f32, y: f32, w: f32, q: &QueueView) -> f32 {

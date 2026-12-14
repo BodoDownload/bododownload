@@ -169,3 +169,32 @@ fn gradient_is_anchored_to_the_window_and_matches_the_header_across_scroll() {
     draw(&mut c, 1024., 640., &q, None, &ui);
     assert_eq!(pixel(&c, 1024, 0, 0), [0xea, 0xf1, 0xf3, 255]);
 }
+
+#[test]
+fn optional_update_respects_dismissal_and_keeps_the_queue_controls() {
+    let mut c = Canvas::new(480, 440, 1.);
+    let q = project(&[sample(DownloadState::Downloading)], 0, false);
+    let mut ui = Ui::default();
+    ui.offer_update(Some("0.1.1".into()), false);
+    let layout = draw(&mut c, 480., 440., &q, None, &ui);
+    for expected in [
+        Command::Install("0.1.1".into()),
+        Command::Later,
+        Command::Settings,
+        Command::PauseAll,
+        Command::Ready,
+    ] {
+        let [x, y, w, h] = layout
+            .hits
+            .iter()
+            .find(|hit| hit.command == expected)
+            .unwrap()
+            .rect;
+        assert_eq!(cmd(&layout, x + w / 2., y + h / 2.), Some(expected));
+    }
+    ui.dismiss_update();
+    ui.offer_update(Some("0.1.1".into()), false);
+    assert!(ui.update.is_none());
+    ui.offer_update(Some("0.1.2".into()), true);
+    assert_eq!(ui.update, Some(("0.1.2".into(), true)));
+}

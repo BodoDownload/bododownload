@@ -216,6 +216,40 @@ pub(crate) fn return_to_queue(window: Window) {
     }
 }
 
+// The configured 1240 × 820 client area can put the bottom controls under
+// the taskbar. Account for the real title bar and borders at this monitor's DPI.
+fn fit_main(main: &WebviewWindow) -> tauri::Result<()> {
+    let Some(monitor) = main.current_monitor()? else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    let outside = main.outer_size()?;
+    let inside = main.inner_size()?;
+    let w = outside.width.min(area.size.width);
+    let h = outside.height.min(area.size.height);
+    let width = w
+        .saturating_sub(outside.width.saturating_sub(inside.width))
+        .max(1);
+    let height = h
+        .saturating_sub(outside.height.saturating_sub(inside.height))
+        .max(1);
+    if width < inside.width || height < inside.height {
+        let dpi = monitor.scale_factor();
+        main.set_min_size(Some(tauri::PhysicalSize::new(
+            width.min((620. * dpi) as u32),
+            height.min((480. * dpi) as u32),
+        )))?;
+        main.set_size(tauri::PhysicalSize::new(width, height))?;
+    }
+    let position = main.outer_position()?;
+    let x = area.position.x;
+    let y = area.position.y;
+    main.set_position(tauri::PhysicalPosition::new(
+        position.x.clamp(x, x + (area.size.width - w) as i32),
+        position.y.clamp(y, y + (area.size.height - h) as i32),
+    ))
+}
+
 fn ensure_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     if let Some(main) = app.get_webview_window("main") {
         return Ok(main);
@@ -227,7 +261,9 @@ fn ensure_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .iter()
         .find(|w| w.label == "main")
         .expect("main window configuration");
-    WebviewWindowBuilder::from_config(app, config)?.build()
+    let main = WebviewWindowBuilder::from_config(app, config)?.build()?;
+    let _ = fit_main(&main);
+    Ok(main)
 }
 
 fn present(app: &AppHandle, request: Request) {
@@ -254,7 +290,8 @@ fn present(app: &AppHandle, request: Request) {
 }
 
 pub(crate) fn setup(app: &AppHandle, offer_only: bool) -> tauri::Result<()> {
-    if app.get_webview_window("main").is_some() {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = fit_main(&main);
         return Ok(());
     }
     let handle = app.clone();
@@ -374,6 +411,19 @@ fn route(app: &AppHandle, panel: Panel) {
         Panel::Details(id) => Request::Details(id),
         Panel::Select => Request::Select,
         Panel::FullApp => Request::FullApp,
+        Panel::Update(version) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<updates::Updates>();
+                if let Err(message) = updates::accept_native_update(&app, &state, &version) {
+                    let bridge = app.state::<Bridge>();
+                    if bridge.live.load(Ordering::Acquire) {
+                        bridge.window.notify(message);
+                    }
+                }
+            });
+            return;
+        }
         Panel::Closed => {
             bridge.live.store(false, Ordering::Release);
             // Keep an existing app or a live Chrome receipt in charge of exit.
@@ -463,8 +513,8 @@ pub(crate) fn run_event(app: &AppHandle, event: RunEvent) {
     }
 }
 
-// The native queue has no UpdatePrompt until a WebView opens. Use the existing
-// signed check and staging logic, then hand off interaction to the same prompt.
+// An open WebView runs its own check. Both paths share the same signed
+// offer and only required upgrades automatically open the full app.
 fn watch_updates(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
@@ -489,20 +539,36 @@ pub(crate) fn recently_checked(app: &AppHandle) -> bool {
     })
 }
 
-pub(crate) fn checked(app: &AppHandle, prompt: bool, required: bool) {
+pub(crate) fn live(app: &AppHandle) -> bool {
+    app.try_state::<Bridge>()
+        .is_some_and(|bridge| bridge.live.load(Ordering::Acquire))
+}
+
+pub(crate) fn checked(app: &AppHandle, version: Option<String>, staged: bool, required: bool) {
     let Some(bridge) = app.try_state::<Bridge>() else {
         return;
     };
+    if !bridge.live.load(Ordering::Acquire) {
+        return;
+    }
     *bridge.checked.lock().expect("update time") = Some(Instant::now());
     bridge.required.store(required, Ordering::Release);
-    if prompt && bridge.live.load(Ordering::Acquire) && app.get_webview_window("main").is_none() {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if handle.state::<Bridge>().live.load(Ordering::Acquire) {
-                present(&handle, Request::FullApp);
-            }
-        });
+    if !required {
+        bridge.window.offer_update(version, staged);
+        return;
     }
+    bridge.window.offer_update(None, false);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let bridge = handle.state::<Bridge>();
+        // A panel may have opened while the result was on the event queue.
+        if bridge.live.load(Ordering::Acquire)
+            && bridge.required.load(Ordering::Acquire)
+            && handle.get_webview_window("main").is_none()
+        {
+            present(&handle, Request::FullApp);
+        }
+    });
 }
 
 fn shutdown(app: AppHandle) {

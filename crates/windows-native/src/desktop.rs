@@ -69,15 +69,24 @@ pub enum Panel {
     Ready,
     Details(String),
     FullApp,
+    Update(String),
     Closed,
 }
 type Callback = Box<dyn Fn(Panel) + Send + Sync>;
 
+enum HostMessage {
+    Update(Option<String>, bool),
+    Notice(String),
+}
+
 #[derive(Clone)]
-pub struct NativeWindow(Arc<AtomicIsize>);
+pub struct NativeWindow {
+    hwnd: Arc<AtomicIsize>,
+    inbox: mpsc::Sender<HostMessage>,
+}
 impl NativeWindow {
     fn post(&self, message: u32) {
-        let hwnd = self.0.load(Ordering::Acquire) as HWND;
+        let hwnd = self.hwnd.load(Ordering::Acquire) as HWND;
         if !hwnd.is_null() {
             unsafe {
                 PostMessageW(hwnd, message, 0, 0);
@@ -95,6 +104,14 @@ impl NativeWindow {
     }
     pub fn close(&self) {
         self.post(QUIT);
+    }
+    pub fn offer_update(&self, version: Option<String>, staged: bool) {
+        let _ = self.inbox.send(HostMessage::Update(version, staged));
+        self.refresh();
+    }
+    pub fn notify(&self, message: String) {
+        let _ = self.inbox.send(HostMessage::Notice(message));
+        self.refresh();
     }
     pub fn refresh(&self) {
         self.post(UPDATE);
@@ -553,6 +570,8 @@ impl View {
         match command {
             All | Ready => self.tab(command == Ready),
             FullApp => self.panel(Panel::FullApp),
+            Install(version) => self.panel(Panel::Update(version)),
+            Later => self.ui.dismiss_update(),
             Settings => self.panel(Panel::Settings),
             More => self.panel(Panel::Add(self.url.clone())),
             Add => {
@@ -917,7 +936,11 @@ impl View {
         ready: Option<&mpsc::Sender<Result<NativeWindow, String>>>,
     ) {
         let hwnd = self.hwnd;
-        let handle = NativeWindow(Arc::new(AtomicIsize::new(hwnd as isize)));
+        let (inbox, messages) = mpsc::channel();
+        let handle = NativeWindow {
+            hwnd: Arc::new(AtomicIsize::new(hwnd as isize)),
+            inbox,
+        };
         if self.callback.is_some() {
             let system = GetSystemMenu(hwnd, 0);
             AppendMenuW(system, MF_SEPARATOR, 0, null());
@@ -963,7 +986,7 @@ impl View {
                         } else {
                             notify = false;
                         }
-                        handle.0.store(0, Ordering::Release);
+                        handle.hwnd.store(0, Ordering::Release);
                         DestroyWindow(hwnd);
                         break;
                     }
@@ -997,6 +1020,14 @@ impl View {
                         continue;
                     }
                     UPDATE | RESIZE | WM_TIMER => {
+                        for message in messages.try_iter() {
+                            match message {
+                                HostMessage::Update(version, staged) => {
+                                    self.ui.offer_update(version, staged)
+                                }
+                                HostMessage::Notice(message) => self.notice(&message),
+                            }
+                        }
                         if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
                             KillTimer(hwnd, CLOCK);
                         } else {
@@ -1030,7 +1061,7 @@ impl View {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
-        handle.0.store(0, Ordering::Release);
+        handle.hwnd.store(0, Ordering::Release);
         if notify {
             if let Some(callback) = &self.callback {
                 callback(Panel::Closed);

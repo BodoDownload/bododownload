@@ -255,6 +255,15 @@ pub(crate) async fn check_for_update(
     let Some(target) = target(std::env::consts::OS, std::env::consts::ARCH) else {
         return Ok(None);
     };
+    // Native startup and the first WebView can ask concurrently. Let the
+    // prompt see the verified offer instead of losing the race to the checker.
+    #[cfg(windows)]
+    let mut current = state.current.lock().await;
+    #[cfg(windows)]
+    if crate::desktop::native_queue::recently_checked(&app) {
+        return Ok(current.clone());
+    }
+    #[cfg(not(windows))]
     let mut current = state.current.try_lock().map_err(|_| ())?;
     if current
         .as_ref()
@@ -267,6 +276,12 @@ pub(crate) async fn check_for_update(
         .map_err(|error| {
             eprintln!("Update check unavailable: {error}");
         })?;
+    #[cfg(windows)]
+    {
+        let required = current.as_ref().is_some_and(|offer| offer.required);
+        let prompt = required || current.as_ref().is_some_and(|offer| offer.action != Action::Restart);
+        crate::desktop::native_queue::checked(&app, prompt, required);
+    }
     Ok(current.clone())
 }
 

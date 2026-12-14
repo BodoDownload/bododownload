@@ -136,6 +136,8 @@ async fn perform_action(app: &AppHandle, action: &str, id: Option<&str>) {
                     download.state == DownloadState::Failed && download.error_code.is_none()
                 }) && engine.resume(id).is_ok()
                 {
+                    #[cfg(windows)]
+                    super::native_queue::refresh(app);
                     return;
                 }
             }

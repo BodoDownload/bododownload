@@ -1,14 +1,19 @@
 //! One UI thread owns the HWNDs. The engine never receives a window handle.
 //! Window callbacks can be reentrant, so they only read snapshots or post a
 //! command. All changes to the snapshot happen in the outer message loop.
-mod paint;
-
+mod shell;
 use crate::controller::Controller;
 use bododownload_engine::{Download, DownloadState as State};
+use shell::*;
 use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
     ptr::{null, null_mut},
+    sync::{
+        atomic::{AtomicIsize, Ordering},
+        mpsc, Arc,
+    },
+    time::Instant,
 };
 use windows_sys::{
     core::{w, GUID},
@@ -20,22 +25,6 @@ use windows_sys::{
     },
 };
 
-const URL: u32 = 101;
-const ADD: u32 = 102;
-const LIST: u32 = 103;
-const ACTION: u32 = 104;
-const STOP: u32 = 105;
-const COMMAND: u32 = WM_APP + 1;
-const CLOSE: u32 = WM_APP + 2;
-const CLOCK: usize = 1;
-const TITLE: *const u16 = w!("BodoDownload");
-const CLASS: *const u16 = w!("BodoDownloadNative");
-
-thread_local! {
-    static PENDING: Cell<bool> = const { Cell::new(false) };
-    static ITEMS: RefCell<Vec<Download>> = const { RefCell::new(Vec::new()) };
-}
-
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
@@ -44,263 +33,170 @@ fn scale(dpi: u32, n: i32) -> i32 {
     (n * dpi as i32 + 48) / 96
 }
 
-unsafe fn folder(id: &GUID) -> Result<PathBuf, String> {
-    let mut path = null_mut();
-    if SHGetKnownFolderPath(id, 0, null_mut(), &mut path) < 0 {
-        return Err("Windows couldn’t locate your user folders.".into());
-    }
-    let mut len = 0;
-    while *path.add(len) != 0 {
-        len += 1;
-    }
-    let text = String::from_utf16(std::slice::from_raw_parts(path, len));
-    CoTaskMemFree(path.cast());
-    text.map(PathBuf::from)
-        .map_err(|_| "Invalid folder name.".into())
-}
-
 unsafe fn alert(hwnd: HWND, text: &str) {
     MessageBoxW(hwnd, wide(text).as_ptr(), TITLE, MB_OK | MB_ICONWARNING);
 }
 
-// The engine keeps canonical paths. Explorer rejects verbatim drive and UNC
-// prefixes, so translate those two forms only at the shell boundary.
-fn explorer_name(path: &str) -> std::borrow::Cow<'_, str> {
-    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
-        return format!(r"\\{share}").into();
-    }
-    if let Some(drive) = path.strip_prefix(r"\\?\") {
-        if matches!(
-            drive.as_bytes(),
-            [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\', ..]
-        ) {
-            return drive.into();
-        }
-    }
-    path.into()
-}
+use crate::{
+    draw_queue::Canvas,
+    layout::{self, Command, Layout, Ui},
+    native_view::{self, Action, QueueView, ReadyOptions, ReadyView},
+};
+use bododownload_engine::Engine;
+use tokio::runtime::Handle;
 
-#[test]
-fn explorer_names_preserve_filenames_and_other_namespaces() {
-    for (input, expected) in [
-        (r"\\?\C:\Users\A B\résumé.zip", r"C:\Users\A B\résumé.zip"),
-        (r"\\?\UNC\host\share\a.zip", r"\\host\share\a.zip"),
-        (r"\\?\Volume{abc}\a.zip", r"\\?\Volume{abc}\a.zip"),
-        (r"C:\Downloads\a.zip", r"C:\Downloads\a.zip"),
-    ] {
-        assert_eq!(explorer_name(input), expected);
-    }
-}
+const TITLE: *const u16 = w!("BodoDownload");
+const CLASS: *const u16 = w!("BodoDownloadNative");
+const EDIT_ID: usize = 101;
+const UPDATE: u32 = WM_APP + 1;
+const CLOSE: u32 = WM_APP + 2;
+const SHOW: u32 = WM_APP + 3;
+const HIDE: u32 = WM_APP + 4;
+const INPUT: u32 = WM_APP + 5;
+const RESIZE: u32 = WM_APP + 6;
+const QUIT: u32 = WM_APP + 7;
+const OPEN_APP: u32 = WM_APP + 8;
+const MINIMIZE_QUEUE: u32 = WM_APP + 9;
+const MENU_FULL: usize = 0x1010;
+const CLOCK: usize = 1;
 
-unsafe fn reveal(hwnd: HWND, item: &Download) {
-    // Ask Explorer to select the file. Never execute a downloaded path.
-    let file = PathBuf::from(&item.directory).join(&item.file_name);
-    if !file.is_file() {
-        alert(hwnd, "The file is no longer in its download folder.");
-        return;
-    }
-    let mut pidl = null_mut();
-    let name = wide(&explorer_name(&file.to_string_lossy()));
-    if SHParseDisplayName(name.as_ptr(), null_mut(), &mut pidl, 0, null_mut()) < 0 {
-        alert(hwnd, "Explorer couldn’t locate this file.");
-        return;
-    }
-    let status = SHOpenFolderAndSelectItems(pidl, 0, null(), 0);
-    CoTaskMemFree(pidl.cast());
-    if status < 0 {
-        alert(hwnd, "Couldn’t show this file in Explorer.");
-    }
+#[derive(Clone, Debug)]
+pub enum Panel {
+    Settings,
+    Theme,
+    Add(String),
+    Select,
+    Ready,
+    Details(String),
+    FullApp,
+    Closed,
 }
+type Callback = Box<dyn Fn(Panel) + Send + Sync>;
 
-unsafe fn control(hwnd: HWND, id: u32) -> HWND {
-    GetDlgItem(hwnd, id as i32)
-}
-
-unsafe fn layout(hwnd: HWND) {
-    let dpi = GetDpiForWindow(hwnd);
-    let px = |n| scale(dpi, n);
-    let mut r = RECT::default();
-    GetClientRect(hwnd, &mut r);
-    let w = r.right;
-    let h = r.bottom;
-    let pos = |id, x, y, width, height| {
-        MoveWindow(control(hwnd, id), x, y, width, height, 1);
-    };
-    pos(URL, px(42), px(117), w - px(225), px(26));
-    pos(ADD, w - px(157), px(108), px(130), px(44));
-    pos(LIST, px(24), px(206), w - px(48), h - px(288));
-    pos(ACTION, w - px(194), h - px(64), px(170), px(42));
-    pos(STOP, px(24), h - px(64), px(104), px(42));
-    SendMessageW(control(hwnd, LIST), LB_SETITEMHEIGHT, 0, px(78) as isize);
-    InvalidateRect(hwnd, null(), 0);
-}
-
-unsafe fn actions(hwnd: HWND) {
-    let index = SendMessageW(control(hwnd, LIST), LB_GETCURSEL, 0, 0) as usize;
-    let state = ITEMS.with_borrow(|items| items.get(index).map(|d| d.state));
-    let title = match state {
-        Some(State::Completed) => "Show in folder",
-        Some(State::Paused) => "Resume",
-        Some(State::Failed) => "Retry",
-        Some(State::Downloading | State::Preparing | State::Queued) => "Pause",
-        _ => "",
-    };
-    let action = control(hwnd, ACTION);
-    SetWindowTextW(action, wide(title).as_ptr());
-    ShowWindow(action, if title.is_empty() { SW_HIDE } else { SW_SHOWNA });
-    let can_cancel = !matches!(
-        state,
-        None | Some(State::Completed | State::Canceled | State::Finalizing | State::Pausing)
-    );
-    ShowWindow(
-        control(hwnd, STOP),
-        if can_cancel { SW_SHOWNA } else { SW_HIDE },
-    );
-}
-
-// Only called on a command or while work is pending. No idle timer.
-unsafe fn refresh(hwnd: HWND, engine: &Controller) {
-    let busy = engine.busy();
-    let list = control(hwnd, LIST);
-    let mut fresh = engine.list();
-    fresh.retain(|d| d.state != State::Canceled);
-    PENDING.set(engine.adding());
-    fresh.sort_by_key(|d| std::cmp::Reverse(d.added_at_ms));
-    let selected = SendMessageW(list, LB_GETCURSEL, 0, 0) as usize;
-    let old = ITEMS.replace(fresh);
-    let (reset, selection) = ITEMS.with_borrow(|items| {
-        let reset = old.len() != items.len()
-            || old
-                .iter()
-                .zip(items)
-                .any(|(a, b)| a.id != b.id || a.file_name != b.file_name);
-        let selection = if old.len() < items.len() {
-            0
-        } else {
-            old.get(selected)
-                .and_then(|before| items.iter().position(|d| d.id == before.id))
-                .unwrap_or(0)
-        };
-        (reset, selection)
-    });
-    if reset {
-        SendMessageW(list, WM_SETREDRAW, 0, 0);
-        SendMessageW(list, LB_RESETCONTENT, 0, 0);
-        ITEMS.with_borrow(|items| {
-            for item in items {
-                let name = wide(&item.file_name);
-                SendMessageW(list, LB_ADDSTRING, 0, name.as_ptr() as isize);
+#[derive(Clone)]
+pub struct NativeWindow(Arc<AtomicIsize>);
+impl NativeWindow {
+    fn post(&self, message: u32) {
+        let hwnd = self.0.load(Ordering::Acquire) as HWND;
+        if !hwnd.is_null() {
+            unsafe {
+                PostMessageW(hwnd, message, 0, 0);
             }
-        });
-        SendMessageW(list, LB_SETCURSEL, selection, 0);
-        SendMessageW(list, WM_SETREDRAW, 1, 0);
+        }
     }
-    ShowWindow(
-        list,
-        if ITEMS.with_borrow(Vec::is_empty) {
-            SW_HIDE
-        } else {
-            SW_SHOWNA
-        },
-    );
-    InvalidateRect(list, null(), 0);
-    InvalidateRect(hwnd, null(), 0);
-    actions(hwnd);
-    if busy {
-        SetTimer(hwnd, CLOCK, 160, None);
-    } else {
-        KillTimer(hwnd, CLOCK);
+    pub fn show(&self) {
+        self.post(SHOW);
     }
-    let errors = std::iter::from_fn(|| engine.poll()).collect::<Vec<_>>();
-    if !errors.is_empty() {
-        alert(hwnd, &errors.join("\n"));
+    pub fn minimize(&self) {
+        self.post(MINIMIZE_QUEUE);
+    }
+    pub fn hide(&self) {
+        self.post(HIDE);
+    }
+    pub fn close(&self) {
+        self.post(QUIT);
+    }
+    pub fn refresh(&self) {
+        self.post(UPDATE);
     }
 }
 
-unsafe fn command(hwnd: HWND, id: u32, engine: &Controller) {
-    if id == ADD {
-        let edit = control(hwnd, URL);
-        let mut buf = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
-        let len = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32);
-        let url = String::from_utf16_lossy(&buf[..len as usize]);
-        SetFocus(edit);
-        if url.trim().is_empty() {
-            return;
-        }
-        engine.add(url.trim().to_owned());
-        SetWindowTextW(edit, w!(""));
-    } else if id == LIST {
-        actions(hwnd);
-        return;
-    } else {
-        let index = SendMessageW(control(hwnd, LIST), LB_GETCURSEL, 0, 0) as usize;
-        let Some(item) = ITEMS.with_borrow(|rows| rows.get(index).cloned()) else {
-            return;
-        };
-        match (id, item.state) {
-            (ACTION, State::Completed) => reveal(hwnd, &item),
-            (
-                ACTION,
-                State::Downloading
-                | State::Preparing
-                | State::Queued
-                | State::Failed
-                | State::Paused,
-            ) => engine.toggle(&item.id),
-            (
-                STOP,
-                State::Downloading
-                | State::Preparing
-                | State::Queued
-                | State::Failed
-                | State::Paused,
-            ) => {
-                let question = wide(&format!(
-                    "Cancel {} and discard its partial download?",
-                    item.file_name
-                ));
-                if MessageBoxW(
-                    hwnd,
-                    question.as_ptr(),
-                    TITLE,
-                    MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
-                ) == IDYES
-                {
-                    engine.cancel(&item.id);
-                }
+/// New native views borrow the app runtime. No second store or queue is opened.
+pub fn start(
+    engine: Engine,
+    handle: Handle,
+    output: PathBuf,
+    prefs: Option<PathBuf>,
+    initially_visible: bool,
+    callback: impl Fn(Panel) + Send + Sync + 'static,
+) -> Result<NativeWindow, String> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("BodoDownload UI".into())
+        .spawn(move || {
+            let result = Controller::attach(engine, handle, output).and_then(|controller| {
+                launch(
+                    controller,
+                    prefs,
+                    initially_visible,
+                    Some(Box::new(callback)),
+                    Some(&tx),
+                )
+            });
+            if let Err(error) = result {
+                let _ = tx.send(Err(error));
             }
-            _ => return,
-        }
-    }
-    refresh(hwnd, engine);
+        })
+        .map_err(|e| e.to_string())?;
+    rx.recv()
+        .map_err(|_| "Windows queue exited during startup.".to_string())?
 }
 
-unsafe fn work_area(hwnd: HWND) -> RECT {
-    let mut info = MONITORINFO {
-        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-    if GetMonitorInfoW(monitor, &mut info) == 0 {
-        SystemParametersInfoW(
-            SPI_GETWORKAREA,
+struct Surface {
+    canvas: Canvas,
+    width: i32,
+    height: i32,
+}
+thread_local! {
+    static FRAME: RefCell<Option<Surface>> = const { RefCell::new(None) };
+    static EDIT_COLORS: Cell<(u32,u32)> = const { Cell::new((0xffffff,0x111110)) };
+    // Win32 dispatches posted messages itself in a nested sizing, menu or
+    // confirmation loop. Replay any host commands after control returns.
+    static DEFERRED: RefCell<std::collections::VecDeque<u32>> = const {RefCell::new(std::collections::VecDeque::new())};
+    static HAND: Cell<bool> = const {Cell::new(false)};
+}
+
+unsafe fn paint(hwnd: HWND) {
+    let mut ps = PAINTSTRUCT::default();
+    let dc = BeginPaint(hwnd, &mut ps);
+    FRAME.with_borrow(|current| {
+        let Some(surface) = current else { return };
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: surface.width,
+                biHeight: -surface.height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        SetDIBitsToDevice(
+            dc,
             0,
-            (&mut info.rcWork as *mut RECT).cast(),
             0,
+            surface.width as u32,
+            surface.height as u32,
+            0,
+            0,
+            0,
+            surface.height as u32,
+            surface.canvas.bgra().as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
         );
-    }
-    info.rcWork
+        crate::win_text::draw_fallbacks(dc, &surface.canvas, GetDpiForWindow(hwnd) as f32 / 96.);
+    });
+    EndPaint(hwnd, &ps);
 }
 
 unsafe extern "system" fn window(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_SYSCOMMAND if wp & 0xfff0 == MENU_FULL => {
+            PostMessageW(hwnd, OPEN_APP, 0, 0);
+        }
         WM_GETMINMAXINFO => {
             let dpi = GetDpiForWindow(hwnd);
             let area = work_area(hwnd);
             (*(lp as *mut MINMAXINFO)).ptMinTrackSize = POINT {
-                x: scale(dpi, 510).min(area.right - area.left),
-                y: scale(dpi, 435).min(area.bottom - area.top),
+                x: scale(dpi, 480).min(area.right - area.left),
+                y: scale(dpi, 440).min(area.bottom - area.top),
             };
+        }
+        WM_SETTINGCHANGE => {
+            PostMessageW(hwnd, UPDATE, 0, 0);
         }
         WM_DPICHANGED => {
             let r = &*(lp as *const RECT);
@@ -313,31 +209,36 @@ unsafe extern "system" fn window(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 r.bottom - r.top,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
-            PostMessageW(hwnd, COMMAND, URL as usize, 0);
+            PostMessageW(hwnd, RESIZE, 0, 0);
         }
-        WM_SIZE if wp != SIZE_MINIMIZED as usize => layout(hwnd),
-        WM_COMMAND => {
-            let id = wp as u32 & 0xffff;
-            let event = (wp >> 16) as u32;
-            let action = match (id, event) {
-                (LIST, LBN_DBLCLK) => ACTION,
-                (LIST, LBN_SELCHANGE) | (ADD | ACTION | STOP, BN_CLICKED) => id,
-                _ => return 0,
-            };
-            PostMessageW(hwnd, COMMAND, action as usize, 0);
+        UPDATE | SHOW | HIDE | CLOSE | QUIT | MINIMIZE_QUEUE | RESIZE | INPUT | OPEN_APP => {
+            DEFERRED.with_borrow_mut(|pending| {
+                if pending.back() != Some(&msg) {
+                    pending.push_back(msg);
+                }
+            });
         }
-        WM_MEASUREITEM => {
-            (*(lp as *mut MEASUREITEMSTRUCT)).itemHeight = scale(GetDpiForWindow(hwnd), 78) as u32
+        WM_SIZE | WM_EXITSIZEMOVE => {
+            PostMessageW(hwnd, RESIZE, 0, 0);
         }
-        WM_DRAWITEM => {
-            paint::item(&*(lp as *const DRAWITEMSTRUCT), GetDpiForWindow(hwnd));
-            return 1;
+        WM_COMMAND if wp & 0xffff == EDIT_ID => {
+            if matches!((wp >> 16) as u32, EN_CHANGE | EN_SETFOCUS | EN_KILLFOCUS) {
+                PostMessageW(hwnd, INPUT, 0, 0);
+            }
         }
-        WM_CTLCOLORLISTBOX => {
-            SetDCBrushColor(wp as HDC, paint::PAPER);
+        WM_CTLCOLOREDIT => {
+            let (bg, ink) = EDIT_COLORS.get();
+            let bgr = |rgb: u32| rgb.swap_bytes() >> 8;
+            SetTextColor(wp as HDC, bgr(ink));
+            SetBkColor(wp as HDC, bgr(bg));
+            SetDCBrushColor(wp as HDC, bgr(bg));
             return GetStockObject(DC_BRUSH) as isize;
         }
-        WM_PAINT => paint::window(hwnd),
+        WM_SETCURSOR if lp as u16 == HTCLIENT as u16 && wp as HWND == hwnd && HAND.get() => {
+            SetCursor(LoadCursorW(null_mut(), IDC_HAND));
+            return 1;
+        }
+        WM_PAINT => paint(hwnd),
         WM_ERASEBKGND => return 1,
         WM_CLOSE => {
             PostMessageW(hwnd, CLOSE, 0, 0);
@@ -348,139 +249,840 @@ unsafe extern "system" fn window(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     0
 }
 
-unsafe fn build(hwnd: HWND) -> Result<(), String> {
-    for (id, class, label, style) in [
-        (URL, w!("EDIT"), w!(""), ES_AUTOHSCROLL as u32),
-        (ADD, w!("BUTTON"), w!("Download"), BS_OWNERDRAW as u32),
-        (
-            LIST,
-            w!("LISTBOX"),
-            w!("Downloads"),
-            WS_VSCROLL
-                | (LBS_HASSTRINGS | LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32,
-        ),
-        (ACTION, w!("BUTTON"), w!("Pause"), BS_OWNERDRAW as u32),
-        (STOP, w!("BUTTON"), w!("Cancel"), BS_OWNERDRAW as u32),
-    ] {
-        let child = CreateWindowExW(
+struct View {
+    hwnd: HWND,
+    edit: HWND,
+    font: HFONT,
+    dpi: u32,
+    edit_pos: Option<[i32; 4]>,
+    controller: Controller,
+    callback: Option<Callback>,
+    prefs: Option<PathBuf>,
+    connections: Option<usize>,
+    items: Vec<Download>,
+    queue: QueueView,
+    ready: Option<ReadyView>,
+    options: ReadyOptions,
+    url: String,
+    ui: Ui,
+    layout: Layout,
+    down: Option<Command>,
+    notice: Option<(String, Instant)>,
+}
+
+impl View {
+    fn preferences(&mut self) {
+        use windows_sys::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        };
+        let prefs = self
+            .prefs
+            .as_ref()
+            .and_then(|path| std::fs::File::open(path).ok())
+            .and_then(|file| {
+                serde_json::from_reader::<_, serde_json::Value>(std::io::Read::take(file, 1024))
+                    .ok()
+            })
+            .unwrap_or_default();
+        self.connections = prefs["connections"]
+            .as_u64()
+            .filter(|n| (1..=64).contains(n))
+            .map(|n| n as usize);
+        let saved = prefs["resolved"].as_str().unwrap_or("lime");
+        let theme = if prefs["appearance"].as_str().unwrap_or("auto") == "auto" {
+            match (saved, system_dark()) {
+                ("lime" | "lime-night", Some(true)) => "lime-night",
+                ("lime" | "lime-night", Some(false)) => "lime",
+                ("mono" | "monodark", Some(true)) => "monodark",
+                ("mono" | "monodark", Some(false)) => "mono",
+                _ => saved,
+            }
+        } else {
+            saved
+        };
+        if self.ui.theme != theme {
+            self.ui.theme = theme.to_owned();
+            self.ui.dark = layout::dark(theme);
+            let dark = i32::from(self.ui.dark);
+            unsafe {
+                DwmSetWindowAttribute(
+                    self.hwnd,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                    (&dark as *const i32).cast(),
+                    std::mem::size_of::<i32>() as u32,
+                );
+            }
+        }
+    }
+
+    fn notice(&mut self, message: &str) {
+        self.notice = Some((message.to_string(), Instant::now()));
+    }
+
+    fn panel(&mut self, panel: Panel) {
+        if let Some(callback) = &self.callback {
+            callback(panel);
+        } else {
+            self.notice("Open the installed BodoDownload app for this option.");
+        }
+    }
+
+    unsafe fn refresh(&mut self) {
+        let busy = self.controller.busy();
+        if let Some(error) = self.controller.poll() {
+            self.notice(&error);
+        }
+        let settings = self.controller.settings();
+        self.ui.limit = settings.max_active;
+        self.items = self.controller.list();
+        let time = now();
+        self.queue = native_view::project(&self.items, time, settings.queue_held);
+        if self.ready.is_some() {
+            self.ready = Some(native_view::ready(&self.items, time, &self.options));
+        }
+        self.ui.selected.retain(|id| {
+            self.items
+                .iter()
+                .any(|item| &item.id == id && selectable(item))
+        });
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, when)| when.elapsed().as_secs() >= 5)
+        {
+            self.notice = None;
+        }
+        self.ui.status = if self.controller.adding() {
+            "Checking link…".into()
+        } else {
+            self.notice
+                .as_ref()
+                .map(|(s, _)| s.clone())
+                .unwrap_or_default()
+        };
+        if busy || self.notice.is_some() {
+            SetTimer(self.hwnd, CLOCK, if busy { 180 } else { 500 }, None);
+        } else {
+            KillTimer(self.hwnd, CLOCK);
+        }
+        self.render();
+    }
+
+    unsafe fn render(&mut self) {
+        let mut bounds = RECT::default();
+        GetClientRect(self.hwnd, &mut bounds);
+        let (w, h) = (bounds.right, bounds.bottom);
+        if w <= 0 || h <= 0 || IsIconic(self.hwnd) != 0 {
+            return;
+        }
+        let dpi = GetDpiForWindow(self.hwnd).max(1);
+        let factor = dpi as f32 / 96.;
+        if self.dpi != dpi {
+            let font = CreateFontW(
+                -scale(dpi, 15),
+                0,
+                0,
+                0,
+                500,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET.into(),
+                0,
+                0,
+                CLEARTYPE_QUALITY.into(),
+                0,
+                w!("Geist"),
+            );
+            SendMessageW(self.edit, WM_SETFONT, font as usize, 1);
+            if !self.font.is_null() {
+                DeleteObject(self.font);
+            }
+            self.font = font;
+            self.dpi = dpi;
+            self.edit_pos = None;
+        }
+        self.ui.focused = GetFocus() == self.edit;
+        self.ui.typed = if self.ready.is_some() {
+            !self.options.query.is_empty()
+        } else {
+            !self.url.trim().is_empty()
+        };
+        let ready = self.ready.as_ref().map(|r| (r, &self.options));
+        self.layout = FRAME.with_borrow_mut(|frame| {
+            let frame = frame.get_or_insert_with(|| Surface {
+                canvas: Canvas::new(w as u32, h as u32, factor),
+                width: w,
+                height: h,
+            });
+            frame.width = w;
+            frame.height = h;
+            frame.canvas.resize(w as u32, h as u32, factor);
+            let draw = |canvas: &mut Canvas, ui: &Ui| {
+                layout::draw(
+                    canvas,
+                    w as f32 / factor,
+                    h as f32 / factor,
+                    &self.queue,
+                    ready,
+                    ui,
+                )
+            };
+            let layout = draw(&mut frame.canvas, &self.ui);
+            if self.ui.scroll > layout.max_scroll {
+                self.ui.scroll = layout.max_scroll;
+                return draw(&mut frame.canvas, &self.ui);
+            }
+            layout
+        });
+        let colors = layout::input_colors(&self.ui.theme, self.ui.dark);
+        if EDIT_COLORS.replace(colors) != colors {
+            InvalidateRect(self.edit, null(), 1);
+        }
+        let edit = self
+            .layout
+            .edit
+            .filter(|_| self.ui.focused || self.ui.typed)
+            .map(|r| r.map(|v| (v * factor).round() as i32));
+        if edit != self.edit_pos {
+            self.edit_pos = edit;
+            if let Some([x, y, width, height]) = edit {
+                let font_height = scale(dpi, 21).min(height);
+                SetWindowPos(
+                    self.edit,
+                    null_mut(),
+                    x,
+                    y + (height - font_height) / 2,
+                    width,
+                    font_height,
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
+                );
+            } else {
+                if self.ui.focused {
+                    SetFocus(self.hwnd);
+                }
+                ShowWindow(self.edit, SW_HIDE);
+            }
+        }
+        InvalidateRect(self.hwnd, null(), 0);
+    }
+
+    unsafe fn read_input(&mut self) {
+        let mut buf = vec![0; GetWindowTextLengthW(self.edit) as usize + 1];
+        let count = GetWindowTextW(self.edit, buf.as_mut_ptr(), buf.len() as i32);
+        let text = String::from_utf16_lossy(&buf[..count as usize]);
+        if self.ready.is_some() {
+            if text != self.options.query {
+                self.ui.scroll = 0.;
+                self.options.query = text;
+                self.ready = Some(native_view::ready(&self.items, now(), &self.options));
+            }
+        } else {
+            self.url = text;
+        }
+        if GetFocus() == self.edit {
+            self.ui.keyboard = None
+        }
+        self.render();
+    }
+
+    unsafe fn tab(&mut self, history: bool) {
+        self.ui.selected.clear();
+        self.ui.keyboard = None;
+        self.ui.scroll = 0.;
+        self.ready = history.then(ReadyView::default);
+        let (cue, value) = if history {
+            (w!("Search files"), &self.options.query)
+        } else {
+            (w!("Paste a link"), &self.url)
+        };
+        SetWindowTextW(self.edit, wide(value).as_ptr());
+        SendMessageW(self.edit, EM_SETCUEBANNER, 1, cue as isize);
+    }
+
+    unsafe fn cancel(&mut self, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        let message = if let [id] = ids {
+            let Some(item) = self.items.iter().find(|i| &i.id == id && selectable(i)) else {
+                return;
+            };
+            format!(
+                "Cancel {} and discard its partial download?",
+                item.file_name
+            )
+        } else {
+            format!(
+                "Cancel {} downloads and discard their partial files?",
+                ids.len()
+            )
+        };
+        if MessageBoxW(
+            self.hwnd,
+            wide(&message).as_ptr(),
+            TITLE,
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+        ) == IDYES
+        {
+            for id in ids {
+                self.controller.cancel(id);
+            }
+            self.ui.selected.clear();
+        }
+    }
+
+    unsafe fn activate(&mut self, command: Command) {
+        use Command::*;
+        // A keyboard shortcut in file history must never affect pending downloads.
+        if self.ready.is_some()
+            && matches!(
+                command,
+                PauseAll
+                    | ResumeAll
+                    | SelectAll
+                    | Select(_)
+                    | PauseSelected
+                    | ResumeSelected
+                    | CancelSelected
+            )
+        {
+            return;
+        }
+        self.notice = None;
+        match command {
+            All | Ready => self.tab(command == Ready),
+            FullApp => self.panel(Panel::FullApp),
+            Settings => self.panel(Panel::Settings),
+            More => self.panel(Panel::Add(self.url.clone())),
+            Add => {
+                if self.ready.is_some() {
+                    return;
+                }
+                self.read_input();
+                if let Some(url) = url::Url::parse(self.url.trim()).ok().filter(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.has_host()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                }) {
+                    self.controller.add_with_limit(url.into(), self.connections);
+                    self.url.clear();
+                    SetFocus(self.hwnd);
+                    SetWindowTextW(self.edit, w!(""));
+                    self.ui.scroll = 0.;
+                } else {
+                    self.focus_input();
+                    self.notice("Paste an HTTP or HTTPS link.");
+                }
+            }
+            Minus | Plus => self
+                .controller
+                .change_limit(if command == Minus { -1 } else { 1 }),
+            PauseAll | ResumeAll => {
+                let ids = self
+                    .items
+                    .iter()
+                    .filter(|i| selectable(i))
+                    .map(|i| i.id.clone())
+                    .collect();
+                self.controller.apply_to(ids, command == PauseAll);
+            }
+            SelectAll => {
+                if !self.ui.selected.is_empty() {
+                    self.ui.selected.clear();
+                } else {
+                    self.ui.selected = self
+                        .items
+                        .iter()
+                        .filter(|i| selectable(i))
+                        .map(|i| i.id.clone())
+                        .collect();
+                }
+            }
+            Select(id) => {
+                if let Some(index) = self.ui.selected.iter().position(|x| x == &id) {
+                    self.ui.selected.remove(index);
+                } else {
+                    self.ui.selected.push(id);
+                }
+            }
+            Deselect => self.ui.selected.clear(),
+            CancelSelected => self.cancel(&self.ui.selected.clone()),
+            PauseSelected | ResumeSelected => {
+                self.controller.apply_to(
+                    std::mem::take(&mut self.ui.selected),
+                    command == PauseSelected,
+                );
+            }
+            Row(id, Action::FreshLink) | Details(id) => {
+                if self.callback.is_some() {
+                    self.panel(Panel::Details(id));
+                } else if let Some(item) = self.items.iter().find(|i| i.id == id) {
+                    if item.state == State::Completed {
+                        reveal(self.hwnd, item);
+                    } else if selectable(item) {
+                        self.menu(id);
+                    }
+                }
+            }
+            Row(id, Action::Reveal) => {
+                if let Some(item) = self
+                    .items
+                    .iter()
+                    .find(|i| i.id == id && i.state == State::Completed)
+                {
+                    reveal(self.hwnd, item);
+                }
+            }
+            Row(id, action) => self.controller.apply_to(vec![id], action == Action::Pause),
+            Sort(key) => {
+                self.options.sort_by(key);
+                self.ui.scroll = 0.;
+            }
+            Filter(kind) => {
+                self.options.toggle_kind(kind);
+                self.ui.scroll = 0.;
+            }
+            Clear => {
+                self.options = ReadyOptions::default();
+                self.tab(true);
+            }
+        }
+        self.refresh();
+    }
+
+    unsafe fn menu(&mut self, id: String) {
+        let Some(item) = self.items.iter().find(|i| i.id == id) else {
+            return;
+        };
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
+        }
+        let action = match item.state {
+            State::Downloading | State::Queued | State::Preparing => {
+                Some((w!("Pause"), Action::Pause))
+            }
+            State::Paused => Some((w!("Resume"), Action::Resume)),
+            State::Failed if self.callback.is_some() && native_view::link_expired(item) => {
+                Some((w!("Replace link…"), Action::FreshLink))
+            }
+            State::Failed => Some((w!("Retry"), Action::Retry)),
+            State::Completed => Some((w!("Show in folder"), Action::Reveal)),
+            _ => None,
+        };
+        if let Some((label, _)) = action {
+            AppendMenuW(menu, MF_STRING, 1, label);
+        }
+        if self.callback.is_some() {
+            AppendMenuW(menu, MF_STRING, 2, w!("Details…"));
+        }
+        if selectable(item) {
+            AppendMenuW(menu, MF_STRING, 3, w!("Cancel download…"));
+        }
+        let mut p = POINT::default();
+        GetCursorPos(&mut p);
+        let choice = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            p.x,
+            p.y,
             0,
-            class,
-            label,
-            WS_CHILD | WS_TABSTOP | WS_VISIBLE | style,
-            0,
-            0,
-            0,
-            0,
-            hwnd,
-            id as usize as HMENU,
-            GetModuleHandleW(null()),
+            self.hwnd,
             null(),
         );
-        if child.is_null() {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-    }
-    let edit = control(hwnd, URL);
-    SendMessageW(edit, EM_SETCUEBANNER, 1, w!("Paste a link") as isize);
-    SendMessageW(edit, EM_SETLIMITTEXT, 32767, 0);
-    layout(hwnd);
-    Ok(())
-}
-
-unsafe fn focus_url(edit: HWND) {
-    SetFocus(edit);
-    SendMessageW(edit, EM_SETSEL, 0, -1);
-}
-
-unsafe fn pump(hwnd: HWND, engine: &Controller) {
-    let edit = control(hwnd, URL);
-    let list = control(hwnd, LIST);
-    let set_font = || {
-        let font = paint::font(GetDpiForWindow(hwnd), 17, 400);
-        SendMessageW(edit, WM_SETFONT, font as usize, 1);
-        font
-    };
-    let mut font = set_font();
-    refresh(hwnd, engine);
-    ShowWindow(hwnd, SW_SHOW);
-    focus_url(edit);
-    let mut msg = MSG::default();
-    while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-        if msg.hwnd == hwnd && msg.message == CLOSE {
-            match engine.try_shutdown() {
-                Ok(()) => {
-                    DestroyWindow(hwnd);
-                }
-                Err(error) => {
-                    alert(hwnd, &error);
-                    refresh(hwnd, engine);
+        DestroyMenu(menu);
+        match choice {
+            1 => {
+                if let Some((_, action)) = action {
+                    self.activate(Command::Row(id, action));
                 }
             }
-            continue;
+            2 => self.panel(Panel::Details(id)),
+            3 => {
+                self.cancel(&[id]);
+                self.refresh();
+            }
+            _ => {}
         }
-        if msg.hwnd == hwnd && msg.message == COMMAND {
-            if msg.wParam == URL as usize {
-                let old = std::mem::replace(&mut font, set_font());
-                DeleteObject(old);
+    }
+
+    fn hit(&self, point: Option<(f32, f32)>) -> Option<Command> {
+        let (x, y) = point?;
+        self.layout
+            .hits
+            .iter()
+            .rev()
+            .find(|hit| hit.contains(x, y))
+            .map(|hit| hit.command.clone())
+    }
+
+    unsafe fn mouse(&mut self, m: &MSG) {
+        let scale = 96. / self.dpi as f32;
+        let pos = Some((
+            m.lParam as i16 as f32 * scale,
+            (m.lParam >> 16) as i16 as f32 * scale,
+        ));
+        let command = self.hit(pos);
+        let old = self.hit(self.ui.mouse);
+        self.ui.mouse = pos;
+        match m.message {
+            WM_MOUSEMOVE => {
+                if HAND.replace(command.is_some()) != command.is_some() {
+                    SetCursor(LoadCursorW(
+                        null_mut(),
+                        if command.is_some() {
+                            IDC_HAND
+                        } else {
+                            IDC_ARROW
+                        },
+                    ));
+                }
+                if old != command {
+                    self.render();
+                }
+            }
+            WM_LBUTTONDOWN => {
+                self.ui.keyboard = None;
+                self.down = command;
+                SetFocus(self.hwnd);
+                SetCapture(self.hwnd);
+            }
+            WM_LBUTTONUP => {
+                ReleaseCapture();
+                let down = self.down.take();
+                if let Some(command) = command.filter(|c| Some(c) == down.as_ref()) {
+                    self.activate(command);
+                } else if down.is_none() {
+                    if let (Some([x, y, w, _]), Some((mx, my))) = (self.layout.edit, pos) {
+                        if mx >= x - 44. && mx < x + w && (my - y).abs() < 36. {
+                            self.show_input();
+                        }
+                    }
+                }
+            }
+            WM_RBUTTONUP => {
+                if let (Some([x, y, w, _]), Some((mx, my))) = (self.layout.edit, pos) {
+                    if mx >= x - 44. && mx < x + w && (my - y).abs() < 36. {
+                        self.show_input();
+                        let mut p = POINT::default();
+                        GetCursorPos(&mut p);
+                        SendMessageW(
+                            self.edit,
+                            WM_CONTEXTMENU,
+                            self.edit as usize,
+                            (p.x as u16 as isize) | ((p.y as u16 as isize) << 16),
+                        );
+                        return;
+                    }
+                }
+                if let Some(id) = command.as_ref().and_then(row_id) {
+                    self.menu(id.to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    unsafe fn scroll(&mut self, delta: f32) {
+        let target = (self.ui.scroll + delta).clamp(0., self.layout.max_scroll);
+        if self.ui.scroll != target {
+            self.ui.scroll = target;
+            self.render();
+        }
+    }
+
+    unsafe fn show_input(&mut self) {
+        if self.layout.edit.is_some() {
+            // Paint the placeholder with the same theme and font as the queue.
+            // Windows owns text editing, clipboard commands, selection and IME.
+            ShowWindow(self.edit, SW_SHOWNA);
+            SetFocus(self.edit);
+            self.render();
+        }
+    }
+
+    unsafe fn focus_input(&mut self) {
+        self.ui.scroll = 0.;
+        self.ui.keyboard = None;
+        self.render();
+        self.show_input();
+        SendMessageW(self.edit, EM_SETSEL, 0, -1);
+    }
+
+    unsafe fn key(&mut self, m: &MSG) -> bool {
+        let key = m.wParam as u16;
+        let input = GetFocus() == self.edit;
+        let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+        let repeated = m.lParam & (1 << 30) != 0;
+        match key {
+            VK_L if ctrl => {
+                if self.ready.is_some() {
+                    self.tab(false);
+                    self.refresh();
+                }
+                self.focus_input()
+            }
+            VK_V if ctrl && !input => {
+                self.focus_input();
+                SendMessageW(self.edit, WM_PASTE, 0, 0);
+            }
+            VK_F if ctrl && GetKeyState(VK_SHIFT as i32) < 0 => self.panel(Panel::FullApp),
+            VK_F if ctrl => {
+                self.tab(true);
+                self.refresh();
+                self.focus_input();
+            }
+            VK_OEM_COMMA if ctrl => self.panel(Panel::Settings),
+            VK_N if ctrl => self.panel(Panel::Add(self.url.clone())),
+            VK_A if ctrl && !input => self.activate(Command::SelectAll),
+            VK_TAB => {
+                let hits = &self.layout.hits;
+                let n = hits.len();
+                let current = self
+                    .ui
+                    .keyboard
+                    .as_ref()
+                    .and_then(|k| hits.iter().position(|h| &h.command == k))
+                    .unwrap_or(n);
+                let next = if GetKeyState(VK_SHIFT as i32) < 0 {
+                    (current + n) % (n + 1)
+                } else {
+                    (current + 1) % (n + 1)
+                };
+                if let Some(hit) = hits.get(next) {
+                    self.ui.keyboard = Some(hit.command.clone());
+                    SetFocus(self.hwnd);
+                    self.render();
+                } else {
+                    self.focus_input();
+                }
+            }
+            VK_RETURN if input && self.ready.is_none() => {
+                if !repeated {
+                    self.activate(Command::Add);
+                }
+            }
+            VK_RETURN | VK_SPACE if !input => {
+                if !repeated {
+                    if let Some(cmd) = self
+                        .ui
+                        .keyboard
+                        .clone()
+                        .filter(|k| self.layout.hits.iter().any(|h| &h.command == k))
+                    {
+                        self.activate(cmd);
+                    }
+                }
+            }
+            VK_DELETE if !input => {
+                if !repeated {
+                    if !self.ui.selected.is_empty() {
+                        self.activate(Command::CancelSelected);
+                    } else if let Some(id) = self.ui.keyboard.as_ref().and_then(row_id) {
+                        self.cancel(&[id.to_owned()]);
+                        self.refresh();
+                    }
+                }
+            }
+            VK_ESCAPE => {
+                if self.ready.is_some()
+                    && (!self.options.query.is_empty() || !self.options.kinds.is_empty())
+                {
+                    self.activate(Command::Clear);
+                } else if self.ready.is_some() {
+                    self.activate(Command::All);
+                } else {
+                    SetFocus(self.hwnd);
+                    self.ui.keyboard = None;
+                    self.activate(Command::Deselect);
+                }
+            }
+            VK_PRIOR | VK_NEXT => self.scroll(if key == VK_PRIOR { -300. } else { 300. }),
+            VK_UP | VK_DOWN if !input => self.scroll(if key == VK_UP { -48. } else { 48. }),
+            VK_HOME | VK_END if !input => self.scroll(if key == VK_HOME {
+                -self.layout.max_scroll
             } else {
-                command(hwnd, msg.wParam as u32, engine);
-            }
-            continue;
+                self.layout.max_scroll
+            }),
+            _ => return false,
         }
-        if msg.hwnd == hwnd && msg.message == WM_TIMER && msg.wParam == CLOCK {
-            refresh(hwnd, engine);
-            continue;
-        }
-        if msg.message == WM_KEYDOWN {
-            let key = msg.wParam as u16;
-            if key == VK_L && GetKeyState(VK_CONTROL as i32) < 0 {
-                focus_url(edit);
-                continue;
-            }
-            let action = match (msg.hwnd, key) {
-                (h, VK_RETURN) if h == edit => Some(ADD),
-                (h, VK_RETURN | VK_SPACE) if h == list => Some(ACTION),
-                (h, VK_DELETE) if h == list => Some(STOP),
-                _ => None,
-            };
-            if let Some(id) = action {
-                if msg.lParam & (1 << 30) == 0 {
-                    command(hwnd, id, engine);
-                }
-                continue;
-            }
-            if key == VK_TAB {
-                let next =
-                    GetNextDlgTabItem(hwnd, msg.hwnd, (GetKeyState(VK_SHIFT as i32) < 0) as i32);
-                if !next.is_null() {
-                    SetFocus(next);
-                }
-                continue;
-            }
-        }
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+        true
     }
-    DeleteObject(font);
+
+    unsafe fn pump(
+        &mut self,
+        initially_visible: bool,
+        ready: Option<&mpsc::Sender<Result<NativeWindow, String>>>,
+    ) {
+        let hwnd = self.hwnd;
+        let handle = NativeWindow(Arc::new(AtomicIsize::new(hwnd as isize)));
+        if self.callback.is_some() {
+            let system = GetSystemMenu(hwnd, 0);
+            AppendMenuW(system, MF_SEPARATOR, 0, null());
+            AppendMenuW(
+                system,
+                MF_STRING,
+                MENU_FULL,
+                w!("Open full app\tCtrl+Shift+F"),
+            );
+        }
+        self.preferences();
+        self.tab(false);
+        if initially_visible {
+            self.refresh();
+            ShowWindow(hwnd, SW_SHOW);
+            SetFocus(hwnd);
+            UpdateWindow(hwnd);
+        }
+        if let Some(sender) = ready {
+            let _ = sender.send(Ok(handle.clone()));
+        }
+        let mut m = MSG::default();
+        let mut notify = true;
+        loop {
+            if let Some(message) = DEFERRED.with_borrow_mut(|q| q.pop_front()) {
+                m = MSG {
+                    hwnd,
+                    message,
+                    ..Default::default()
+                };
+            } else if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
+                break;
+            }
+            if m.hwnd == hwnd {
+                match m.message {
+                    QUIT | CLOSE => {
+                        if m.message == CLOSE {
+                            if let Err(error) = self.controller.try_shutdown() {
+                                alert(hwnd, &error);
+                                self.refresh();
+                                continue;
+                            }
+                        } else {
+                            notify = false;
+                        }
+                        handle.0.store(0, Ordering::Release);
+                        DestroyWindow(hwnd);
+                        break;
+                    }
+                    OPEN_APP => {
+                        self.panel(Panel::FullApp);
+                        continue;
+                    }
+                    MINIMIZE_QUEUE => {
+                        ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+                        KillTimer(hwnd, CLOCK);
+                        continue;
+                    }
+                    HIDE => {
+                        ShowWindow(hwnd, SW_HIDE);
+                        KillTimer(hwnd, CLOCK);
+                        FRAME.take();
+                        continue;
+                    }
+                    SHOW => {
+                        self.preferences();
+                        ShowWindow(
+                            hwnd,
+                            if IsIconic(hwnd) != 0 {
+                                SW_RESTORE
+                            } else {
+                                SW_SHOW
+                            },
+                        );
+                        SetForegroundWindow(hwnd);
+                        self.refresh();
+                        continue;
+                    }
+                    UPDATE | RESIZE | WM_TIMER => {
+                        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+                            KillTimer(hwnd, CLOCK);
+                        } else {
+                            if m.message == UPDATE {
+                                self.preferences();
+                            }
+                            self.refresh();
+                        }
+                        continue;
+                    }
+                    INPUT => {
+                        if IsWindowVisible(hwnd) != 0 {
+                            self.read_input();
+                        }
+                        continue;
+                    }
+                    WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_MOUSEMOVE => {
+                        self.mouse(&m);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if m.message == WM_MOUSEWHEEL {
+                self.scroll(-((m.wParam >> 16) as i16 as f32) * 0.65);
+                continue;
+            }
+            if m.message == WM_KEYDOWN && self.key(&m) {
+                continue;
+            }
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        handle.0.store(0, Ordering::Release);
+        if notify {
+            if let Some(callback) = &self.callback {
+                callback(Panel::Closed);
+            }
+        }
+        DeleteObject(self.font);
+        FRAME.take();
+    }
 }
 
-unsafe fn start() -> Result<(), String> {
-    let state = folder(&FOLDERID_LocalAppData)?.join("com.bybodo.bododownload.native");
-    let engine = Controller::open(state, folder(&FOLDERID_Downloads)?)?;
-    let instance = GetModuleHandleW(null());
-    let icon = paint::logo();
-    let class = WNDCLASSW {
-        lpfnWndProc: Some(window),
-        hInstance: instance,
-        lpszClassName: CLASS,
-        hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-        hIcon: icon,
-        ..Default::default()
+fn system_dark() -> Option<bool> {
+    use windows_sys::Win32::System::Registry::*;
+    let mut light = 1u32;
+    let mut len = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut light as *mut u32).cast(),
+            &mut len,
+        )
     };
-    if RegisterClassW(&class) == 0 {
-        return Err(std::io::Error::last_os_error().to_string());
+    (status == ERROR_SUCCESS).then_some(light == 0)
+}
+
+fn row_id(command: &Command) -> Option<&str> {
+    match command {
+        Command::Details(id) | Command::Select(id) | Command::Row(id, _) => Some(id),
+        _ => None,
     }
-    let dpi = GetDpiForSystem();
+}
+
+fn selectable(item: &Download) -> bool {
+    matches!(
+        item.state,
+        State::Queued | State::Downloading | State::Preparing | State::Paused | State::Failed
+    )
+}
+
+fn now() -> u64 {
+    chrono::Utc::now().timestamp_millis().max(0) as u64
+}
+
+unsafe fn create(
+    instance: HINSTANCE,
+    controller: Controller,
+    prefs: Option<PathBuf>,
+    callback: Option<Callback>,
+) -> Result<View, String> {
     let hwnd = CreateWindowExW(
         0,
         CLASS,
@@ -488,8 +1090,8 @@ unsafe fn start() -> Result<(), String> {
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
-        scale(dpi, 720),
-        scale(dpi, 600),
+        800,
+        620,
         null_mut(),
         null_mut(),
         instance,
@@ -498,10 +1100,17 @@ unsafe fn start() -> Result<(), String> {
     if hwnd.is_null() {
         return Err(std::io::Error::last_os_error().to_string());
     }
-    let area = work_area(hwnd);
     let dpi = GetDpiForWindow(hwnd);
-    let w = scale(dpi, 720).min(area.right - area.left);
-    let h = scale(dpi, 600).min(area.bottom - area.top);
+    let area = work_area(hwnd);
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: scale(dpi, 1200),
+        bottom: scale(dpi, 780),
+    };
+    AdjustWindowRectExForDpi(&mut rect, WS_OVERLAPPEDWINDOW, 0, 0, dpi);
+    let w = (rect.right - rect.left).min(area.right - area.left);
+    let h = (rect.bottom - rect.top).min(area.bottom - area.top);
     SetWindowPos(
         hwnd,
         null_mut(),
@@ -511,28 +1120,103 @@ unsafe fn start() -> Result<(), String> {
         h,
         SWP_NOZORDER | SWP_NOACTIVATE,
     );
-    let built = build(hwnd);
-    if built.is_ok() {
-        pump(hwnd, &engine);
-    } else {
+    let edit = CreateWindowExW(
+        0,
+        w!("EDIT"),
+        w!(""),
+        WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL as u32,
+        0,
+        0,
+        0,
+        0,
+        hwnd,
+        EDIT_ID as HMENU,
+        instance,
+        null(),
+    );
+    if edit.is_null() {
+        let error = std::io::Error::last_os_error();
         DestroyWindow(hwnd);
+        return Err(error.to_string());
     }
-    UnregisterClassW(CLASS, instance);
-    DestroyIcon(icon);
-    engine.shutdown();
-    built
+    SendMessageW(edit, EM_SETLIMITTEXT, 32767, 0);
+    Ok(View {
+        hwnd,
+        edit,
+        font: null_mut(),
+        dpi: 0,
+        edit_pos: None,
+        controller,
+        callback,
+        prefs,
+        connections: None,
+        items: vec![],
+        queue: native_view::project(&[], now(), false),
+        ready: None,
+        options: ReadyOptions::default(),
+        url: String::new(),
+        layout: Layout::default(),
+        ui: Ui::default(),
+        down: None,
+        notice: None,
+    })
+}
+
+fn launch(
+    controller: Controller,
+    prefs: Option<PathBuf>,
+    initially_visible: bool,
+    callback: Option<Callback>,
+    ready: Option<&mpsc::Sender<Result<NativeWindow, String>>>,
+) -> Result<(), String> {
+    // COM, memory font, DCs, and HWNDs all belong to this thread.
+    unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let com = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+        let instance = GetModuleHandleW(null());
+        let icon = logo();
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(window),
+            hInstance: instance,
+            lpszClassName: CLASS,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hIcon: icon,
+            ..Default::default()
+        };
+        let result = if RegisterClassW(&class) == 0 {
+            Err(std::io::Error::last_os_error().to_string())
+        } else {
+            let data = include_bytes!("draw_assets/geist-500.ttf");
+            let mut count = 0;
+            let font =
+                AddFontMemResourceEx(data.as_ptr().cast(), data.len() as u32, null(), &mut count);
+            let r = create(instance, controller, prefs, callback)
+                .map(|mut view| view.pump(initially_visible, ready));
+            if !font.is_null() {
+                RemoveFontMemResourceEx(font);
+            }
+            UnregisterClassW(CLASS, instance);
+            r
+        };
+        DestroyIcon(icon);
+        if com >= 0 {
+            CoUninitialize();
+        }
+        result
+    }
 }
 
 pub fn run() {
-    // All Win32 UI/COM objects are created, accessed and released on this thread.
-    unsafe {
-        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let com = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
-        if let Err(error) = start() {
+    let result = (|| {
+        let state =
+            unsafe { folder(&FOLDERID_LocalAppData)? }.join("com.bybodo.bododownload.native");
+        let prefs = state.join("native-queue.json");
+        let controller = Controller::open(state, unsafe { folder(&FOLDERID_Downloads)? })?;
+        launch(controller, Some(prefs), true, None, None)
+    })();
+    if let Err(error) = result {
+        unsafe {
             alert(null_mut(), &error);
-        }
-        if com >= 0 {
-            CoUninitialize();
         }
     }
 }

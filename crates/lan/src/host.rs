@@ -61,6 +61,7 @@ pub struct Host {
 
 struct HostState {
     engine: Engine,
+    accepted: tokio::sync::watch::Sender<()>,
     destination: PathBuf,
     state_path: PathBuf,
     device_name: String,
@@ -128,6 +129,7 @@ impl Host {
         let tls = store.identity.rustls_config()?;
         let state = Arc::new(HostState {
             engine,
+            accepted: tokio::sync::watch::Sender::new(()),
             destination,
             state_path,
             device_name,
@@ -195,6 +197,12 @@ impl Host {
 
     pub fn local_addr(&self) -> SocketAddrV4 {
         self.address
+    }
+
+    /// Wake the local queue after a paired peer submits a download. No URL or
+    /// peer metadata crosses this boundary. Rapid submissions can coalesce.
+    pub fn accepted_downloads(&self) -> tokio::sync::watch::Receiver<()> {
+        self.state.accepted.subscribe()
     }
 
     pub fn invite(&self, allow_copy: bool) -> Result<PairingInvite, LanError> {
@@ -398,6 +406,7 @@ async fn add_download(
             &request.request_id,
         )
         .await?;
+    let _ = state.accepted.send(());
     Ok(Json(download.into()))
 }
 

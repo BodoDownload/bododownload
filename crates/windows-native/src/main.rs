@@ -1,13 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-#[cfg(any(windows, test))]
-mod controller;
-#[cfg(windows)]
-mod desktop;
-
 #[cfg(windows)]
 fn main() {
-    desktop::run();
+    bododownload_native::run();
 }
 
 #[cfg(not(windows))]

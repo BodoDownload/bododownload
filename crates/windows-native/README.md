@@ -1,19 +1,26 @@
-# BodoDownload for Win32
+# Windows queue
 
-This experimental Windows client opens a single native window and calls the Rust transfer engine directly. It uses Windows edit, button and list controls, GDI drawing and the existing icon. No second process or webview is required. The window refreshes progress during transfers and stops its timer when idle.
+The Windows installer includes two views of the same engine. In Settings, turn on **Use the native Windows queue** and restart, or launch the installed app with `--native` for one session. Launch with `--full-app` to open the original interface. A separate test binary is described below.
 
-Build on Windows with the MSVC Rust toolchain.
+The queue and Ready tab use a Win32 window, Rust drawing code, a Windows edit control and the app's existing Geist fonts, icons and theme tokens. Click the logo or press Ctrl+Shift+F for the full interface. Settings, New download, file details and browser offers open the existing WebView panels on demand. Settings and details return to the native window when dismissed. The app owns the shared queue, browser host, receiver, notifications and updater. The native window stops its progress timer while idle, hidden or minimized.
 
-```powershell
-cargo run --locked --release -p bododownload-native
-```
+| Action | Control |
+| --- | --- |
+| Paste a link | Ctrl+L, paste and press Enter |
+| Choose a folder or paired device | Ctrl+N or the dots by the link |
+| Pause or resume | Use the row action or the top bar for all transfers |
+| Select transfers | Click file tiles or press Ctrl+A outside the field |
+| Cancel a transfer | Right-click the row or use Delete on a focused transfer and confirm |
+| Find a finished file | Ctrl+F, search by name, site or directory, then click the folder |
+| Settings | Ctrl+, |
+| Navigate | Tab, Shift+Tab, Space, Enter and Escape |
 
-Use Ctrl+L to focus the link field and press Enter to add a file. Tab between controls. Select a row and press Enter or double-click it to pause, resume, retry or reveal the completed file in Explorer. Delete asks before canceling a download. Closing the window pauses transfers. Reopen the app to resume a paused file.
+## Scope
 
-The queue lives in the Windows Local AppData folder under `com.bybodo.bododownload.native`. It is separate from the installed app’s queue. Both clients write to the Windows Downloads folder. Use public URLs for testing because the queue stores the source links. Avoid downloading the same file in both clients at once.
+This is an opt-in Windows view. The original interface remains available for screen readers, full file management, settings and pairing. Drawn buttons do not yet expose a complete Windows UI Automation tree. Gradient themes use the token colors and translucent surfaces without backdrop blur. Font fallback depends on the Windows language packs installed. Rendering and font hinting can differ between Windows and WebView2.
 
-The signed installer still ships the Tauri app. This client has no browser host, device pairing, updater, themed settings or queue management beyond the basic actions above. Keep this build out of the public update channel until the remaining workflows, accessibility, migration and distribution have been tested.
+## Development
 
-## Verification
+Run `cargo test --locked -p bododownload-native` to check the shared controller, projection, drawing geometry, themes and hit regions. For an independent renderer benchmark use `cargo run --locked --release -p bododownload-native` with MSVC on Windows. This harness keeps its own state in Local AppData under `com.bybodo.bododownload.native` and writes files to Downloads. Use the installed app for integration tests. Only the installed app provides the full panels and platform services.
 
-`cargo test --locked -p bododownload-native` exercises the controller against local HTTP fixtures, including validated resume, failure and shutdown. On Windows also test the real executable with a paced file, pause at partial progress, resume, verify the file hash and use Show in folder. Exercise the taskbar work area, keyboard controls and different DPI settings. Check the process tree while the app is open. Compare a resident app with another resident app, including launchers and renderer processes, and record the compiler target and guest architecture.
+To regenerate the checked-in resources, run `pnpm install --frozen-lockfile` followed by `python3 crates/windows-native/generate_assets.py` from the repository root. The script lists the Python packages and builds the vector exporter in a temporary directory. The font and Tabler licenses are in `src/draw_assets`.

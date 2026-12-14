@@ -1,4 +1,6 @@
-use bododownload_engine::{AddRequest, Download, DownloadState, Engine, Error, TransferEnded};
+use bododownload_engine::{
+    AddRequest, Download, DownloadState, Engine, Error, Settings, TransferEnded,
+};
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -6,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{
-    runtime::{Builder, Runtime},
+    runtime::{Builder, Handle, Runtime},
     sync::{broadcast, watch},
     task::{JoinError, JoinSet},
 };
@@ -22,27 +24,38 @@ pub struct Controller {
     errors: RefCell<VecDeque<String>>,
     events: RefCell<broadcast::Receiver<TransferEnded>>,
     closing: watch::Sender<bool>,
-    runtime: Runtime,
+    handle: Handle,
+    // Only the standalone harness owns a runtime. The installed app and
+    // queued workers share one runtime even after this view goes away.
+    runtime: Option<Runtime>,
 }
 
 impl Controller {
     pub fn open(state: PathBuf, output: PathBuf) -> Result<Self, String> {
-        std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
-        let output = output
-            .into_os_string()
-            .into_string()
-            .map_err(|_| Error::InvalidDirectory.to_string())?;
         let runtime = Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
         let engine = Engine::open(state).map_err(|e| e.to_string())?;
+        let mut controller = Self::attach(engine, runtime.handle().clone(), output)?;
+        controller.runtime = Some(runtime);
+        let _guard = controller.handle.enter();
+        controller
+            .engine
+            .start_queued()
+            .map_err(|e| e.to_string())?;
+        drop(_guard);
+        Ok(controller)
+    }
+
+    pub fn attach(engine: Engine, handle: Handle, output: PathBuf) -> Result<Self, String> {
+        std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
+        let output = output
+            .into_os_string()
+            .into_string()
+            .map_err(|_| Error::InvalidDirectory.to_string())?;
         let events = engine.transfer_events();
-        {
-            let _guard = runtime.enter();
-            engine.start_queued().map_err(|e| e.to_string())?;
-        }
         Ok(Self {
             engine,
             output,
@@ -50,7 +63,8 @@ impl Controller {
             errors: RefCell::default(),
             events: RefCell::new(events),
             closing: watch::channel(false).0,
-            runtime,
+            handle,
+            runtime: None,
         })
     }
 
@@ -60,13 +74,54 @@ impl Controller {
 
     fn submit(&self, command: impl std::future::Future<Output = CommandResult> + Send + 'static) {
         if !*self.closing.borrow() {
-            self.commands
-                .borrow_mut()
-                .spawn_on(command, self.runtime.handle());
+            self.commands.borrow_mut().spawn_on(command, &self.handle);
         }
     }
 
+    pub fn settings(&self) -> Settings {
+        self.engine.settings()
+    }
+
+    pub fn change_limit(&self, delta: isize) {
+        let engine = self.engine.clone();
+        self.submit(async move {
+            let limit = engine
+                .settings()
+                .max_active
+                .saturating_add_signed(delta)
+                .clamp(1, 20);
+            engine.set_max_active(limit).map(|_| ())
+        });
+    }
+
+    pub fn apply_to(&self, ids: Vec<String>, pause: bool) {
+        let engine = self.engine.clone();
+        self.submit(async move {
+            let mut outcome = Ok(());
+            for id in ids {
+                let Ok(item) = engine.download(&id) else {
+                    continue;
+                };
+                use DownloadState::*;
+                let result = match (pause, item.state) {
+                    (true, Preparing | Downloading | Queued) => engine.pause(&id),
+                    (false, Paused | Failed) => engine.resume(&id),
+                    _ => continue,
+                };
+                if let Err(e) = result {
+                    outcome = Err(e);
+                }
+            }
+            outcome
+        });
+    }
+
+    #[cfg(test)]
     pub fn add(&self, url: String) {
+        self.add_with_limit(url, None);
+    }
+
+    pub fn add_with_limit(&self, url: String, connections: Option<usize>) {
         let engine = self.engine.clone();
         let directory = self.output.clone();
         let mut closing = self.closing.subscribe();
@@ -85,26 +140,9 @@ impl Controller {
                     url,
                     directory,
                     file_name,
-                    connections: None,
+                    connections,
                 })
                 .await?;
-            Ok(())
-        });
-    }
-
-    pub fn toggle(&self, id: &str) {
-        let engine = self.engine.clone();
-        let id = id.to_owned();
-        self.submit(async move {
-            match engine.download(&id)?.state {
-                DownloadState::Queued | DownloadState::Preparing | DownloadState::Downloading => {
-                    engine.pause(&id)?;
-                }
-                DownloadState::Paused | DownloadState::Failed => {
-                    engine.resume(&id)?;
-                }
-                _ => {}
-            }
             Ok(())
         });
     }
@@ -170,6 +208,17 @@ impl Controller {
         if *self.closing.borrow() {
             return Ok(());
         }
+        if self.runtime.is_none() {
+            // Finish accepted commands before the host takes its shutdown snapshot.
+            // The host owns any active transfers, including browser and LAN adds.
+            self.closing.send_replace(true);
+            self.drain();
+            if let Some(error) = self.poll() {
+                self.closing.send_replace(false);
+                return Err(error);
+            }
+            return Ok(());
+        }
         // Keep queued items from launching as the running items stop. An
         // accepted Add still reaches the queue even if its preview was pending.
         self.engine.suspend_dispatch();
@@ -179,19 +228,23 @@ impl Controller {
             // The window stays open. Restore the normal command path and
             // allow queued work to run while the user resolves the error.
             self.closing.send_replace(false);
-            let _guard = self.runtime.enter();
+            let _guard = self.handle.enter();
             self.engine.resume_dispatch();
         }
         result
     }
 
-    fn pause_before_exit(&self) -> Result<(), String> {
-        self.runtime.block_on(async {
+    fn drain(&self) {
+        self.handle.block_on(async {
             let mut commands = self.commands.take();
             while let Some(result) = commands.join_next().await {
                 self.record(result);
             }
         });
+    }
+
+    fn pause_before_exit(&self) -> Result<(), String> {
+        self.drain();
         let mut stopping = Vec::new();
         for item in self.engine.list() {
             match item.state {
@@ -235,7 +288,9 @@ impl Controller {
     pub fn shutdown(&self) {
         if let Err(error) = self.try_shutdown() {
             // Final cleanup after the window is gone cannot ask for a retry.
-            self.engine.suspend_dispatch();
+            if self.runtime.is_some() {
+                self.engine.suspend_dispatch();
+            }
             self.closing.send_replace(true);
             self.errors.borrow_mut().push_front(error);
         }
@@ -312,6 +367,40 @@ mod tests {
     }
 
     #[test]
+    fn host_queue_survives_closing_native_view() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = Runtime::new().unwrap();
+        let engine = Engine::open(root.path().join("state")).unwrap();
+        let app = Controller::attach(
+            engine.clone(),
+            runtime.handle().clone(),
+            root.path().join("out"),
+        )
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        app.change_limit(-1);
+        app.add_with_limit(
+            format!("http://{}/file", listener.local_addr().unwrap()),
+            Some(1),
+        );
+        drop(serve(&listener, 0, 0, &[1]));
+        let mut socket = serve(&listener, 0, SIZE - 1, &[1; 8192]);
+        wait_for(|| (app.settings().max_active == 2 && !app.list().is_empty()).then_some(()));
+        app.try_shutdown().unwrap();
+        drop(app);
+        socket.write_all(&vec![2; SIZE - 8192]).unwrap();
+        drop(socket);
+        wait_for(|| (engine.list()[0].state == DownloadState::Completed).then_some(()));
+        assert_eq!(
+            std::fs::metadata(root.path().join("out/fixture.bin"))
+                .unwrap()
+                .len(),
+            SIZE as u64
+        );
+    }
+
+    #[test]
     fn paused_transfer_resumes_only_the_remaining_bytes() {
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("downloads");
@@ -324,7 +413,7 @@ mod tests {
         drop(serve(&listener, 0, 0, &body[..1]));
         let partial = serve(&listener, 0, SIZE - 1, &body[..SIZE / 2]);
         let item = wait_for(|| app.list().into_iter().find(|d| d.bytes_written > 0));
-        app.toggle(&item.id);
+        app.apply_to(vec![item.id.clone()], true);
         wait_for(|| (!app.busy()).then_some(()));
         let paused = app.list().remove(0);
         assert_eq!(paused.state, DownloadState::Paused);
@@ -332,7 +421,7 @@ mod tests {
         assert!(!output.join("fixture.bin").exists());
         drop(partial);
 
-        app.toggle(&item.id);
+        app.apply_to(vec![item.id.clone()], false);
         drop(serve(&listener, 0, 0, &body[..1]));
         let offset = paused.bytes_written as usize;
         assert!((1..SIZE).contains(&offset));
@@ -408,11 +497,11 @@ mod tests {
         std::fs::rename(&saved, &target).unwrap();
 
         let id = app.list()[0].id.clone();
-        app.toggle(&id);
+        app.apply_to(vec![id.clone()], true);
         assert!(!app.adding());
         wait_for(|| (!app.busy()).then_some(()));
         assert_eq!(app.list()[0].state, DownloadState::Paused);
-        app.toggle(&id);
+        app.apply_to(vec![id], false);
         let _probe = request(&listener);
         // The new probe proves both dispatch and command submission resumed.
         app.try_shutdown().unwrap();

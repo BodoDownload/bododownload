@@ -1,5 +1,7 @@
 pub(crate) mod browsers;
 mod notifications;
+#[cfg(windows)]
+pub(crate) mod native_queue;
 #[cfg(target_os = "macos")]
 mod tray;
 
@@ -64,6 +66,10 @@ fn open_offer_window(app: &AppHandle) {
     if let Err(error) = built {
         eprintln!("Could not open the download window: {error}");
         app.state::<Inbox>().close_window();
+        #[cfg(windows)]
+        if native_queue::finish_offers(app) {
+            return;
+        }
         open_main_window(app);
     }
 }
@@ -89,6 +95,10 @@ fn second_launch(app: &AppHandle, args: &[String]) {
         }
         open_offer_window(app);
     } else {
+        #[cfg(windows)]
+        if args.iter().any(|arg| arg == "--full-app") && native_queue::show(app, true) {
+            return;
+        }
         open_main_window(app);
     }
     let _ = app.emit("browser-download-offer", ());
@@ -110,19 +120,17 @@ pub(crate) fn offer_window_done(app: AppHandle, accepted: bool) {
 }
 
 fn finish_offers(app: &AppHandle, accepted: bool) {
+    #[cfg(windows)]
+    if native_queue::finish_offers(app) {
+        return;
+    }
     let Some(main) = app.get_webview_window("main") else {
         return;
     };
     if main.is_visible().unwrap_or(true) {
         return;
     }
-    let engine = app.state::<Engine>();
-    // A held queue doesn't count as active work. Closing a later offer with
-    // the native X must still leave the earlier queued downloads accessible.
-    if accepted || engine.has_transfer_work()
-        || (engine.settings().queue_held
-            && engine.list().iter().any(|job| job.state == DownloadState::Queued))
-    {
+    if accepted || has_queue_work(app) {
         let _ = main.show();
         let _ = main.minimize();
     } else if cfg!(not(target_os = "macos")) && app.state::<Inbox>().idle(true) {
@@ -130,10 +138,21 @@ fn finish_offers(app: &AppHandle, accepted: bool) {
     }
 }
 
-pub(crate) fn setup(app: &App) {
-    // The main window starts hidden (tauri.conf.json), so a launch from the browser shows only
-    // the download window, with no flash of the main one.
-    if std::env::args().any(|arg| arg == "--browser-offer") {
+fn has_queue_work(app: &AppHandle) -> bool {
+    let engine = app.state::<Engine>();
+    // Held downloads do not count as active work but still belong in the taskbar.
+    engine.has_transfer_work()
+        || engine.has_running_transfers()
+        || (engine.settings().queue_held
+            && engine.list().iter().any(|job| job.state == DownloadState::Queued))
+}
+
+pub(crate) fn setup(app: &App) -> tauri::Result<()> {
+    let offer_only = std::env::args().any(|arg| arg == "--browser-offer");
+    #[cfg(windows)]
+    native_queue::setup(app.handle(), offer_only)?;
+    // Both queue implementations start hidden when Chrome opens only an offer.
+    if offer_only {
         open_offer_window(app.handle());
     } else {
         open_main_window(app.handle());
@@ -155,6 +174,7 @@ pub(crate) fn setup(app: &App) {
             eprintln!("Could not set up the menu bar: {error}");
         }
     }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -175,6 +195,10 @@ fn native_feature_enabled(debug_override: &str) -> bool {
 }
 
 fn open_main_window(app: &AppHandle) {
+    #[cfg(windows)]
+    if native_queue::show(app, false) {
+        return;
+    }
     #[cfg(target_os = "macos")]
     let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {

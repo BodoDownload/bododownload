@@ -4,7 +4,7 @@
   import KindTile from '$features/downloads/KindTile.svelte';
   import { IconFolder, IconSave, IconSearch, IconSortDown, IconSortUp, IconClose, KIND_ICON } from '$lib/icons';
   import { KIND_LABEL, kindOf, middleTruncate, finishedText } from '$lib/format/flow';
-  import { sourceHost, units, type Download, type RuntimePlatform } from '$lib/api/downloads';
+  import { sourceHost, units, type Download, isPhone, type RuntimePlatform } from '$lib/api/downloads';
   import type { Kind } from '$lib/design/theme';
 
   type SortKey = 'name' | 'kind' | 'size' | 'from' | 'finished';
@@ -103,7 +103,7 @@
         style="background: none; box-shadow: none; min-height: 0; padding: 0; border-radius: 0; overflow: visible">
         <KindTile fileName={item.fileName} size={19} checked={selectedIds.has(item.id)} onToggle={(event) => onToggle(item, event)} />
         <button type="button" style="text-align: left; min-width: 0" title={item.fileName} onclick={(event) => onActivate(item, event)}>
-          <b><MidName name={item.fileName} max={56} /></b><small>{platform === 'android' ? 'App storage' : item.directory}</small>
+          <b><MidName name={item.fileName} max={56} /></b><small>{isPhone(platform) ? 'App storage' : item.directory}</small>
         </button>
       </span>
       <span class="cell" role="cell">{KIND_LABEL[kind]}</span>
@@ -111,7 +111,7 @@
       <span class="cell" role="cell">{sourceHost(item.url)}</span>
       <span class="cell" role="cell" title={item.completedAtMs ? new Date(item.completedAtMs).toLocaleString() : undefined}>{finishedText(item.completedAtMs)}</span>
       <span class="actions" role="cell">
-        {#if platform === 'android'}
+        {#if isPhone(platform)}
           <IconButton label={'Save a copy of ' + item.fileName} tip="Save to Files" variant="soft" disabled={busyIds.has(item.id)} onclick={() => onReveal(item)}><IconSave size={18} /></IconButton>
         {:else}
           <IconButton label={'Show ' + item.fileName + ' in folder'} tip="Show in folder" variant="soft" disabled={busyIds.has(item.id)} onclick={() => onReveal(item)}><IconFolder size={18} /></IconButton>

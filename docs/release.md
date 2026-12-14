@@ -126,4 +126,4 @@ through `scripts/play-upload.sh`.
 ### App Store
 
 Use the [Mac App Store build guide](mac-app-store.md) for the sandboxed store build.
-The GitHub release uses the Developer ID build. No iOS target exists yet.
+The GitHub release uses the Developer ID build. Build iPhone and iPad releases using the [iOS guide](ios.md).

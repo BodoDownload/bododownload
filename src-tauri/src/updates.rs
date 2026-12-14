@@ -13,8 +13,8 @@ use tokio::sync::Mutex;
 
 #[cfg(desktop_updater)]
 mod desktop;
-#[cfg(all(target_os = "macos", feature = "mac-app-store"))]
-mod mac_app_store;
+#[cfg(any(target_os = "ios", all(target_os = "macos", feature = "mac-app-store")))]
+mod app_store;
 
 const RELEASES: &str = "https://github.com/BodoDownload/bododownload/releases";
 const FEED: &str =
@@ -69,6 +69,7 @@ fn target(os: &str, arch: &str) -> Option<Target> {
     let (key, package) = match (os, arch) {
         ("windows", "x86_64") => ("windows-x86_64", "windows-x64-setup.exe"),
         ("macos", "aarch64") => ("darwin-aarch64", "macos-arm64.app.tar.gz"),
+        ("ios", "aarch64") => ("ios-aarch64", ""),
         ("android", "aarch64") => ("android-aarch64", "android-arm64.apk"),
         ("linux", "aarch64") => ("linux-aarch64", "linux-arm64.deb"),
         _ => return None,
@@ -206,9 +207,9 @@ async fn check(
         .connect_timeout(Duration::from_secs(5))
         .build()?;
     let current = &app.package_info().version;
-    #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
-    if target.key == "darwin-aarch64" {
-        return mac_app_store::check(&client, current, key).await;
+    #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "mac-app-store")))]
+    if matches!(target.key, "darwin-aarch64" | "ios-aarch64") {
+        return app_store::check(&client, current, key).await;
     }
     let (_feed, release) = release_feed(&client, key).await?;
     let Some(artifact) = release.available(current, target) else {

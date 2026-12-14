@@ -37,7 +37,7 @@
   .body { display: flex; flex-direction: column; gap: 26px; }
   .drawer .body { flex: 1; overflow: auto; padding: 6px var(--space-6) var(--space-7); }
 
-  .page-full { position: fixed; inset: 0; z-index: 72; background: var(--bg); overflow: auto; padding: calc(env(safe-area-inset-top) + 12px) var(--space-4) 40px; animation: page-in var(--dur-drawer) var(--ease-drawer); }
+  .page-full { position: fixed; inset: 0; z-index: 72; background: var(--bg); overflow: auto; padding: calc(env(safe-area-inset-top) + 12px) calc(var(--space-4) + env(safe-area-inset-right)) 40px calc(var(--space-4) + env(safe-area-inset-left)); animation: page-in var(--dur-drawer) var(--ease-drawer); }
   .page-full .head { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
   .page-full h2 { font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
 

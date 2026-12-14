@@ -1,0 +1,549 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		004CAB16C1FA1AFA68E5F27F /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3EF529066BEE059FB475F7E5 /* Security.framework */; };
+		0446AEA9D0E3165D985EE738 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = BD44C1BA80CB04A47431CF7D /* LaunchScreen.storyboard */; };
+		08F7647E04AA1EFEB3022C15 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = A91A28306A39E05EFCBED439 /* assets */; };
+		1D763014D8ABC97D6D709B09 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 403471921355FA6585ECA3BE /* libapp.a */; };
+		36014B9F79D40FDF5BCAD89B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A72262C3155B09AAB88EE0C9 /* PrivacyInfo.xcprivacy */; };
+		48DA6B6E1B73C6F5ED8168D5 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 54DE9CF2DBBD731F0D6AACA4 /* CoreGraphics.framework */; };
+		5EDA309D217D3B06F6426BEE /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3C6B7247DCFD800457FA92F5 /* QuartzCore.framework */; };
+		75D9B813544920A692CBE300 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4245744D9A8A3ECEFD652764 /* UIKit.framework */; };
+		8293AA4FA2CAEADAF31C8EEC /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6106C098B8AA852D297D41AA /* Metal.framework */; };
+		8BC61ADBD05219399D9D328B /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 01E89EB550C603811294D6FE /* main.mm */; };
+		8C933A180D9788E1C20EABAB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D6A76230D81F0BDAA8357DE8 /* Assets.xcassets */; };
+		A61F8D6844EA05C3B55671AA /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 51EDF5287A7DC227E48A0463 /* WebKit.framework */; };
+		DBC2478B4005559E5B1EB6E7 /* Files.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0C94CC1DA1532C734EF5D10 /* Files.swift */; };
+		F2139895C0D90EEDCCF91EB9 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 37DCB4F0C3E7CF872D3EA519 /* MetalKit.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		01E89EB550C603811294D6FE /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		0FA05BBCFB542C2FDD558BBB /* browser_host.rs */ = {isa = PBXFileReference; path = browser_host.rs; sourceTree = "<group>"; };
+		2EA9CEA78B4B30824D421EEC /* android.rs */ = {isa = PBXFileReference; path = android.rs; sourceTree = "<group>"; };
+		343736BE4849E640C5DD177E /* updates.rs */ = {isa = PBXFileReference; path = updates.rs; sourceTree = "<group>"; };
+		37DCB4F0C3E7CF872D3EA519 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		3C6B7247DCFD800457FA92F5 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		3D9E5ED9D5FB14431A46E143 /* lan.rs */ = {isa = PBXFileReference; path = lan.rs; sourceTree = "<group>"; };
+		3E180ADE912095E53CB8FA7D /* notification_batch.rs */ = {isa = PBXFileReference; path = notification_batch.rs; sourceTree = "<group>"; };
+		3EF529066BEE059FB475F7E5 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		403471921355FA6585ECA3BE /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		4245744D9A8A3ECEFD652764 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		51EDF5287A7DC227E48A0463 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		54DE9CF2DBBD731F0D6AACA4 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		593E047A180381A4074A035C /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		5BA58BE2C2E3A0EB8A90F9F5 /* ios.rs */ = {isa = PBXFileReference; path = ios.rs; sourceTree = "<group>"; };
+		60EBFE0A5B33FB82D89AED69 /* tray.rs */ = {isa = PBXFileReference; path = tray.rs; sourceTree = "<group>"; };
+		6106C098B8AA852D297D41AA /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		6A4F9734C120839D26FC4F88 /* bododownload_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = bododownload_iOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6EB1021D857D8957F66A05AD /* browsers.rs */ = {isa = PBXFileReference; path = browsers.rs; sourceTree = "<group>"; };
+		7DA6715DAC89BFD3DC6BCADE /* devices.rs */ = {isa = PBXFileReference; path = devices.rs; sourceTree = "<group>"; };
+		8F0A9F01C843CFBA6C559A02 /* incoming.rs */ = {isa = PBXFileReference; path = incoming.rs; sourceTree = "<group>"; };
+		9B8AA688C74AA04A4B746CEC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		9CCE587BE98B2EBBBEAF0AA6 /* bododownload_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = bododownload_iOS.entitlements; sourceTree = "<group>"; };
+		A0C94CC1DA1532C734EF5D10 /* Files.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Files.swift; sourceTree = "<group>"; };
+		A72262C3155B09AAB88EE0C9 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A91A28306A39E05EFCBED439 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		ACFADDE0DBF104D18D4A7B8D /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		B78093B7BD2CB9DA0B0EB845 /* app_store.rs */ = {isa = PBXFileReference; path = app_store.rs; sourceTree = "<group>"; };
+		B849A117E208403549B798A2 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		B870F5BA3CDBB13C618A9DC9 /* notifications.rs */ = {isa = PBXFileReference; path = notifications.rs; sourceTree = "<group>"; };
+		BA2C88F824CC6B6C32BA1F32 /* android_notifications.rs */ = {isa = PBXFileReference; path = android_notifications.rs; sourceTree = "<group>"; };
+		BD44C1BA80CB04A47431CF7D /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		BFF99CF129DBCA363080B243 /* tests.rs */ = {isa = PBXFileReference; path = tests.rs; sourceTree = "<group>"; };
+		C500410858136A08192DC46A /* desktop.rs */ = {isa = PBXFileReference; path = desktop.rs; sourceTree = "<group>"; };
+		D6A76230D81F0BDAA8357DE8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		ED29DBA8E115C1A8004C3641 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		F2FC28EFEEC2B8E1171022A1 /* store_folders.rs */ = {isa = PBXFileReference; path = store_folders.rs; sourceTree = "<group>"; };
+		F96EA8F9BE4C4DD7C1DF02A0 /* paths.rs */ = {isa = PBXFileReference; path = paths.rs; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B49D926E4BD5C6D4C40B8B55 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1D763014D8ABC97D6D709B09 /* libapp.a in Frameworks */,
+				48DA6B6E1B73C6F5ED8168D5 /* CoreGraphics.framework in Frameworks */,
+				8293AA4FA2CAEADAF31C8EEC /* Metal.framework in Frameworks */,
+				F2139895C0D90EEDCCF91EB9 /* MetalKit.framework in Frameworks */,
+				5EDA309D217D3B06F6426BEE /* QuartzCore.framework in Frameworks */,
+				004CAB16C1FA1AFA68E5F27F /* Security.framework in Frameworks */,
+				75D9B813544920A692CBE300 /* UIKit.framework in Frameworks */,
+				A61F8D6844EA05C3B55671AA /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0EA08257597B4C59CC337489 /* bododownload_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				9CCE587BE98B2EBBBEAF0AA6 /* bododownload_iOS.entitlements */,
+				9B8AA688C74AA04A4B746CEC /* Info.plist */,
+				A72262C3155B09AAB88EE0C9 /* PrivacyInfo.xcprivacy */,
+			);
+			path = bododownload_iOS;
+			sourceTree = "<group>";
+		};
+		17321FD58E868151AAD5EC15 /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				593E047A180381A4074A035C /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		28FC0F2AF31C11EBF442DBD6 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6A4F9734C120839D26FC4F88 /* bododownload_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		367564A6324C814BC5ACD10D /* src */ = {
+			isa = PBXGroup;
+			children = (
+				BA2C88F824CC6B6C32BA1F32 /* android_notifications.rs */,
+				2EA9CEA78B4B30824D421EEC /* android.rs */,
+				0FA05BBCFB542C2FDD558BBB /* browser_host.rs */,
+				8F0A9F01C843CFBA6C559A02 /* incoming.rs */,
+				5BA58BE2C2E3A0EB8A90F9F5 /* ios.rs */,
+				3D9E5ED9D5FB14431A46E143 /* lan.rs */,
+				ED29DBA8E115C1A8004C3641 /* lib.rs */,
+				B849A117E208403549B798A2 /* main.rs */,
+				3E180ADE912095E53CB8FA7D /* notification_batch.rs */,
+				F96EA8F9BE4C4DD7C1DF02A0 /* paths.rs */,
+				F2FC28EFEEC2B8E1171022A1 /* store_folders.rs */,
+				343736BE4849E640C5DD177E /* updates.rs */,
+				E0AF7BBD664B2020ED0B13AE /* desktop */,
+				E7E975B6384B2D60648352AF /* lan */,
+				8A310834BA72E21E9C8D32C4 /* updates */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		46A58D9DA6C444426D3C49AD = {
+			isa = PBXGroup;
+			children = (
+				A91A28306A39E05EFCBED439 /* assets */,
+				D6A76230D81F0BDAA8357DE8 /* Assets.xcassets */,
+				BD44C1BA80CB04A47431CF7D /* LaunchScreen.storyboard */,
+				0EA08257597B4C59CC337489 /* bododownload_iOS */,
+				74D9FBF7BBDA628ED80C2318 /* Externals */,
+				81736D31172F9701F8C89198 /* Sources */,
+				367564A6324C814BC5ACD10D /* src */,
+				E5014F64605F248C7086AF51 /* Frameworks */,
+				28FC0F2AF31C11EBF442DBD6 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5EF90E95A3B4B2CD8A7CB684 /* bododownload */ = {
+			isa = PBXGroup;
+			children = (
+				A0C94CC1DA1532C734EF5D10 /* Files.swift */,
+				01E89EB550C603811294D6FE /* main.mm */,
+				17321FD58E868151AAD5EC15 /* bindings */,
+			);
+			path = bododownload;
+			sourceTree = "<group>";
+		};
+		74D9FBF7BBDA628ED80C2318 /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		81736D31172F9701F8C89198 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				5EF90E95A3B4B2CD8A7CB684 /* bododownload */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		8A310834BA72E21E9C8D32C4 /* updates */ = {
+			isa = PBXGroup;
+			children = (
+				B78093B7BD2CB9DA0B0EB845 /* app_store.rs */,
+				C500410858136A08192DC46A /* desktop.rs */,
+				BFF99CF129DBCA363080B243 /* tests.rs */,
+			);
+			path = updates;
+			sourceTree = "<group>";
+		};
+		E0AF7BBD664B2020ED0B13AE /* desktop */ = {
+			isa = PBXGroup;
+			children = (
+				6EB1021D857D8957F66A05AD /* browsers.rs */,
+				ACFADDE0DBF104D18D4A7B8D /* mod.rs */,
+				B870F5BA3CDBB13C618A9DC9 /* notifications.rs */,
+				60EBFE0A5B33FB82D89AED69 /* tray.rs */,
+			);
+			path = desktop;
+			sourceTree = "<group>";
+		};
+		E5014F64605F248C7086AF51 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				54DE9CF2DBBD731F0D6AACA4 /* CoreGraphics.framework */,
+				403471921355FA6585ECA3BE /* libapp.a */,
+				6106C098B8AA852D297D41AA /* Metal.framework */,
+				37DCB4F0C3E7CF872D3EA519 /* MetalKit.framework */,
+				3C6B7247DCFD800457FA92F5 /* QuartzCore.framework */,
+				3EF529066BEE059FB475F7E5 /* Security.framework */,
+				4245744D9A8A3ECEFD652764 /* UIKit.framework */,
+				51EDF5287A7DC227E48A0463 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		E7E975B6384B2D60648352AF /* lan */ = {
+			isa = PBXGroup;
+			children = (
+				7DA6715DAC89BFD3DC6BCADE /* devices.rs */,
+			);
+			path = lan;
+			sourceTree = "<group>";
+		};
+		"TEMP_54C010C0-FD00-400D-8D02-1080CE3CBA39" /* arm64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_A4076D57-823D-4EA0-8AB7-515B25175342" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		B8DAF8FF7046AB8DD3A549DE /* bododownload_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C628B8AD3CAFA5B6CF3AF81B /* Build configuration list for PBXNativeTarget "bododownload_iOS" */;
+			buildPhases = (
+				F12093EFA2C0068FDBE72B8E /* Build Rust Code */,
+				089B74E5F0B8811696AA18E2 /* Sources */,
+				6A82B823761653CB9920D892 /* Resources */,
+				B49D926E4BD5C6D4C40B8B55 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = bododownload_iOS;
+			packageProductDependencies = (
+			);
+			productName = bododownload_iOS;
+			productReference = 6A4F9734C120839D26FC4F88 /* bododownload_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		90540B7E2BCF5E2AD06598CC /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					B8DAF8FF7046AB8DD3A549DE = {
+						DevelopmentTeam = J4S8Q93R7C;
+					};
+				};
+			};
+			buildConfigurationList = A35F3EFD3979D92797F42326 /* Build configuration list for PBXProject "bododownload" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 46A58D9DA6C444426D3C49AD;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 28FC0F2AF31C11EBF442DBD6 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B8DAF8FF7046AB8DD3A549DE /* bododownload_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		6A82B823761653CB9920D892 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8C933A180D9788E1C20EABAB /* Assets.xcassets in Resources */,
+				0446AEA9D0E3165D985EE738 /* LaunchScreen.storyboard in Resources */,
+				36014B9F79D40FDF5BCAD89B /* PrivacyInfo.xcprivacy in Resources */,
+				08F7647E04AA1EFEB3022C15 /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		F12093EFA2C0068FDBE72B8E /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "pnpm tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		089B74E5F0B8811696AA18E2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DBC2478B4005559E5B1EB6E7 /* Files.swift in Sources */,
+				8BC61ADBD05219399D9D328B /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		246A261A07AB745E3F80AB8E /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		4FB00ECFDF674CA049CD30CB /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+		7C19953C95FFB7BF72D57135 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = bododownload_iOS/bododownload_iOS.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = "J4S8Q93R7C";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = bododownload_iOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bybodo.bododownload;
+				PRODUCT_NAME = "BodoDownload";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+		C083E9681E08047185E0D1A7 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = bododownload_iOS/bododownload_iOS.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = "J4S8Q93R7C";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = bododownload_iOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bybodo.bododownload;
+				PRODUCT_NAME = "BodoDownload";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A35F3EFD3979D92797F42326 /* Build configuration list for PBXProject "bododownload" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4FB00ECFDF674CA049CD30CB /* debug */,
+				246A261A07AB745E3F80AB8E /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		C628B8AD3CAFA5B6CF3AF81B /* Build configuration list for PBXNativeTarget "bododownload_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C083E9681E08047185E0D1A7 /* debug */,
+				7C19953C95FFB7BF72D57135 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 90540B7E2BCF5E2AD06598CC /* Project object */;
+}

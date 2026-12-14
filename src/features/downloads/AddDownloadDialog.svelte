@@ -8,7 +8,7 @@
   import KindTile from '$features/downloads/KindTile.svelte';
   import {
     acceptBrowserDownload, addDownload, chooseDirectory, defaultDirectory, probeLink, suggestedName, units,
-    type AddRequest, type LinkProbe, type Download, type IncomingDownload, type RuntimePlatform,
+    type AddRequest, type LinkProbe, type Download, type IncomingDownload, isPhone, type RuntimePlatform,
   } from '$lib/api/downloads';
   import { readError } from '$lib/format/transfer';
 
@@ -335,7 +335,7 @@
             <div class="field">
               <span id="download-on">Download on</span>
               <Segmented class="device-choice" labelledby="download-on" iconSize={17} value={target} onchange={(next) => (target = next)}
-                options={[{ value: '', icon: platform === 'android' ? IconPhone : IconDesktop, label: 'This ' + (platform === 'android' ? 'phone' : 'computer') },
+                options={[{ value: '', icon: isPhone(platform) ? IconPhone : IconDesktop, label: isPhone(platform) ? 'This device' : 'This computer' },
                   ...devices.map(device => ({ value: device.id, icon: IconLaptop, label: device.deviceName, title: device.deviceName }))]} />
               {#if targetDevice}<small>{targetDevice.deviceName} downloads it into its own folder. You can follow it here.</small>{/if}
             </div>
@@ -343,11 +343,11 @@
 
           {#if targetDevice}
             <!-- The receiving device picks the folder. -->
-          {:else if platform === 'android'}
+          {:else if isPhone(platform)}
             <div class="field">
               <span>Destination</span>
               <p class="storage-target">BodoDownload storage</p>
-              <small>When the download finishes, use Save to Files… to choose where to save a copy.</small>
+              <small>{#if platform === 'ios'}Keep BodoDownload open during transfers. {/if}When the download finishes, use Save to Files… to choose where to save a copy.</small>
             </div>
           {:else}
             <div class="field fold">

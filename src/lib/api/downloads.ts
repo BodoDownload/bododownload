@@ -63,11 +63,16 @@ const decimalUnits = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1
 export const DEFAULT_REQUEST_LIMIT = 8;
 
 export const native = isTauri();
-export type RuntimePlatform = 'android' | 'desktop' | 'preview';
+export type RuntimePlatform = 'android' | 'ios' | 'desktop' | 'preview';
+
+export function isPhone(platform: RuntimePlatform | undefined): boolean {
+  return platform === 'android' || platform === 'ios';
+}
 
 export async function runtimePlatform(): Promise<RuntimePlatform> {
   if (!native) return 'preview';
-  return (await invoke<string>('runtime_platform')) === 'android' ? 'android' : 'desktop';
+  const platform = await invoke<string>('runtime_platform');
+  return platform === 'android' || platform === 'ios' ? platform : 'desktop';
 }
 
 const samples: Download[] = [

@@ -4,7 +4,7 @@
   import MidName from '$features/downloads/MidName.svelte';
   import { IconAlert, IconClock, IconFolder, IconGauge, IconLink, IconPause, IconPlay, IconRetry, IconSave } from '$lib/icons';
   import { isActive, kindOf, linkExpired, middleTruncate, secondsLeft, timeLeft } from '$lib/format/flow';
-  import { progress, sourceHost, units, type Download, type RuntimePlatform } from '$lib/api/downloads';
+  import { progress, sourceHost, units, type Download, isPhone, type RuntimePlatform } from '$lib/api/downloads';
   import { rateLabel, stateLabels } from '$lib/format/transfer';
 
   let { item, platform, selected = false, selecting = false, busy = false, landed = false, compact = false,
@@ -97,7 +97,7 @@
           onclick={() => onCommand('pause', item)}><IconPause size={18} /></IconButton>
       {/if}
     {:else if item.state === 'completed'}
-      {#if platform === 'android'}
+      {#if isPhone(platform)}
         <IconButton label={'Save a copy of ' + item.fileName} tip="Save to Files" variant="soft" disabled={busy}
           onclick={() => onReveal(item)}><IconSave size={18} /></IconButton>
       {:else}

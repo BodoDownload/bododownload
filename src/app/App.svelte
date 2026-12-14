@@ -33,7 +33,7 @@
   import {
     DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native, probeLink,
     getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units,
-    type Download, type DownloadCommand, type IncomingDownload, type RuntimePlatform,
+    type Download, type DownloadCommand, type IncomingDownload, isPhone, type RuntimePlatform,
   } from '$lib/api/downloads';
   import { bigTime, finishClock, isActive, kindOf, linkExpired, prefersReducedMotion, sectionOf, totals, type Section } from '$lib/format/flow';
   import { pausableStates, rateLabel, readError } from '$lib/format/transfer';
@@ -90,7 +90,7 @@
   let toast = $state.raw<{ message: string; kind: 'success' | 'error'; action?: { label: string; run: () => void } }>();
   let deleteFiles = $state(false);
   // Phone downloads live in app storage nobody else can reach, so deleting always removes the file.
-  const phoneStorage = $derived(platform === 'android');
+  const phoneStorage = $derived(isPhone(platform));
   let engineSettings = $state.raw<EngineSettings>();
   let hidden = $state.raw<Set<string>>(new Set());
   let removal: { ids: string[]; paused: Download[]; deleteFiles: boolean; timer: ReturnType<typeof setTimeout> } | undefined;
@@ -433,7 +433,7 @@
 
   function reveal(item: Download) {
     return withBusy(item.id, async () => {
-      if (platform === 'android') {
+      if (phoneStorage) {
         if (await saveDownloadCopy(item.id)) notify('Copy saved.');
       } else {
         await revealDownload(item.id);
@@ -627,7 +627,7 @@
     if (item.state === 'paused') list.push({ label: 'Resume', icon: IconPlay, kbd: 'Space', run: () => runCommand('resume', item) });
     if (item.state === 'failed') list.push({ label: 'Retry', icon: IconRetry, run: () => runCommand('resume', item) });
     if (item.state === 'failed' || item.state === 'paused') list.push({ label: 'Use a fresh link…', icon: IconLink, run: () => askFreshLink(item) });
-    if (item.state === 'completed') list.push(platform === 'android'
+    if (item.state === 'completed') list.push(phoneStorage
       ? { label: 'Save to Files…', icon: IconSave, run: () => reveal(item) }
       : { label: 'Show in folder', icon: IconFolder, run: () => reveal(item) });
     if (item.state === 'queued' && bySection.queued.length > 1) {
@@ -845,7 +845,7 @@
           <div in:receive={{ key: item.id }} out:send={{ key: item.id }} animate:flip={flipTiming()}>
             {#if mobile}
               <SwipeRow
-                lead={item.state === 'completed' ? (platform === 'android'
+                lead={item.state === 'completed' ? (phoneStorage
                   ? { label: 'Save', icon: IconSave, run: () => reveal(item) }
                   : { label: 'Folder', icon: IconFolder, run: () => reveal(item) })
                   : item.state === 'queued' && bySection.queued[0]?.id !== item.id
@@ -950,7 +950,7 @@
     {:else if item.state === 'paused' || item.state === 'failed'}
       <SheetAction label={item.state === 'failed' ? 'Retry' : 'Resume'} icon={item.state === 'failed' ? IconRetry : IconPlay} onclick={() => sheetDo((target) => runCommand('resume', target))} />
     {:else if item.state === 'completed'}
-      <SheetAction label={platform === 'android' ? 'Save' : 'Folder'} icon={platform === 'android' ? IconSave : IconFolder} onclick={() => sheetDo((target) => reveal(target))} />
+      <SheetAction label={phoneStorage ? 'Save' : 'Folder'} icon={phoneStorage ? IconSave : IconFolder} onclick={() => sheetDo((target) => reveal(target))} />
     {/if}
     <SheetAction label="Link" icon={IconCopy} onclick={() => sheetDo((target) => copyLink(target))} />
     <SheetAction label="Details" icon={IconInfo} onclick={() => sheetDo((target) => { detailsId = target.id; })} />
@@ -1004,7 +1004,7 @@
     {#if cancelTargets.some(item => ['preparing', 'downloading', 'retrying', 'verifying', 'finalizing'].includes(item.state))} {cancelTargets.length === 1 ? 'It stops downloading.' : 'Any still downloading stop.'}{/if}
   </ModalText>
   {#if phoneStorage}
-    <ModalText>The file is deleted from this phone too. Copies you saved stay.</ModalText>
+    <ModalText>The file is deleted from this device too. Copies you saved stay.</ModalText>
   {:else}
     <div class="srow delete-files">
       <span class="sl" id="delete-files-label">Also delete the files<small>{deleteFiles ? 'Files go to the Trash.' : 'Files stay where they are.'}</small></span>

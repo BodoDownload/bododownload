@@ -1,4 +1,4 @@
-//! The Mac App Store owns this channel. Never point it at a desktop installer.
+//! The App Store owns this channel. Never point it at a desktop installer.
 use super::{fetch, release_feed, Action, Client, Offer, Release, Result, Version};
 use objc2_foundation::NSLocale;
 use serde::Deserialize;
@@ -47,6 +47,9 @@ pub(super) async fn check(
     current: &Version,
     key: Option<&str>,
 ) -> Result<Option<Offer>> {
+    #[cfg(target_os = "ios")]
+    let id: u64 = 6846893668;
+    #[cfg(target_os = "macos")]
     let id: u64 = option_env!("MAC_APP_STORE_ID")
         .ok_or("Missing Mac App Store ID")?
         .parse()?;
@@ -57,7 +60,12 @@ pub(super) async fn check(
         .map(|s| s.to_string())
         .filter(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_alphabetic()))
         .unwrap_or_else(|| "US".into());
-    let url = format!("https://itunes.apple.com/lookup?id={id}&country={country}");
+    let entity = if cfg!(target_os = "ios") {
+        "software"
+    } else {
+        "macSoftware"
+    };
+    let url = format!("https://itunes.apple.com/lookup?id={id}&country={country}&entity={entity}");
     let lookup: Lookup = serde_json::from_slice(&fetch(client, &url, 256 * 1024, 10).await?)?;
     let Some(version) = lookup.available(id, current) else {
         return Ok(None);

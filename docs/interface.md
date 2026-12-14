@@ -2,7 +2,7 @@
 
 BodoDownload is a local transfer queue for people who regularly pull large files, manage unreliable links, or need to download several files at once. The interface should answer three questions at a glance. What is downloading? When will it finish? What action can I take if it stops?
 
-The desktop app targets macOS, Windows, and Linux. Android uses a dedicated phone layout. The transfer states and commands are shared, with platform-specific navigation and file pickers. iOS remains a future target.
+The desktop app targets macOS, Windows, and Linux. Android and iOS use the phone layout on narrow screens. The transfer states and commands are shared, with platform-specific navigation and file pickers. iPad uses the wider layout when there is room, keeping Save to Files available in both layouts.
 
 ## Product scope
 

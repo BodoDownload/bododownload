@@ -80,3 +80,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* Mono themes: accent and danger equal the ink, so on the dark bar they would vanish. */
 [data-group="mono"] { --on-danger: var(--bg); }
+
+/* Keep WebKit from zooming the entire download queue when a field takes focus. */
+@supports (-webkit-touch-callout: none) {
+  :root body input, :root body select, :root body textarea { font-size: 16px; }
+}

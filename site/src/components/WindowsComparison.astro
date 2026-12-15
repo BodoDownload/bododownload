@@ -1,19 +1,23 @@
 ---
-import { averageCores, cpuSaved, firstFinishes, highlights, measurements, resourceGain, speedGain, speeds, speedTrials } from '../windowsComparison';
+import { averageCores, categories, cpuSaved, highlights, measurements, overallGain, speeds, speedTrials } from '../windowsComparison';
 import BenchmarkComparison from './BenchmarkComparison.astro';
 import MetricTable from './MetricTable.astro';
 import Glyph from './Glyph.astro';
 ---
 <figure class="windows" aria-labelledby="windows-heading">
   <figcaption>
-    <h3 id="windows-heading"><em>{speedGain}% better</em> speed on average.</h3>
-    <p>BodoDownload finished first in {firstFinishes === 12 ? 'all 12' : firstFinishes + ' of 12'} tests against IDM, six online and six on a local server.</p>
+    <h3 id="windows-heading"><em>{overallGain}% better</em> overall.</h3>
+    <p>We gave each category equal weight in our Windows test of 12 paired downloads and five minutes at idle.</p>
     <p class="setup">BodoDownload (unreleased preview) · IDM 6.43 build 20 · Windows 11 ARM64 virtual machine</p>
+    <dl class="scores">
+      {categories.map(({ label, gain }) => (
+        <div><dt>{label}</dt><dd>{gain.toFixed(1)}% better</dd></div>
+      ))}
+    </dl>
   </figcaption>
 
   <MetricTable caption="Median download speed" groups={[{ rows: speeds }]} higher />
-  <p class="resource-summary"><strong>{resourceGain}% better</strong> on average across the seven time and memory measurements below.</p>
-  <MetricTable caption="Download time, CPU time and memory" groups={[{ rows: highlights }]} />
+  <MetricTable caption="Download time, CPU time, app I/O and memory" groups={[{ rows: highlights }]} />
   <p class="legend">Download values are medians of six runs. Idle readings are from the five-minute mark. Differences within 5% count as ties.</p>
 
   <details class="report">
@@ -24,12 +28,16 @@ import Glyph from './Glyph.astro';
     </summary>
 
     <div class="breakdown">
+      <h4>How the overall score works</h4>
+      <p>We compared each download with the same file in IDM. We averaged the percentage differences across six internet pairs and six local pairs. The tables above show medians, so their individual percentages can differ from the averages.</p>
+      <p>Each category contributes 25%. Speed measures data per second. CPU time measures the work across all cores. App I/O counts the bytes each app read and wrote. Speed already accounts for download time, so we count it once.</p>
+      <p>Memory gives equal weight to peak RAM, peak private memory, idle RAM and idle private memory. IDM’s wins count against BodoDownload. We include ties and round only the final numbers.</p>
+
       <h4>All 12 speed tests</h4>
       <p>In each pair, both apps downloaded the same file. We divided BodoDownload’s speed by IDM’s speed and averaged the 12 ratios. Each pair counts equally, regardless of the file size or connection speed.</p>
       <MetricTable caption="Download speed in each pair" groups={speedTrials} higher />
 
       <h4>Time and resources</h4>
-      <p>For the {resourceGain}% average, we compared each of the seven summary values with IDM’s value. Each row counts equally. Both private memory results favor IDM and bring the average down.</p>
       <p>During the internet test, BodoDownload averaged {averageCores[0]} CPU cores and IDM averaged {averageCores[1]}. BodoDownload finished sooner, so its total CPU time was {cpuSaved}% better.</p>
       <p>Private memory is the amount Windows commits to an app. Resident RAM measures what’s in physical memory, including shared pages.</p>
       <MetricTable caption="Time, CPU, memory and logical I/O" groups={measurements} />
@@ -70,8 +78,17 @@ import Glyph from './Glyph.astro';
   p { max-width: 74ch; color: var(--soft); font-size: clamp(15px, 1.35vw, 17px); letter-spacing: -.012em; line-height: 1.5; text-wrap: pretty; }
   h3 + p { font-size: clamp(17px, 1.6vw, 21px); color: var(--bg); margin-top: 16px; }
   .setup { margin-top: 6px; font-size: 15px; max-width: none; }
-  .resource-summary { margin: 20px 0 6px; color: var(--bg); }
-  .resource-summary strong { color: var(--accent); font-weight: 620; }
+  .scores {
+    margin: 28px 0 0;
+    padding-top: 22px;
+    border-top: 1px solid var(--rule);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+  .scores dt { color: var(--soft); font-size: clamp(14px, 1.25vw, 17px); }
+  .scores dd { margin: 0; font-size: clamp(18px, 2vw, 26px); color: var(--accent); font-weight: 600; letter-spacing: -.03em; }
+  .windows :global(table + table) { margin-top: 16px; }
   .legend { margin-top: 12px; font-size: 14px; max-width: none; }
   .report { margin-top: 26px; }
   summary { cursor: pointer; font-weight: 580; width: fit-content; }
@@ -108,6 +125,7 @@ import Glyph from './Glyph.astro';
     h3 { font-size: clamp(26px, 7.8vw, 38px); }
     em { display: block; }
     .setup, .legend { font-size: 13px; }
+    .scores { grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; padding-top: 16px; }
     .toggle { width: 100%; font-size: 15px; padding-inline: 8px; gap: 6px; }
     .archive, .csv, .fold { font-size: 15px; }
     h4 { margin-top: 32px; }

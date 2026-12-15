@@ -8,9 +8,20 @@ The comparison covers an unreleased native Windows build of BodoDownload and Int
 
 We used the same two files, timing endpoints and eight-connection limit described below for v0.1.1. Both programs stayed open and IDM prefetch was off. Six pairs per file alternated which app started first. The local server saw eight concurrent responses for BodoDownload and four for IDM in each pair. Starting the local timer at the first HTTP request instead of submission gives medians of 0.645 s and 1.019 s. All 24 timed files passed SHA-256 verification. A permissions error prevented IDM from saving a file during setup. We discarded that incomplete pair and ran the full series with matching user privileges.
 
-Each speed is file bytes divided by elapsed seconds and 1,048,576. The headline gives equal weight to every pair. We calculate `100 × (BodoDownload speed / IDM speed − 1)` per pair and average all 12 unrounded percentages. Internet downloads averaged 45.4% better speed and local downloads averaged 98.8% better speed. Across both sets the mean was 72.1%. The summary table reports each app's median speed per workload. Comparing two medians can give a different result from averaging the paired percentages.
+### Overall score
 
-The separate time and memory figure is the arithmetic mean of `100 × (1 − BodoDownload value / IDM value)` across the seven summary rows. The two private memory comparisons contribute negative values. We use the unrounded results and include all rows, even ties. Inline labels compare the winning measurement against the other app and appear only above 5%.
+The preview scored 48.8% better than IDM in our Windows benchmark. This is a custom comparison of the two applications on these workloads. The four categories each get 25% of the weight. We use the arithmetic mean of unrounded percentages. For each pair, download speed uses `100 × (BodoDownload / IDM − 1)` and resource use takes `100 × (1 − BodoDownload / IDM)`. IDM wins contribute negative percentages. Ties are included in full.
+
+| Category | Average improvement | Input |
+| --- | ---: | --- |
+| Download speed | 72.1% | File bytes divided by elapsed seconds for each app in each of the 12 pairs |
+| CPU time | 32.1% | User plus kernel seconds per file across the 12 pairs |
+| Memory | 28.8% | Four equally weighted comparisons covering peak working set, peak private memory, idle working set and idle private memory |
+| App I/O | 62.4% | Total logical bytes read plus written per file across the 12 pairs |
+
+Each peak memory comparison averages the 12 paired percentage differences. The two idle comparisons use the five-minute readings. The score counts elapsed time through throughput and includes individual CPU and I/O counters through their totals. Operation counts, short idle samples and the other diagnostic breakdowns have no extra weight. Logical bytes cover process I/O and do not establish physical storage traffic.
+
+Internet downloads averaged 45.4% better speed and local downloads averaged 98.8% better speed. The summary table reports each app’s medians per workload. Comparing two medians can give a different result from averaging paired percentages. Inline labels compare the winning measurement against the other app and appear only above 5%.
 
 The native preview used one process. IDM totals include the launcher and integration helper. Counting only IDM's main process reduces its HTTPS CPU time from 2.352 s to 2.234 s and its peak private memory from 37.70 to 32.05 MiB.
 

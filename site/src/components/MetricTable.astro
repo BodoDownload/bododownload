@@ -1,5 +1,6 @@
 ---
 import type { Metric } from '../windowsComparison';
+import { advantage } from '../benchmarks';
 import Glyph from './Glyph.astro';
 
 interface Props {
@@ -24,27 +25,16 @@ const format = (n: number, unit: Metric['unit']) =>
     <tbody>
       {group.label && <tr><th scope="rowgroup" colspan="3">{group.label}</th></tr>}
       {group.rows.map(({ label, unit, values }) => {
-        const [a, b] = values;
-        const best = higher ? Math.max(a, b) : Math.min(a, b);
-        const other = higher ? Math.min(a, b) : Math.max(a, b);
-        const advantage = other ? 100 * Math.abs(best - other) / other : 0;
-        const word = higher ? 'more' : unit === 'count' ? 'fewer' : 'less';
+        const edge = advantage(values, higher);
         return (
           <tr>
             <th scope="row">{label}</th>
-            {values.map(value => {
-              const winner = advantage > 5 && value === best;
-              return (
-                <td class:list={{ best: winner }}>
-                  {winner && (
-                    <span class="change">
-                      <span class="sign" aria-hidden="true">{higher ? '+' : '−'}</span>{Number(advantage.toFixed(1))}%<span class="word">{' '}{word}</span>{' '}
-                    </span>
-                  )}
-                  <span class="reading">{format(value, unit)}{unit !== 'count' && <small>{' '}{unit}</small>}</span>
-                </td>
-              );
-            })}
+            {values.map((value, i) => (
+              <td class:list={{ best: edge?.winner === i }}>
+                {edge?.winner === i && <span class="change">{edge.percent}% <span>better</span></span>}
+                <span class="reading">{format(value, unit)}{unit !== 'count' && <small>{' '}{unit}</small>}</span>
+              </td>
+            ))}
           </tr>
         );
       })}
@@ -81,7 +71,7 @@ const format = (n: number, unit: Metric['unit']) =>
   .higher :global(svg) { rotate: 180deg; }
   thead th:not(:first-child), td { width: 26%; text-align: right; white-space: nowrap; }
   tbody tr { border-top: 1px solid var(--rule); }
-  tbody th, td { padding: .68em 0; }
+  tbody th, td { padding: .5em 0; }
   th[scope="rowgroup"] { font-weight: 620; padding-top: 1.4em; color: var(--soft); }
   td { padding-left: .55em; color: var(--soft); }
   td.best { color: var(--accent); font-weight: 650; }
@@ -89,28 +79,27 @@ const format = (n: number, unit: Metric['unit']) =>
     font-size: .7em;
     font-weight: 500;
     color: #c8d7ab;
-    margin-right: .52em;
+    margin-right: .75em;
     letter-spacing: -.01em;
     vertical-align: .1em;
   }
-  .sign { display: none; }
   small { font-size: .82em; font-weight: 500; }
   @media (max-width: 860px) {
-    .sign { display: inline; }
-    .word { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
-    .change { margin-right: .16em; font-size: .75em; }
+    .change { display: inline-block; vertical-align: middle; line-height: 1.05; margin-right: .5em; font-size: .75em; }
+    .change span { display: block; }
+    .reading { vertical-align: middle; }
   }
   @media (max-width: 680px) {
     table { font-size: clamp(13px, 3.55vw, 16px); }
     thead th { font-size: clamp(11px, 3.1vw, 14px); }
     .direction { gap: 2px; }
-    tbody th, td { padding-block: .88em; }
+    tbody th, td { padding-block: .72em; }
     thead th:not(:first-child), td { width: 32%; }
     th[scope="row"] { text-wrap: balance; }
   }
   @media (max-width: 370px) {
     td { padding-left: .38em; }
-    .change { font-size: .72em; margin-right: .1em; }
+    .change { font-size: .72em; margin-right: .35em; }
     .direction :global(svg) { display: none; }
   }
 </style>

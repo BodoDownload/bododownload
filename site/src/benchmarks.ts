@@ -37,6 +37,15 @@ export function median(values: number[], runs: number) {
   return runs % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+// Quote the winner's improvement relative to the other app in this row.
+export function advantage([a, b]: number[], higher = false) {
+  const winner = (higher ? a > b : a < b) ? 0 : 1;
+  const baseline = winner === 0 ? b : a;
+  if (!baseline) return null;
+  const difference = 100 * Math.abs(a - b) / baseline;
+  return difference > 5 ? { winner, percent: Number(difference.toFixed(1)) } : null;
+}
+
 function measure(trial: Trial) {
   const a = trial.BodoDownload;
   const b = 'IDM' in trial ? trial.IDM : trial.MDM;
@@ -51,24 +60,18 @@ function measure(trial: Trial) {
     const pair = medians.get(key);
     if (!pair) return [];
     const [bodo, other] = pair;
-    const delta = other ? 100 * (bodo - other) / other : null;
-    const tie = delta !== null && Math.abs(delta) <= 5;
-    const difference = delta === null ? '—' : tie ? 'Within 5%'
-      : Math.abs(delta).toFixed(1) + '% ' + (delta < 0 ? (unit === 'count' ? 'fewer' : 'less') : 'more');
     const values = pair.map(n => ({
       text: unit === 'count' ? n.toLocaleString('en-US')
         : unit === 'billion' ? (n / 1e9).toFixed(2) + ' bn'
         : n.toFixed(unit === 'MiB' ? 1 : 3) + ' ' + unit,
       width: (100 * n / (Math.max(bodo, other) || 1)).toFixed(2) + '%',
     }));
-    return [{ label, difference, values, delta, tie }];
+    return [{ label, values, edge: advantage(pair) }];
   });
-  const [time] = rows;
   const [bodo, other] = medians.get('seconds')!;
   if (!bodo || !other) throw new Error('Zero transfer time');
   return {
     ...trial, rows, runs, rival: b,
-    headline: time.tie ? 'A tie on time.' : time.difference + ' time.',
     throughput: other / bodo,
   };
 }

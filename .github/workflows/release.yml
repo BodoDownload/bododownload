@@ -1,8 +1,7 @@
 name: Release
 
-# Builds, signs and publishes a BodoDownload release (docs/release.md). Run it by hand on `main`
-# with a `vX.Y.Z` tag: it tags the commit it builds. With `dry_run` it builds and signs the chosen
-# ref without tagging or publishing. CI artifacts expire after two days.
+# Every push to main verifies, builds and publishes a signed patch release.
+# Manual runs can request a specific version or rehearse without publishing.
 #
 # Runs on `main` use montana, the team's Mac mini, whose runner group admits this workflow file
 # from `main` alone; pull requests and runs from other branches use GitHub's hosted runners. The
@@ -13,11 +12,15 @@ name: Release
 # Android signing and updater signatures are mandatory on every public release.
 
 on:
+  push:
+    branches: [main]
   # A change to the release itself gets a dry run of every platform before it merges.
   pull_request:
     branches: [main]
     paths:
       - .github/workflows/release.yml
+      - .github/actions/verify-app/**
+      - scripts/next-release*.mjs
       - scripts/sign-windows.ps1
       - scripts/package-extension.sh
       - browser/chrome/**
@@ -42,8 +45,10 @@ on:
         default: '0.0.0'
 
 concurrency:
-  group: release-${{ github.event.pull_request.number || inputs.tag || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Allocate the next tag only after the previous publication has finished.
+  # The default concurrency queue replaces older pending pushes.
+  group: release-${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && 'publish' || github.run_id }}
+  queue: max
 
 permissions:
   contents: read
@@ -59,6 +64,7 @@ jobs:
   # Names the release from the tag: vX.Y.Z is version X.Y.Z everywhere, and Android's versionCode
   # is Tauri's X*1000000 + Y*1000 + Z, so a higher tag always uploads a higher build to Play.
   version:
+    if: ${{ github.event_name != 'push' || !github.event.deleted }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 5
     outputs:
@@ -67,9 +73,15 @@ jobs:
       platforms: ${{ steps.name.outputs.platforms }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'pull_request' }}
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Test version selection
+        run: node --test scripts/next-release.test.mjs
       - name: Name the release
         id: name
         env:
@@ -80,6 +92,9 @@ jobs:
           # A release is built from `main`, the only branch montana builds and signs.
           [ "$DRY_RUN" = true ] || [ "$GITHUB_REF" = refs/heads/main ] \
             || { echo "::error::Run a release on main, not $GITHUB_REF."; exit 1; }
+          if [ "$DRY_RUN" != true ]; then
+            REQUESTED="$(node scripts/next-release.mjs "$REQUESTED")"
+          fi
           # A pull request's dry run takes the version in tauri.conf.json.
           [ -n "$REQUESTED" ] || REQUESTED="v$(sed -nE 's/^  "version": "([^"]+)".*/\1/p' src-tauri/tauri.conf.json)"
           semver='^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
@@ -221,6 +236,9 @@ jobs:
       - uses: ./.github/actions/ci-toolchain
         with:
           targets: aarch64-apple-darwin
+
+      - uses: ./.github/actions/verify-app
+        if: github.event_name == 'push'
 
       # The Developer ID identity, in a keychain made for this job and emptied at the end. montana's
       # Mac runners share one user and one keychain search list with other signing jobs, so the
@@ -384,7 +402,7 @@ jobs:
       id-token: write
     if: ${{ contains(needs.version.outputs.platforms, 'windows') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-windows' || 'windows-2025' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
@@ -396,6 +414,9 @@ jobs:
       - uses: ./.github/actions/ci-toolchain
         with:
           targets: x86_64-pc-windows-msvc
+
+      - uses: ./.github/actions/verify-app
+        if: github.event_name == 'push'
 
       # Tauri calls scripts/sign-windows.ps1 for the app's .exe, the installer and its uninstaller,
       # through Azure Artifact Signing. On once the ARTIFACT_SIGNING_PROFILE variable is set.
@@ -489,6 +510,9 @@ jobs:
         with:
           linux-desktop: true
           targets: aarch64-unknown-linux-gnu
+      - uses: ./.github/actions/verify-app
+        if: github.event_name == 'push'
+
       - name: Exercise updater signing with a temporary key
         run: node --test scripts/sign-release.test.mjs
       - name: Build the .deb
@@ -536,6 +560,16 @@ jobs:
         run: |
           node --test browser/chrome/test/handoff.test.mjs
           scripts/package-extension.sh "$VERSION" "$RUNNER_TEMP/out/bododownload-$TAG-browser-extension.zip"
+          scripts/package-extension.sh "$VERSION" "$RUNNER_TEMP/bododownload-$TAG-chrome-web-store.zip" --web-store
+
+      # The Store supplies its own key. Keep this ZIP separate from the unpacked extension.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/bododownload-${{ env.TAG }}-chrome-web-store.zip
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 2
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -549,7 +583,7 @@ jobs:
   # Only this job writes to GitHub. Use the exact artifacts from this run, never a draft
   # attachment, as inputs to the updater signer.
   publish:
-    if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.dry_run && needs.version.result == 'success' }}
+    if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && needs.version.result == 'success' }}
     needs: [version, android, macos, windows, linux, extension]
     runs-on: montana-mac
     timeout-minutes: 10
@@ -561,6 +595,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -569,6 +604,8 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
+      - name: Reject a stale retry before publishing
+        run: node scripts/next-release.mjs "$TAG"
       - name: Install the locked Tauri CLI
         run: pnpm install --frozen-lockfile --ignore-scripts --filter bododownload
 

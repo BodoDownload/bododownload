@@ -1,0 +1,24 @@
+name: Verify the desktop app
+description: Check the frontend and Rust workspace before packaging on the same runner.
+runs:
+  using: composite
+  steps:
+    - name: Check frontend types
+      if: runner.os == 'Linux'
+      shell: bash
+      run: pnpm run check
+
+    - name: Test browser handoff
+      if: runner.os == 'Linux' && github.event_name != 'push'
+      shell: bash
+      run: node --test browser/chrome/test/handoff.test.mjs
+
+    - name: Build frontend assets
+      shell: bash
+      run: pnpm run build
+
+    - name: Test native Rust workspace
+      shell: bash
+      env:
+        CARGO_PROFILE_TEST_DEBUG: '0'
+      run: cargo test --workspace --locked

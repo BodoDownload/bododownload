@@ -18,10 +18,12 @@ also include the unpacked **BodoDownload Extension** folder. **Settings → Brow
 reveals it for manual installation. Android and Mac App Store packages exclude it.
 See [installation instructions](https://bododownload.com/#browser-extension).
 
-The bundled extension and the Chrome Web Store draft have separate IDs. Keep the bundled
-manifest key in direct downloads. Omit that key in the Web Store upload. Both the browser
-registration and the app accept exactly these two origins. The Web Store item is
-`kkeibjlcjfamjfmbkabdkfihmlebfkjc`.
+The bundled extension and the Chrome Web Store item have separate IDs. The extension job
+also produces a standalone `bododownload-vX.Y.Z-chrome-web-store.zip` Actions artifact
+with the bundled key omitted. When the extension changes, upload that file to the existing
+item `kkeibjlcjfamjfmbkabdkfihmlebfkjc` under **Package → Upload new package** and submit it
+for review. Keep the ZIP from Releases for manual installs. The workflow never submits a
+Chrome Web Store update. Both the browser registration and the app accept exactly these two origins.
 
 Once the matching extension is published, set the optional Actions variable
 `BODODOWNLOAD_CHROME_STORE_URL` to the canonical HTTPS Chrome Web Store detail URL.
@@ -29,20 +31,30 @@ The native app checks the host and extension ID against its native messaging reg
 Users still confirm installation in their browser. A missing or invalid listing keeps
 manual setup available.
 
-## Cutting a release
+## Automatic releases
 
-1. Merge to `main` with CI green. Pick a new `vX.Y.Z` version. The workflow stamps each package
-   during the build. Android uses `X*1000000 + Y*1000 + Z` as its version code.
-2. Choose `all` or a comma-separated subset of `windows,macos,linux,android`. Use the same
-   list for the website build. Keep every platform already linked from the live site in the
-   release because its URLs follow the latest published version.
-3. For a rehearsal, leave `dry_run` on. Pull requests also exercise the workflow without
-   publisher credentials. Only `main` uses the team runners and production signing.
-4. To publish, run the workflow on `main` with `dry_run` off. This example selects three packages.
+Every push to `main` queues one signed release on Montana, including pushes that only touch
+the website or docs. Windows, macOS and Linux run the app checks in their build jobs. The
+extension job tests handoff. All four app platforms and the extension must succeed before
+publication. The previous release remains available if a check fails.
+
+The next version comes from the highest stable Git tag. The workflow increments the patch
+and carries 999 into the next minor, matching Android's version code. It embeds the version
+at build time and tags the exact commit without another push to the branch. Development
+version files stay unchanged. Updates are optional by default.
+
+Publishers share one queue. Re-run failed jobs to finish an interrupted release. A retry
+reuses an existing tag for the commit and rejects an ancestor of a newer release.
+
+## Manual releases
+
+Use **Release → Run workflow** to rehearse with `dry_run` enabled or select an explicit
+higher tag for a minor or major release. Only `main` can publish. Keep all live platforms in
+the release so existing latest-download links continue to work.
 
 ```sh
-gh workflow run release.yml --ref main -f tag=v0.1.0 -f dry_run=false \
-  -f platforms=windows,linux,android -f minimum_version=0.0.0
+gh workflow run release.yml --ref main -f tag=v0.2.0 -f dry_run=true \
+  -f platforms=all -f minimum_version=0.0.0
 ```
 
 A failed selected build stops publication. The final job verifies downloaded artifacts, creates

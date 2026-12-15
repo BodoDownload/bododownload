@@ -6,9 +6,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     # The website builds in its own workflow.
     paths-ignore: ['site/**', '.github/workflows/site.yml', 'AGENTS.md']
-  push:
-    branches: [main]
-    paths-ignore: ['site/**', '.github/workflows/site.yml', 'AGENTS.md']
+  # Pushes run these checks in Release before signing, using the same toolchains.
   workflow_dispatch:
 
 permissions:
@@ -17,9 +15,6 @@ permissions:
 concurrency:
   group: verify-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
-
-env:
-  CARGO_PROFILE_TEST_DEBUG: '0'
 
 # Pull requests run on GitHub's hosted runners. Only `main` runs on montana, the team's own Mac
 # mini: its runner group admits these workflow files from `main` alone, so code from a pull
@@ -51,19 +46,7 @@ jobs:
         with:
           linux-desktop: 'true'
 
-      - name: Check frontend types
-        if: runner.os == 'Linux'
-        run: pnpm run check
-
-      - name: Test browser handoff
-        if: runner.os == 'Linux'
-        run: node --test browser/chrome/test/handoff.test.mjs
-
-      - name: Build frontend assets
-        run: pnpm run build
-
-      - name: Test native Rust workspace
-        run: cargo test --workspace --locked
+      - uses: ./.github/actions/verify-app
 
       - name: Delete this job's toolchain and build
         if: always() && runner.os != 'Windows'

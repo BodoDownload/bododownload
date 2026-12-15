@@ -55,8 +55,8 @@ For isolated development, set `BODODOWNLOAD_DEV_DATA_DIR` to a separate director
 Pull requests run the [Verify](.github/workflows/verify.yml) and [Package](.github/workflows/package.yml)
 workflows on GitHub-hosted Linux, macOS and Windows runners: they check the frontend and the Chrome
 handoff, test the Rust workspace, and build a test installer for every platform plus an Android APK.
-Pushes to `main` run on the team's own Mac mini, which also launches the APK in an emulator.
-Releases are described in [docs/release.md](docs/release.md).
+Every push to `main` queues a [signed release](docs/release.md) on Montana. The workflow
+increments the patch version and publishes only after the app checks and builds succeed.
 
 ## Design and performance
 

@@ -1,4 +1,4 @@
-# Google Play production releases
+# Google Play releases
 
 The [release workflow](release.md) uses the signed Android App Bundle
 for `com.bybodo.bododownload`. A production submission requests a full rollout after approval.
@@ -18,11 +18,15 @@ enabled, an approved release still needs someone to publish it in Play Console.
    to BodoDownload, granting app information access and **Release to production, exclude
    devices, and use Play App Signing**.
 3. Verify the [keyless Google connection](release.md#google-authorization). The workflow requests
-   a short-lived Android Publisher token for the `play` environment.
+   a short-lived Android Publisher token for the `play` environment. To keep internal testing
+   current while finishing the public listing, grant **Release apps to testing tracks** for
+   BodoDownload and set `PLAY_INTERNAL_READY` to `true` after the first internal release.
+   This uses the existing internal track and tester list. If Play cannot identify exactly
+   one internal track, the upload stops.
 4. In **Publishing overview**, clear any unrelated changes ready to send for review. Set the
    GitHub Actions repository variable `PLAY_PRODUCTION_READY` to `true` to enable production
-   submissions. Turn it off before staging unrelated Console work and leave it off until
-   those changes are cleared.
+   submissions. Production takes precedence over internal testing. Disable both variables
+   before staging unrelated Console work and leave them off until those changes are cleared.
 
 **Google batches changes.** [Committing an edit](https://developers.google.com/android-publisher/concurrency-considerations)
 also submits changes ready for review from the Console. The API can identify pending releases

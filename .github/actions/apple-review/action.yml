@@ -8,7 +8,7 @@ inputs:
     description: Numeric release version without the v prefix
     required: true
   mode:
-    description: release or retry
+    description: upload, release or retry
     default: release
 outputs:
   status:
@@ -33,7 +33,7 @@ runs:
         node scripts/apple-review.mjs "$PLATFORM" "$VERSION" "$MODE"
 
     - name: Remove signing material and build outputs
-      if: always() && inputs.mode == 'release'
+      if: always() && inputs.mode != 'retry'
       shell: bash
       run: |
         set -euo pipefail

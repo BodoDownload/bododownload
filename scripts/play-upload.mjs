@@ -29,7 +29,7 @@ async function request(url, method, headers, body) {
     if (response.status === 401) {
       hint = 'Check PLAY_ACCESS_TOKEN and the runner clock.';
     } else if (response.status === 403) {
-      hint = 'Enable the Google Play Developer API and grant the service account production access to BodoDownload.';
+      hint = 'Check the Google Play Developer API and service account access to this track for BodoDownload.';
     } else if (response.status === 404) {
       hint = 'Check the app package, Play Console setup and service account access. See docs/google-play.md.';
     } else if (/changesNotSentForReview/.test(message)) {
@@ -87,8 +87,8 @@ function reviewState(releases, track, code) {
 }
 
 // A commit can include changes from other tracks. Check all visible releases before uploading.
-async function checkPending(play, edit, track, code, releases) {
-  const { tracks } = await play('GET', edit + '/tracks');
+async function checkPending(play, edit, track, code, releases, knownTracks) {
+  const tracks = knownTracks ?? (await play('GET', edit + '/tracks')).tracks;
   if (!tracks?.some(t => t.track === track)) throw new Error('Cannot find ' + track + ' in Play Console.');
   for (const entry of tracks) {
     const current = entry.track === track ? releases : await listReleases(play, entry.track);
@@ -122,8 +122,7 @@ function parseRelease(args) {
   if (!code || code > 2100000000) throw new Error('Invalid Android version code for ' + tag);
   const bundle = readFileSync(file);
   if (!bundle.length) throw new Error('Empty Android App Bundle.');
-  // Google calls the internal testing track "qa".
-  return { tag, track: track === 'internal' ? 'qa' : track, code, bundle };
+  return { tag, track, code, bundle };
 }
 
 export async function upload(args, accessToken, pause = sleep) {
@@ -140,13 +139,22 @@ export async function upload(args, accessToken, pause = sleep) {
       return Math.max(0, ...bundles.concat(apks).map(b => b.versionCode));
     }
 
-    const { tag, track, code, bundle } = release;
+    const { tag, code, bundle } = release;
+    let { track } = release;
+    let tracks;
+    if (track === 'internal') {
+      // Play documents "qa". Use the exact internal track ID returned for this app.
+      ({ tracks } = await play('GET', edit + '/tracks'));
+      const ids = tracks?.filter(t => t.track === 'internal' || t.track === 'qa');
+      if (ids?.length !== 1) throw new Error('Expected one internal testing track in Play Console.');
+      track = ids[0].track;
+    }
     const label = 'Google Play ' + track + ' ' + tag + ' (build ' + code + ')';
     const sha256 = createHash('sha256').update(bundle).digest('hex');
     const existing = bundles.find(b => b.versionCode === code);
     const current = await listReleases(play, track);
     const state = reviewState(current, track, code);
-    if (!state) await checkPending(play, edit, track, code, current);
+    if (!state) await checkPending(play, edit, track, code, current, tracks);
     if (state && !existing) throw new Error('Cannot confirm the SHA-256 of the existing release. Check the AAB in Play Console.');
     const artifact = existing ?? await play('POST', '/upload' + edit + '/bundles?uploadType=media',
       bundle, { 'Content-Type': 'application/octet-stream' });

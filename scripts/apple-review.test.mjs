@@ -65,6 +65,20 @@ test('release build numbers increase across patch and minor rollovers', () => {
 });
 
 for (const platform of ['ios', 'macos']) {
+  test(platform + ' upload alone never sets encryption, edits a listing or starts review', async () => {
+    const { run, replies, writes, build } = fixture(platform);
+    replies['GET builds'].data = [];
+    let deliveries = 0;
+    const options = { mode: 'upload', env: {}, deliver() {
+      deliveries++;
+      replies['GET builds'].data = [build];
+    } };
+    assert.equal((await run(options)).status, 'uploaded');
+    assert.equal((await run(options)).status, 'uploaded');
+    assert.equal(deliveries, 1);
+    assert.deepEqual(writes, {});
+  });
+
   test(platform + ' uploads once, observes processing, attaches the exact build and submits for review', async () => {
     const { run, replies, writes, build, upload } = fixture(platform);
     replies['GET builds'].data = [];

@@ -228,8 +228,8 @@ async function review(api, platform, version, build, env) {
 }
 
 export async function runReview({ api, platform, version, mode, env, deliver = upload, pause = sleep, now = Date.now }) {
-  check(Object.hasOwn(platforms, platform) && ['release', 'retry'].includes(mode), 'Invalid Apple platform or mode');
-  check(['true', 'false'].includes(env.APPLE_USES_NON_EXEMPT_ENCRYPTION),
+  check(Object.hasOwn(platforms, platform) && ['upload', 'release', 'retry'].includes(mode), 'Invalid Apple platform or mode');
+  check(mode === 'upload' || ['true', 'false'].includes(env.APPLE_USES_NON_EXEMPT_ENCRYPTION),
     'Set APPLE_USES_NON_EXEMPT_ENCRYPTION to the team’s approved true or false answer');
   const build = buildNumber(version);
   const os = platforms[platform];
@@ -238,14 +238,19 @@ export async function runReview({ api, platform, version, mode, env, deliver = u
   const lookup = () => findBuild(api, os, version, build);
   let current = await lookup();
   if (current.state === 'ABSENT') {
-    check(mode === 'release', 'No matching Apple delivery for retry');
+    check(mode !== 'retry', 'No matching Apple delivery for retry');
     await deliver(platform, version, build);
     current = await lookup();
   }
   const start = now();
   for (;;) {
     console.log(os, version, 'build', build, 'Apple state', current.state);
-    if (current.record) return review(api, os, version, current.record, env);
+    if (current.record) {
+      if (mode === 'upload') {
+        return { status: 'uploaded', detail: 'Apple processed build ' + build + '. Review is on hold pending store setup.' };
+      }
+      return review(api, os, version, current.record, env);
+    }
     if (now() - start >= 600000) {
       check(current.state !== 'ABSENT', 'Apple accepted the upload but no matching delivery record appeared');
       return { status: 'deferred', detail: 'Apple is still processing build ' + build + ' (' + current.state + ')' };

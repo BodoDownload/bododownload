@@ -27,6 +27,7 @@ function release(state, versionCode = 1002) {
 
 function fixture(t, {
   bundles = [], states = [[], [release('IN_REVIEW')]], error, uploaded = bundle, beta = [], production = [],
+  internal = [],
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'play-upload-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -44,18 +45,21 @@ function fixture(t, {
     if (path === edit + '/bundles') return Response.json({ bundles });
     if (path === edit + '/apks') return Response.json({ apks: [{ versionCode: 1300 }] });
     if (path === edit + '/tracks') {
-      return Response.json({ tracks: [{ track: 'production', releases: production }, { track: 'beta' }] });
+      return Response.json({ tracks: [{ track: 'production', releases: production }, { track: 'beta' }, ...internal.map(track => ({ track }))] });
     }
     if (path === app + '/tracks/beta/releases') return Response.json({ releases: beta });
-    if (path === releases) return Response.json({ releases: states.shift() });
+    if (path === releases) return Response.json({ releases: internal.length ? [] : states.shift() });
+    if (internal.length && path === app + '/tracks/' + internal[0] + '/releases') {
+      return Response.json({ releases: states.shift() });
+    }
     if (path === media) {
       assert.deepEqual(Buffer.from(await req.arrayBuffer()), payload);
       return Response.json(uploaded);
     }
-    if (path === track) {
+    if (path === edit + '/tracks/' + (internal[0] ?? 'production')) {
       const data = await req.json();
       assert.deepEqual(data, {
-        track: 'production', releases: [{ name: 'v0.1.2', versionCodes: ['1002'], status: 'completed' }],
+        track: internal[0] ?? 'production', releases: [{ name: 'v0.1.2', versionCodes: ['1002'], status: 'completed' }],
       });
       return Response.json(data);
     }
@@ -67,7 +71,24 @@ function fixture(t, {
     assert.fail('unexpected Play request');
   });
   const run = (args = [file, 'v0.1.2', 'production'], accessToken = token) => upload(args, accessToken, async () => {});
-  return { run, calls };
+  return { run, calls, file };
+}
+
+for (const id of ['qa', 'internal']) {
+  test('targets only the internal track returned by Play (' + id + ')', async t => {
+    const { run, calls, file } = fixture(t, { internal: [id], states: [[], [{ ...release('PUBLISHED'), track: id }]] });
+    assert.match(await run([file, 'v0.1.2', 'internal']), /PUBLISHED/);
+    assert.deepEqual(calls.filter(c => c.startsWith('PUT ')), ['PUT ' + edit + '/tracks/' + id]);
+  });
+}
+
+for (const internal of [[], ['qa', 'internal']]) {
+  test('never substitutes production for an ambiguous or absent internal track ' + internal.length, async t => {
+    const { run, calls, file } = fixture(t, { internal });
+    await assert.rejects(run([file, 'v0.1.2', 'internal']), /one internal testing track/);
+    assert.ok(!calls.includes('POST ' + media));
+    assert.equal(calls.at(-1), 'DELETE ' + edit);
+  });
 }
 
 test('submits the signed AAB, then waits for the right build in the Play lifecycle API', async t => {

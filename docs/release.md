@@ -100,7 +100,8 @@ keys securely before adding secrets. GitHub does not show secret values again.
 | `MACOS_DEVID_P12_BASE64`, `MACOS_DEVID_P12_PASSWORD` | secrets | The Developer ID Application certificate and key as a .p12 |
 | `MACOS_NOTARY_KEY_BASE64`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER_ID` | secrets | App Store Connect API key for notarization |
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | secrets | BodoDownload’s upload key |
-| `PLAY_PRODUCTION_READY` | variable | Enable automatic production submissions after Play Console setup |
+| `PLAY_INTERNAL_READY` | variable | Deliver to the app's internal testing track when set to `true` |
+| `PLAY_PRODUCTION_READY` | variable | Switch delivery to production after Play Console setup. Takes precedence over internal testing |
 
 ### Windows signing
 
@@ -143,9 +144,10 @@ An older waiting build can be superseded. For a repair, run `gh workflow run sto
   A policy warning, rejection, unexpected item or staged submission stops the job. It never
   cancels a review. Do not edit a draft on the same item while a release runs.
 - **[Google Play](google-play.md)** checks the SHA-256 digest of the public AAB before
-  uploading it to production. Complete the initial Play Console setup first.
-- **[Apple](apple-review.md)** signs iPhone and iPad together and macOS separately. The
-  scheduled check reconciles existing uploads. A new build needs a release or repair run.
+  uploading it to the configured track. Production requires separate activation.
+- **[Apple](apple-review.md)** signs iPhone and iPad together and macOS separately. With signing
+  configured, every release uploads builds. Review waits for the export answer and release notes.
+  Scheduled checks resume review for existing uploads. A new build needs a release or repair run.
 - **[Microsoft Store](microsoft-store.md)** uses a separate signed installer containing
   the offline WebView2 runtime. The direct update stays small.
 

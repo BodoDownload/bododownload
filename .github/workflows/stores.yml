@@ -44,8 +44,10 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       chrome: ${{ steps.plan.outputs.chrome }}
       play: ${{ steps.plan.outputs.play }}
+      play_track: ${{ steps.plan.outputs.play_track }}
       microsoft: ${{ steps.plan.outputs.microsoft }}
       apple: ${{ steps.plan.outputs.apple }}
+      apple_mode: ${{ steps.plan.outputs.apple_mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,9 +59,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXPECTED: ${{ github.event.workflow_run.head_sha }}
           ONLY: ${{ inputs.only || 'all' }}
-          PLAY: ${{ vars.PLAY_PRODUCTION_READY == 'true' }}
+          PLAY_TRACK: ${{ vars.PLAY_PRODUCTION_READY == 'true' && 'production' || vars.PLAY_INTERNAL_READY == 'true' && 'internal' || '' }}
           MICROSOFT: ${{ vars.MICROSOFT_STORE_TENANT_ID != '' && vars.MICROSOFT_STORE_CLIENT_ID != '' && vars.MICROSOFT_STORE_SELLER_ID != '' && vars.MICROSOFT_STORE_PRODUCT_ID != '' && secrets.MICROSOFT_STORE_CLIENT_SECRET != '' }}
-          APPLE: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_BASE64 != '' && secrets.APPLE_DISTRIBUTION_P12_BASE64 != '' && secrets.APPLE_DISTRIBUTION_P12_PASSWORD != '' && vars.APPLE_WHATS_NEW != '' && (vars.APPLE_USES_NON_EXEMPT_ENCRYPTION == 'true' || vars.APPLE_USES_NON_EXEMPT_ENCRYPTION == 'false') }}
+          APPLE: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_BASE64 != '' && secrets.APPLE_DISTRIBUTION_P12_BASE64 != '' && secrets.APPLE_DISTRIBUTION_P12_PASSWORD != '' }}
+          APPLE_REVIEW: ${{ vars.APPLE_WHATS_NEW != '' && (vars.APPLE_USES_NON_EXEMPT_ENCRYPTION == 'true' || vars.APPLE_USES_NON_EXEMPT_ENCRYPTION == 'false') }}
           IOS: ${{ secrets.IOS_APP_STORE_PROFILE_BASE64 != '' }}
           MACOS: ${{ secrets.MAC_APP_STORE_PROFILE_BASE64 != '' && secrets.MAC_INSTALLER_P12_BASE64 != '' && secrets.MAC_INSTALLER_P12_PASSWORD != '' }}
         run: |
@@ -75,12 +78,19 @@ jobs:
           fi
           printf 'tag=%s\nversion=%s\nsha=%s\n' "$tag" "${tag#v}" "$sha" >> "$GITHUB_OUTPUT"
           echo "## Store submissions for $tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "play_track=$PLAY_TRACK" >> "$GITHUB_OUTPUT"
+          mode=upload
+          if [[ "$APPLE_REVIEW" == true ]]; then
+            mode=release
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then mode=retry; fi
+          fi
+          echo "apple_mode=$mode" >> "$GITHUB_OUTPUT"
           apple='[]'
           for store in chrome play microsoft ios macos; do
             family="$store"
             case "$store" in
               chrome) ready=true ;;
-              play) ready="$PLAY" ;;
+              play) ready=false; if [[ -n "$PLAY_TRACK" ]]; then ready=true; fi ;;
               microsoft) ready="$MICROSOFT" ;;
               ios) family=apple; ready="$IOS" ;;
               macos) family=apple; ready="$MACOS" ;;
@@ -91,7 +101,14 @@ jobs:
               echo "- $store — setup incomplete, no submission" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
-            echo "- $store — configured" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$family" == apple && "$mode" == upload ]]; then
+              echo "- $store — upload only, review requires export compliance and release notes" >> "$GITHUB_STEP_SUMMARY"
+              if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then continue; fi
+            elif [[ "$store" == play ]]; then
+              echo "- play — $PLAY_TRACK track" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $store — configured" >> "$GITHUB_STEP_SUMMARY"
+            fi
             if [[ "$family" == apple ]]; then
               apple="$(jq -c --arg store "$store" '. + [$store]' <<< "$apple")"
             else
@@ -183,11 +200,12 @@ jobs:
           export_environment_variables: false
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-      - name: Submit the bundle for production review
+      - name: Deliver the bundle to the selected Play track
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PLAY_TRACK: ${{ needs.plan.outputs.play_track }}
         run: |
-          node scripts/play-upload.mjs "$RUNNER_TEMP/release.aab" "$TAG" production || {
+          node scripts/play-upload.mjs "$RUNNER_TEMP/release.aab" "$TAG" "$PLAY_TRACK" || {
             result=$?
             if [[ "$result" != 75 ]]; then exit "$result"; fi
             echo "::warning::Play has a pending release. The scheduled run will retry."
@@ -220,7 +238,7 @@ jobs:
           package-manager-cache: false
       - uses: ./.github/actions/apple-review
         with:
-          mode: ${{ github.event_name == 'schedule' && 'retry' || 'release' }}
+          mode: ${{ needs.plan.outputs.apple_mode }}
           platform: ${{ matrix.platform }}
           version: ${{ needs.plan.outputs.version }}
         env:

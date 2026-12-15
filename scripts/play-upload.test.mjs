@@ -27,7 +27,7 @@ function release(state, versionCode = 1002) {
 
 function fixture(t, {
   bundles = [], states = [[], [release('IN_REVIEW')]], error, uploaded = bundle, beta = [], production = [],
-  internal = [], productionResponse,
+  internal = [], productionResponse, internalStatus, active = [], committed, committedBundle = bundle,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'play-upload-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -41,15 +41,19 @@ function fixture(t, {
     const path = req.url.slice(server.length);
     assert.equal(req.url, server + path);
     calls.push(req.method + ' ' + path);
-    if (path === edits) return Response.json({ id: '123' });
+    if (path === edits) return Response.json({ id: calls.includes('POST ' + commit) ? '456' : '123' });
+    if (path === edits + '/456/tracks') return Response.json({ tracks: [{ track: internal[0], releases: committed }] });
+    if (path === edits + '/456/bundles') return Response.json({ bundles: [committedBundle] });
+    if (path === edits + '/456' && req.method === 'DELETE') return new Response(null, { status: 204 });
     if (path === edit + '/bundles') return Response.json({ bundles });
     if (path === edit + '/apks') return Response.json({ apks: [{ versionCode: 1300 }] });
     if (path === edit + '/tracks') {
-      return Response.json({ tracks: [{ track: 'production', releases: production }, { track: 'beta' }, ...internal.map(track => ({ track }))] });
+      return Response.json({ tracks: [{ track: 'production', releases: production }, { track: 'beta' }, ...internal.map(track => ({ track, releases: active }))] });
     }
     if (path === app + '/tracks/beta/releases') return Response.json({ releases: beta });
     if (path === releases) return productionResponse ?? Response.json({ releases: internal.length ? [] : states.shift() });
     if (internal.length && path === app + '/tracks/' + internal[0] + '/releases') {
+      if (internalStatus) return Response.json({ error: {} }, { status: internalStatus });
       return Response.json({ releases: states.shift() });
     }
     if (path === media) {
@@ -81,6 +85,55 @@ for (const id of ['qa', 'internal']) {
     assert.deepEqual(calls.filter(c => c.startsWith('PUT ')), ['PUT ' + edit + '/tracks/' + id]);
   });
 }
+
+const completed = code => [{ status: 'completed', versionCodes: [String(code)] }];
+const denied = { internal: ['internal'], internalStatus: 403 };
+test('a denied internal status read checks the committed track and bundle in a new edit', async t => {
+  const { run, calls, file } = fixture(t, {
+    ...denied, active: completed(1001), committed: completed(1002), productionResponse: new Response('', { status: 403 }),
+  });
+  assert.match(await run([file, 'v0.1.2', 'internal']), /active on the internal track .*review status unavailable/);
+  assert.deepEqual(calls.slice(-6), ['POST ' + commit, 'GET ' + app + '/tracks/internal/releases',
+    'POST ' + edits, 'GET ' + edits + '/456/tracks',
+    'GET ' + edits + '/456/bundles', 'DELETE ' + edits + '/456']);
+  assert.equal(calls.filter(c => c === 'POST ' + media).length, 1);
+});
+
+test('an existing internal build with a matching hash needs no new commit on status 403', async t => {
+  const { run, calls, file } = fixture(t, { ...denied, active: completed(1002), bundles: [bundle] });
+  assert.match(await run([file, 'v0.1.2', 'internal']), /already active on the internal track/);
+  assert.ok(!calls.some(c => c.startsWith('PUT ') || c === 'POST ' + media || c === 'POST ' + commit));
+});
+
+for (const [why, options, expected] of [
+  ['a newer release', { active: completed(1003) }, /newer build/],
+  ['a draft', { active: [{ status: 'draft', versionCodes: ['1001'] }] }, /draft/],
+  ['a different bundle', { active: completed(1002), bundles: [{ ...bundle, sha256: 'different' }] }, /SHA-256/],
+  ['no bundle', { active: completed(1002) }, /SHA-256/],
+  ['an occupied production track', { production: completed(1001), productionResponse: new Response('', { status: 403 }) }, /403/],
+  ['an expired token', { internalStatus: 401 }, /401/],
+]) {
+  test('internal verification blocks ' + why, async t => {
+    const { run, file, calls } = fixture(t, { ...denied, ...options });
+    await assert.rejects(run([file, 'v0.1.2', 'internal']), expected);
+    assert.ok(!calls.some(c => c.startsWith('PUT ') || c === 'POST ' + media || c === 'POST ' + commit));
+  });
+}
+
+for (const options of [{ committed: completed(1001) }, { committed: completed(1002), committedBundle: { ...bundle, sha256: 'other' } }]) {
+  test('the requested rollout is insufficient without a matching active track and SHA-256', async t => {
+    const { run, file, calls } = fixture(t, { ...denied, ...options });
+    await assert.rejects(run([file, 'v0.1.2', 'internal']), /does not match/);
+    assert.equal(calls.at(-1), 'DELETE ' + edits + '/456');
+    assert.equal(calls.filter(c => c === 'POST ' + commit).length, 1);
+  });
+}
+
+test('denied production lifecycle reads still stop the release', async t => {
+  const { run, calls } = fixture(t, { productionResponse: new Response('', { status: 403 }) });
+  await assert.rejects(run(), /403/);
+  assert.equal(calls.at(-1), 'DELETE ' + edit);
+});
 
 for (const body of ['', 'null', null]) {
   test('accepts an empty release list for unused production (' + JSON.stringify(body) + ')', async t => {

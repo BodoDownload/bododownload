@@ -41,9 +41,14 @@ earlier release is in review or awaiting publication, it defers the submission. 
 with `ERROR_IF_IN_REVIEW` also protects a review that starts after the initial check.
 
 The job checks the [release lifecycle](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases)
-for the exact Android version code. Success means Play reports `IN_REVIEW`,
-`APPROVED_NOT_PUBLISHED` or `PUBLISHED`. The track's `completed` rollout setting alone
-cannot establish that Google received the submission.
+for the exact Android version code. Production requires Play to report `IN_REVIEW`,
+`APPROVED_NOT_PUBLISHED` or `PUBLISHED`.
+
+For internal testing only, Play can accept the bundle and return HTTP 403 on the
+release status request. In that case, the job reads the [active track](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.tracks)
+and the bundle SHA-256 from a fresh edit and discards that edit. It reports internal
+delivery with review status unavailable only when both the completed rollout's sole
+version code and the bundle digest match. It never repeats a matching upload.
 
 ## Retries and failures
 

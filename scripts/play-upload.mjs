@@ -9,6 +9,7 @@ const edits = app + '/edits';
 const json = { 'Content-Type': 'application/json' };
 
 export class Deferred extends Error {}
+class ReleaseListDenied extends Error {}
 
 // Only print known diagnostics. Google errors can echo credentials or other request fields.
 async function request(url, method, headers, body) {
@@ -53,7 +54,11 @@ async function request(url, method, headers, body) {
     } else if (response.status === 409 || response.status === 429 || response.status >= 500) {
       hint = 'Retry this job with the same signed AAB.';
     }
-    throw new Error(method + ' ' + url + ' returned HTTP ' + response.status + '. ' + hint);
+    const detail = method + ' ' + url + ' returned HTTP ' + response.status + '. ' + hint;
+    if (response.status === 403 && method === 'GET' && url.endsWith('/releases')) {
+      throw new ReleaseListDenied(detail);
+    }
+    throw new Error(detail);
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid response from ' + url);
   return data;
@@ -68,12 +73,48 @@ function publisher(access_token) {
 }
 
 // Track status "completed" requests full rollout. Only releases.list reports review state.
-async function listReleases(play, track) {
-  const { releases = [] } = await play('GET', app + '/tracks/' + encodeURIComponent(track) + '/releases');
+async function listReleases(play, track, allowUnavailable = false) {
+  const path = app + '/tracks/' + encodeURIComponent(track) + '/releases';
+  const response = await play('GET', path).catch(error => {
+    if (allowUnavailable && error instanceof ReleaseListDenied) return null;
+    throw error;
+  });
+  if (response === null) return null;
+  const { releases = [] } = response;
   if (!Array.isArray(releases) || releases.some(r => r.track !== track || !r.releaseLifecycleState)) {
     throw new Error('Unexpected response listing Play releases.');
   }
   return releases;
+}
+
+// Internal testing can be verified independently of the review API. Read only
+// the committed track from a fresh edit, never the response to our own PUT.
+function internalCode(tracks, track) {
+  const matching = tracks?.filter(t => t.track === track);
+  if (matching?.length !== 1) throw new Error('Cannot identify the internal testing track.');
+  const { releases = [] } = matching[0];
+  if (Array.isArray(releases) && !releases.length) return 0;
+  const [active] = releases;
+  if (releases.length !== 1 || active.status !== 'completed' || !Array.isArray(active.versionCodes)
+      || active.versionCodes.length !== 1 || !/^[1-9]\d{0,9}$/.test(active.versionCodes[0])) {
+    throw new Error('Expected one completed internal release. Check for draft or staged builds.');
+  }
+  return Number(active.versionCodes[0]);
+}
+
+async function verifyInternalCommit(play, track, code, sha256) {
+  const { id } = await play('POST', edits, '{}', json);
+  if (!id) throw new Error('Could not verify the committed internal track.');
+  const edit = edits + '/' + encodeURIComponent(id);
+  try {
+    const { tracks } = await play('GET', edit + '/tracks');
+    const { bundles = [] } = await play('GET', edit + '/bundles');
+    if (internalCode(tracks, track) !== code || !bundles.some(b => b.versionCode === code && b.sha256 === sha256)) {
+      throw new Error('Internal track or SHA-256 does not match the committed build. Check Play Console.');
+    }
+  } finally {
+    await play('DELETE', edit);
+  }
 }
 
 function reviewState(releases, track, code) {
@@ -101,8 +142,10 @@ async function checkPending(play, edit, track, code, releases, knownTracks) {
   const tracks = knownTracks ?? (await play('GET', edit + '/tracks')).tracks;
   if (!tracks?.some(t => t.track === track)) throw new Error('Cannot find ' + track + ' in Play Console.');
   for (const entry of tracks) {
-    const current = entry.track === track ? releases : await listReleases(play, entry.track);
-    for (const release of current) {
+    // Only internal delivery has knownTracks. An occupied unrelated track always requires review data.
+    const current = entry.track === track ? releases
+      : await listReleases(play, entry.track, !!knownTracks && !entry.releases?.length);
+    for (const release of current ?? []) {
       switch (release.releaseLifecycleState) {
         case 'RELEASE_LIFECYCLE_STATE_PUBLISHED': break;
         case 'RELEASE_LIFECYCLE_STATE_IN_REVIEW':
@@ -118,7 +161,7 @@ async function checkPending(play, edit, track, code, releases, knownTracks) {
     if (entry.track === track && entry.releases?.some(r => r.versionCodes?.some(v => Number(v) >= code))) {
       throw new Error('Play already has this or a newer build on the track. Check Publishing overview before retrying.');
     }
-    if (!current.length && entry.releases?.length) {
+    if (current?.length === 0 && entry.releases?.length) {
       throw new Error('Play lists releases on ' + entry.track + ' but did not return their review status.');
     }
   }
@@ -165,8 +208,12 @@ export async function upload(args, accessToken, pause = sleep) {
     const label = 'Google Play ' + track + ' ' + tag + ' (build ' + code + ')';
     const sha256 = createHash('sha256').update(bundle).digest('hex');
     const existing = bundles.find(b => b.versionCode === code);
-    const current = await listReleases(play, track);
-    const state = reviewState(current, track, code);
+    const internal = release.track === 'internal';
+    const delivered = 'active on the internal track (SHA-256 verified, review status unavailable)';
+    const current = await listReleases(play, track, internal);
+    const state = current === null
+      ? (internalCode(tracks, track) === code ? delivered : undefined)
+      : reviewState(current, track, code);
     if (!state) await checkPending(play, edit, track, code, current, tracks);
     if (state && !existing) throw new Error('Cannot confirm the SHA-256 of the existing release. Check the AAB in Play Console.');
     const artifact = existing ?? await play('POST', '/upload' + edit + '/bundles?uploadType=media',
@@ -185,7 +232,12 @@ export async function upload(args, accessToken, pause = sleep) {
     // Allow the separate lifecycle endpoint a short propagation delay. Never replay a commit.
     for (const delay of [0, 2000, 5000, 10000]) {
       if (delay) await pause(delay);
-      const result = reviewState(await listReleases(play, track), track, code);
+      const latest = await listReleases(play, track, internal);
+      if (latest === null) {
+        await verifyInternalCommit(play, track, code, sha256);
+        return label + ' ' + delivered;
+      }
+      const result = reviewState(latest, track, code);
       if (result) return label + ' ' + result;
     }
     throw new Error(label + ' committed, but review is unconfirmed. Check Publishing overview and retry this job.');

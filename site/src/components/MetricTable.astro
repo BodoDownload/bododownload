@@ -1,22 +1,20 @@
 ---
 import { apps, type Metric } from '../windowsComparison';
 import { advantage } from '../benchmarks';
-import Glyph from './Glyph.astro';
 
 interface Props {
   caption: string;
   groups: { label?: string; rows: Metric[] }[];
-  higher?: boolean;
 }
-const { caption, groups, higher = false } = Astro.props;
+const { caption, groups } = Astro.props;
 const format = (n: number, unit: Metric['unit']) =>
   unit === 'count' ? n.toLocaleString('en-US') : n.toFixed(unit === 's' ? 3 : 2);
 ---
-<table class:list={{ higher }}>
+<table>
   <caption class="sr">{caption}</caption>
   <thead>
     <tr>
-      <th scope="col"><span class="direction"><Glyph name="down" />{higher ? 'Higher' : 'Lower'} is better</span></th>
+      <th scope="col">Metric</th>
       {apps.map(app => <th scope="col">{app}</th>)}
     </tr>
   </thead>
@@ -24,16 +22,20 @@ const format = (n: number, unit: Metric['unit']) =>
     <tbody>
       {group.label && <tr><th scope="rowgroup" colspan={apps.length + 1}>{group.label}</th></tr>}
       {group.rows.map(({ label, unit, values }) => {
-        const edge = advantage(values, higher);
+        const edge = advantage(values, unit === 'MiB/s');
+        const best = unit === 'MiB/s' ? Math.max(...values) : Math.min(...values);
+        const close = !edge || edge.close;
         return (
           <tr>
             <th scope="row">
               <span>{label}{unit !== 'count' && <small class="row-unit"> ({unit})</small>}</span>
-              {edge && <span aria-hidden="true" class="row-change">{apps[edge.winner]} <span>{edge.percent}% better</span></span>}
+              <span aria-hidden="true" class:list={['row-change', { close }]}>
+                {edge ? <>{apps[edge.winner]} <span>{edge.percent}% better</span></> : 'Tie'}
+              </span>
             </th>
-            {values.map((value, i) => (
-              <td class:list={{ best: edge?.winner === i }}>
-                {edge?.winner === i && <span class="change">{edge.percent}% <span>better</span></span>}
+            {values.map(value => (
+              <td class:list={{ best: value === best, close }}>
+                {value === best && <span class="change">{edge ? <>{edge.percent}% <span>better</span></> : 'Tie'}</span>}
                 <span class="reading">{format(value, unit)}{unit !== 'count' && <small>{' '}{unit}</small>}</span>
               </td>
             ))}
@@ -69,9 +71,6 @@ const format = (n: number, unit: Metric['unit']) =>
     font-weight: 570;
     font-size: clamp(14px, 1.35vw, 17px);
   }
-  .direction { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
-  .direction :global(svg) { width: 1em; stroke-width: 2.4; }
-  .higher :global(svg) { rotate: 180deg; }
   thead th:not(:first-child), td { width: 19.5%; text-align: right; white-space: nowrap; }
   tbody tr { border-top: 1px solid var(--rule); }
   tbody th, td { padding: .5em 0; }
@@ -86,6 +85,7 @@ const format = (n: number, unit: Metric['unit']) =>
     letter-spacing: -.01em;
     vertical-align: .1em;
   }
+  td.best.close, .close .change, .row-change.close { color: var(--soft); font-weight: 500; }
   small { font-size: .82em; font-weight: 500; }
   @media (max-width: 1199px) {
     .change { display: inline-block; vertical-align: middle; line-height: 1.05; }
@@ -98,7 +98,8 @@ const format = (n: number, unit: Metric['unit']) =>
     tr { display: grid; grid-template-columns: 1.35fr .8fr .9fr .95fr; align-items: baseline; }
     thead { z-index: 1; }
     thead th { padding-block: 2px 8px; font-size: clamp(11px, 3vw, 16px); }
-    thead th:first-child { padding-top: 10px; }
+    thead th:first-child { position: absolute; clip-path: inset(50%); }
+    thead th { padding-top: 10px; }
     th:first-child { grid-column: 1/-1; }
     tbody th { display: flex; justify-content: space-between; gap: 6px; padding: .82em 0 .2em; font-size: .92em; }
     th[scope="rowgroup"] { padding-bottom: .65em; }

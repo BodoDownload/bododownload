@@ -39,7 +39,7 @@ const tests = benchmarks[against];
       </p>
       {test.label === '32 MiB/s shared limit'
         ? <p class="ratio">The server takes at least 8 seconds to send this file, even with a perfect client.</p>
-        : test.rows[0].edge && <p class="ratio">BodoDownload delivered {test.throughput.toFixed(2)}× the throughput of {rival}.</p>}
+        : test.rows[0].edge && !test.rows[0].edge.close && <p class="ratio">BodoDownload delivered {test.throughput.toFixed(2)}× the throughput of {rival}.</p>}
       <table>
         <thead>
           <tr>
@@ -56,7 +56,8 @@ const tests = benchmarks[against];
                 <td>
                   <span class="client" aria-hidden="true">{i ? rival : 'BodoDownload'}</span>
                   {value.text}
-                  {row.edge?.winner === i && <small>{row.edge.percent}% <span>better</span></small>}
+                  {!row.edge && <small class="close">Tie</small>}
+                  {row.edge?.winner === i && <small class:list={{ close: row.edge.close }}>{row.edge.percent}% <span>better</span></small>}
                   <span class="track" aria-hidden="true"><i style={{width: value.width}}></i></span>
                 </td>
               ))}
@@ -66,7 +67,7 @@ const tests = benchmarks[against];
       </table>
     </div>
   ))}
-  <p class="key">Lower is better in every row. Differences within 5% count as ties.</p>
+  <p class="key">Gaps within 5% are close.</p>
   <details>
     <summary>How we measured</summary>
     {windows ? (
@@ -125,6 +126,7 @@ const tests = benchmarks[against];
   td { width: 28%; font-size: clamp(17px, 1.8vw, 22px); font-weight: 560; letter-spacing: -.025em; }
   td:not(:last-child), tbody th { padding-right: clamp(16px, 4vw, 48px); }
   small { margin-left: .65em; color: #c8d7ab; font-size: .7em; white-space: nowrap; }
+  small.close { color: var(--soft); }
   thead th:nth-child(2) { color: var(--accent); }
   .client { display: none; }
   .track, i { display: block; height: 8px; border-radius: 8px; }

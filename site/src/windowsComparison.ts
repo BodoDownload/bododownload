@@ -32,7 +32,7 @@ function transfer(test: typeof data.internet) {
       return pair[0];
     }));
   const pairedSpeeds: Metric[] = pairs.map((pair, i) => ({
-    label: 'Run ' + (i + 1),
+    label: 'Speed · run ' + (i + 1),
     unit: 'MiB/s',
     values: pair.map(r => r.speed),
   }));
@@ -97,31 +97,17 @@ export const categories = [
 ];
 export const overallGain = mean(categories.map(category => category.gain)).toFixed(1);
 export const highlights = [
+  { ...web.speed, label: 'Internet speed' },
   { ...web.time, label: 'Internet download time' },
-  { ...local.time, label: 'Local download time' },
   { ...web.cpu, label: 'Internet CPU time' },
-  { ...local.cpu, label: 'Local CPU time' },
-  { ...web.io, label: 'App I/O online' },
-  { ...local.io, label: 'App I/O locally' },
   { ...web.ram, label: 'Peak RAM online' },
-  { ...local.ram, label: 'Peak RAM locally' },
-  { ...web.memory, label: 'Peak private memory online' },
-  { ...local.memory, label: 'Peak private memory locally' },
   { ...resting[1], label: 'Idle RAM' },
-  { ...resting[0], label: 'Idle private memory' },
-];
-export const speeds = [
-  { ...web.speed, label: 'Median internet speed' },
-  { ...local.speed, label: 'Median local speed' },
-];
-export const speedTrials = [
-  { label: 'Internet · 797.4 MiB', rows: web.pairedSpeeds },
-  { label: 'Local · 512 MiB', rows: local.pairedSpeeds },
+  { ...local.speed, label: 'Local speed' },
 ];
 export const measurements = [
-  { label: 'Internet download · 797.4 MiB', rows: [web.time, ...web.rows] },
+  { label: 'Internet download · 797.4 MiB', rows: [web.speed, web.time, ...web.pairedSpeeds, ...web.rows] },
   { label: 'Local download · 512 MiB', rows: [
-    local.time,
+    local.speed, local.time, ...local.pairedSpeeds,
     metric(data.local.runs, 6, 'First request to finish', 's', r => r.requestSeconds),
     ...local.rows,
   ] },

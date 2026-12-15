@@ -515,7 +515,6 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 .light { padding: var(--space) 0 44px; }
 .light section + section { margin-top: var(--space); }
 .cmpx-row:last-child { padding-bottom: 0; }
-.cmpx-card .fine a { text-decoration: underline; text-underline-offset: .15em; }
 @media (max-width: 959px) {
   .cmpx-row { grid-template-columns: 1.3fr .9fr .85fr 1fr; gap: 8px 4px; font-size: 15px; }
   .cmpx-row > span:first-child { grid-column: 1/-1; }

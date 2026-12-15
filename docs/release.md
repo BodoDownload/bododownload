@@ -70,6 +70,24 @@ and build the site with matching platform names. For example, run
 Each card links directly to `releases/latest/download/<installer>` on the main repository.
 The browser needs no API call or JavaScript to start the download.
 
+## What's new
+
+Every release lists what changed. [`scripts/whats-new.mjs`](../scripts/whats-new.mjs) reads
+the commits since the previous stable tag that touch the app (`crates`, `src`, `src-tauri`,
+`browser`, `Cargo.*`) and uses their subject lines. Website, docs and CI commits are left out.
+A release without app changes says “Performance and reliability improvements.”
+
+To write a release's notes by hand, add bullet lines to [`store/whats-new.md`](../store/whats-new.md)
+in the same push. They replace the commit subjects for that release only. The same notes go to:
+
+- the GitHub release, above the install instructions, with a link to the full comparison
+- Google Play, in the listing's default language, trimmed to Play's 500 characters
+- App Store What's New for iPhone, iPad and Mac
+
+Each store drops lines that name another platform, which App Review rejects. The Release run
+summary previews the notes before anything is published. Run `node scripts/whats-new.mjs
+github v0.1.7 HEAD` to see them locally.
+
 ## Update policy
 
 The release contains [Tauri update files](https://v2.tauri.app/plugin/updater/) alongside the
@@ -146,7 +164,7 @@ An older waiting build can be superseded. For a repair, run `gh workflow run sto
 - **[Google Play](google-play.md)** checks the SHA-256 digest of the public AAB before
   uploading it to the configured track. Production requires separate activation.
 - **[Apple](apple-review.md)** signs iPhone and iPad together and macOS separately. With signing
-  configured, every release uploads builds. Review waits for the export answer and release notes.
+  configured, every release uploads builds. Review waits for the export answer.
   Scheduled checks resume review for existing uploads. A new build needs a release or repair run.
 - **[Microsoft Store](microsoft-store.md)** uses a separate signed installer containing
   the offline WebView2 runtime. The direct update stays small.

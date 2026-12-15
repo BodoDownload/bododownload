@@ -23,4 +23,6 @@ Keep the persisted state and transfer details consistent across platforms. Put t
 
 For routine BodoDownload changes, verify locally and push the requested changes directly to `main` so CI runs on Montana. Keep unrelated local edits out of the commit. Use a pull request if Farhan asks for one or GitHub requires it. Never force-push or change branch protection. Every push to `main` automatically publishes a signed app release after checks pass, including site-only pushes. Group related changes into one push. Website deployments use Cloudflare Pages separately.
 
+Commit subjects that touch the app become the release's What's New on GitHub, Google Play and the App Store. Write them as what a user gets, and name no other platform in a change that ships everywhere. To word a release by hand, add bullets to `store/whats-new.md` in the same push (see `docs/release.md`).
+
 Never include assistant attribution or co-authored-by trailers in commit messages, PR descriptions, code comments, file headers, or anywhere else.

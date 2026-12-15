@@ -20,6 +20,7 @@ on:
       - .github/workflows/release.yml
       - .github/actions/verify-app/**
       - scripts/next-release*.mjs
+      - scripts/whats-new*.mjs
       - scripts/sign-windows.ps1
       - scripts/package-extension.sh
       - browser/chrome/**
@@ -84,7 +85,7 @@ jobs:
           node-version: '26.12.1'
           package-manager-cache: false
       - name: Test version selection and store submissions
-        run: node --test scripts/next-release.test.mjs scripts/*-review.test.mjs scripts/play-upload.test.mjs scripts/microsoft-store.test.mjs
+        run: node --test scripts/next-release.test.mjs scripts/whats-new.test.mjs scripts/*-review.test.mjs scripts/play-upload.test.mjs scripts/microsoft-store.test.mjs
       - name: Name the release
         id: name
         env:
@@ -116,6 +117,7 @@ jobs:
           fi
           { echo "tag=$REQUESTED"; echo "version=${REQUESTED#v}"; } >> "$GITHUB_OUTPUT"
           echo "Release $REQUESTED (dry run: $DRY_RUN)"
+          { echo "## What's new in $REQUESTED"; echo; node scripts/whats-new.mjs github "$REQUESTED" HEAD; } | tee -a "$GITHUB_STEP_SUMMARY"
 
   android:
     needs: version
@@ -660,7 +662,14 @@ jobs:
         run: |
           title="BodoDownload $TAG"
           if [[ "$TAG" == v0.* ]]; then title="$title (Alpha)"; fi
-          notes="$RUNNER_TEMP/out/notes.md"
+          notes="$RUNNER_TEMP/body.md"
+          {
+            echo "## What's new"; echo
+            node scripts/whats-new.mjs github "$TAG" "$GITHUB_SHA"
+            echo; echo "## Install"; echo
+            cat "$RUNNER_TEMP/out/notes.md"
+          } > "$notes"
+          cat "$notes"
           if draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"; then
             [ "$draft" = true ] || { echo "::error::$TAG is already published."; exit 1; }
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file "$notes"

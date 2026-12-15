@@ -181,7 +181,8 @@ function parseRelease(args) {
   return { tag, track, code, bundle };
 }
 
-export async function upload(args, accessToken, pause = sleep) {
+// Notes go to the listing's default language. Play caps each language at 500 characters.
+export async function upload(args, accessToken, pause = sleep, notes = '') {
   const release = parseRelease(args);
   const play = publisher(accessToken);
   const { id } = await play('POST', edits, '{}', json);
@@ -224,6 +225,15 @@ export async function upload(args, accessToken, pause = sleep) {
     if (state) return label + ' already ' + state;
 
     const releases = [{ name: tag, versionCodes: [String(code)], status: 'completed' }];
+    const text = notes.trim();
+    if (text) {
+      if (text.length > 500) throw new Error('Google Play release notes exceed 500 characters.');
+      const { defaultLanguage } = await play('GET', edit + '/details');
+      if (!/^[a-z]{2,3}(-[A-Za-z0-9]+)*$/.test(defaultLanguage ?? '')) {
+        throw new Error('Google Play returned no default listing language for the release notes.');
+      }
+      releases[0].releaseNotes = [{ language: defaultLanguage, text }];
+    }
     await play('PUT', edit + '/tracks/' + track, JSON.stringify({ track, releases }), json);
     // Also guard against another review starting between preflight and commit.
     await play('POST', edit + ':commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW');
@@ -250,7 +260,7 @@ export async function upload(args, accessToken, pause = sleep) {
 
 if (import.meta.main) {
   try {
-    console.log(await upload(process.argv.slice(2), process.env.PLAY_ACCESS_TOKEN));
+    console.log(await upload(process.argv.slice(2), process.env.PLAY_ACCESS_TOKEN, sleep, process.env.PLAY_RELEASE_NOTES ?? ''));
   } catch (error) {
     console.error(error.message);
     process.exitCode = error instanceof Deferred ? 75 : 1;

@@ -16,8 +16,8 @@ Create a dedicated [team API key](https://developer.apple.com/documentation/apps
 | `MAC_APP_STORE_PROFILE_BASE64` | Mac App Store Connect distribution profile matching the app and certificate |
 | `MAC_INSTALLER_P12_BASE64`, `MAC_INSTALLER_P12_PASSWORD` | Mac Installer Distribution certificate with its private key and export password |
 
-Signing and upload can run before the listing is ready. Leave the export answer or release
-notes unset to upload without submitting for review. This mode waits for Apple to process
+Signing and upload can run before the listing is ready. Leave the export answer unset to
+upload without submitting for review. This mode waits for Apple to process
 the build and leaves the encryption declaration, app version and review queue untouched.
 Complete the listing and confirm the export determination before enabling review. The next
 scheduled check can submit the current upload without rebuilding.
@@ -27,11 +27,10 @@ Use these GitHub Actions variables.
 | Variable | Value |
 | --- | --- |
 | `TAURI_UPDATER_PUBLIC_KEY` | Existing public key for signed minimum-version policies |
-| `APPLE_WHATS_NEW` | Approved, reusable release notes for updates. The action fills blank What's New fields in each localization and preserves existing text. |
 | `APPLE_USES_NON_EXEMPT_ENCRYPTION` | The team's [export compliance determination](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/), explicitly `true` or `false`. There is no default. |
 | `APPLE_ENCRYPTION_DECLARATION_ID` | If applicable, the ID of an approved encryption declaration belonging to this app |
 
-Keep the notes and export answers current when the app changes. Renew expiring certificates and profiles together. Resolve Apple requests for new disclosures, agreements or changes after rejection in App Store Connect.
+The Stores workflow writes What's New from the release's commits ([release notes](release.md#whats-new)) and fills blank What's New fields in each localization. Keep the export answers current when the app changes. Renew expiring certificates and profiles together. Resolve Apple requests for new disclosures, agreements or changes after rejection in App Store Connect.
 
 ## How a release proceeds
 

@@ -35,6 +35,9 @@ editing the app in Play Console during a submission.
 
 ## What happens during a release
 
+Each release carries its [What's new](release.md#whats-new) in the listing's default
+language, limited to 500 characters.
+
 The uploader checks for pending releases across tracks before it uploads a new build. If an
 earlier release is in review or awaiting publication, it defers the submission. Google's
 [`edits.commit`](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit)

@@ -27,7 +27,7 @@ function release(state, versionCode = 1002) {
 
 function fixture(t, {
   bundles = [], states = [[], [release('IN_REVIEW')]], error, uploaded = bundle, beta = [], production = [],
-  internal = [], productionResponse, internalStatus, active = [], committed, committedBundle = bundle,
+  internal = [], productionResponse, internalStatus, active = [], committed, committedBundle = bundle, notes = '',
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'play-upload-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -46,6 +46,7 @@ function fixture(t, {
     if (path === edits + '/456/bundles') return Response.json({ bundles: [committedBundle] });
     if (path === edits + '/456' && req.method === 'DELETE') return new Response(null, { status: 204 });
     if (path === edit + '/bundles') return Response.json({ bundles });
+    if (path === edit + '/details' && notes) return Response.json({ defaultLanguage: 'en-US', title: 'BodoDownload' });
     if (path === edit + '/apks') return Response.json({ apks: [{ versionCode: 1300 }] });
     if (path === edit + '/tracks') {
       return Response.json({ tracks: [{ track: 'production', releases: production }, { track: 'beta' }, ...internal.map(track => ({ track, releases: active }))] });
@@ -62,9 +63,9 @@ function fixture(t, {
     }
     if (path === edit + '/tracks/' + (internal[0] ?? 'production')) {
       const data = await req.json();
-      assert.deepEqual(data, {
-        track: internal[0] ?? 'production', releases: [{ name: 'v0.1.2', versionCodes: ['1002'], status: 'completed' }],
-      });
+      const expected = { name: 'v0.1.2', versionCodes: ['1002'], status: 'completed' };
+      if (notes) expected.releaseNotes = [{ language: 'en-US', text: notes.trim() }];
+      assert.deepEqual(data, { track: internal[0] ?? 'production', releases: [expected] });
       return Response.json(data);
     }
     if (path === commit) {
@@ -74,7 +75,7 @@ function fixture(t, {
     if (path === edit && req.method === 'DELETE') return new Response(null, { status: 204 });
     assert.fail('unexpected Play request');
   });
-  const run = (args = [file, 'v0.1.2', 'production'], accessToken = token) => upload(args, accessToken, async () => {});
+  const run = (args = [file, 'v0.1.2', 'production'], accessToken = token) => upload(args, accessToken, async () => {}, notes);
   return { run, calls, file };
 }
 
@@ -283,4 +284,16 @@ test('malformed credentials are never printed or sent', async t => {
   await assert.rejects(run(undefined, ''), /Play access token/);
   await assert.rejects(run(undefined, 'invalid token'), /Play access token/);
   assert.deepEqual(calls, []);
+});
+
+test('sends What’s new in the listing’s default language', async t => {
+  const { run, calls } = fixture(t, { notes: '• Download faster over HTTP/2\n' });
+  assert.match(await run(), /IN_REVIEW/);
+  assert.ok(calls.includes('GET ' + edit + '/details'));
+});
+
+test('rejects notes over Play’s limit before committing', async t => {
+  const { run, calls } = fixture(t, { notes: 'x'.repeat(501) });
+  await assert.rejects(run(), /exceed 500/);
+  assert.ok(!calls.includes('POST ' + commit) && calls.includes('DELETE ' + edit));
 });

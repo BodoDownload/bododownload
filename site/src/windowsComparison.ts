@@ -1,51 +1,64 @@
 import data from '../benchmarks/windows-preview.json';
+import latest from '../benchmarks/windows-bodo-mister.json';
 import { median } from './benchmarks';
 
 const MiB = 1024 ** 2;
 export const apps = ['BodoDownload', 'IDM', 'Mister', 'Chrome'] as const;
-type Transfer = typeof data.internet.runs[number];
+type Transfer = typeof data.internet.runs[number] & { requestSeconds?: number };
 type Idle = typeof data.idle[number];
 type Unit = 's' | 'MiB' | 'MiB/s' | 'count';
-export type Metric = { label: string; unit: Unit; values: number[] };
+export type Metric<T = number | null> = { label: string; unit: Unit; values: T[] };
+type Reading = Metric<number>;
 
 const ioBytes = (r: Transfer) => r.readBytes + r.writeBytes;
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const relative = ({ values: [bodo, idm] }: Metric) => 100 * (bodo / idm - 1);
-const meanChange = (rows: Metric[]) => mean(rows.map(relative));
+// The first two sessions also supply the idle measurements and the paired IDM score.
+const workloads = ['internet', 'local'] as const;
+type Workload = typeof workloads[number];
+const inLatest = (app: string) => app === 'BodoDownload' || app === 'Mister';
 
-function metric<T extends { app: string }>(
-  samples: T[], runs: number, label: string, unit: Unit, read: (sample: T) => number,
-): Metric {
-  const values = apps.map(app => median(samples.filter(row => row.app === app).map(read), runs));
-  return { label, unit, values };
+function orderedRuns<T extends Transfer>(runs: T[], app: string, expected: number) {
+  const rows = runs.filter(r => r.app === app).sort((a, b) => a.pair - b.pair);
+  if (rows.length !== expected || rows.some((r, i) =>
+    r.pair !== i + 1 || !Number.isFinite(r.seconds) || r.seconds <= 0)) {
+    throw new Error(`Expected ${expected} complete runs for ${app}`);
+  }
+  return rows;
 }
 
-function transfer(test: typeof data.internet) {
-  const { runs, bytes } = test;
-  if (runs.length !== apps.length * 6) throw new Error('Expected six runs per app');
-  const rates = runs.map(r => ({ ...r, speed: bytes / MiB / r.seconds }));
-  const pairs = Array.from({ length: 6 }, (_, i) =>
-    apps.map(app => {
-      const pair = rates.filter(row => row.app === app && row.pair === i + 1);
-      if (pair.length !== 1 || !Number.isFinite(pair[0].speed) || pair[0].speed <= 0)
-        throw new Error('Expected one completed download per app in each pair');
-      return pair[0];
-    }));
-  const pairedSpeeds: Metric[] = pairs.map((pair, i) => ({
+function transfer(test: Workload) {
+  const original = data[test];
+  const updated = latest[test];
+  const count = test === 'local' ? 12 : 6;
+  if (original.bytes !== updated.bytes || updated.runs.length !== count * 2) {
+    throw new Error('Mismatched Windows benchmark fixtures');
+  }
+  const byApp = apps.map(app => inLatest(app)
+    ? orderedRuns(updated.runs, app, count)
+    : orderedRuns(original.runs, app, 6));
+  const rate = (row: Transfer) => original.bytes / MiB / row.seconds;
+  const pairedSpeeds: Metric[] = Array.from({ length: count }, (_, i) => ({
     label: 'Speed · run ' + (i + 1),
     unit: 'MiB/s',
-    values: pair.map(r => r.speed),
+    values: byApp.map(rows => rows[i] ? rate(rows[i]) : null),
   }));
-  const measure = (label: string, unit: Unit, read: (row: Transfer) => number) =>
-    metric(runs, 6, label, unit, read);
-  // Take the median of the six individual rates. Dividing by median time differs.
-  const speed = metric(rates, 6, 'Download speed', 'MiB/s', r => r.speed);
+  const measure = (label: string, unit: Unit, read: (row: Transfer) => number): Reading => ({
+    label, unit, values: byApp.map(rows => median(rows.map(read), rows.length)),
+  });
+  // Median throughput differs from file size divided by median time.
+  const speed = measure('Download speed', 'MiB/s', rate);
   const time = measure('Download time', 's', r => r.seconds);
   const cpu = measure('CPU time', 's', r => r.cpuSeconds);
   const memory = measure('Peak private memory', 'MiB', r => r.peakPrivateMiB);
   const ram = measure('Peak resident RAM', 'MiB', r => r.peakResidentMiB);
   const io = measure('Total data read and written', 'MiB', r => ioBytes(r) / MiB);
   const rows = [
+    ...(test === 'local' ? [measure('First request to finish', 's', r => {
+      if (r.requestSeconds === undefined) {
+        throw new Error('Missing local request timing');
+      }
+      return r.requestSeconds;
+    })] : []),
     cpu,
     measure('User CPU time', 's', r => r.userSeconds),
     measure('Kernel CPU time', 's', r => r.kernelSeconds),
@@ -57,14 +70,16 @@ function transfer(test: typeof data.internet) {
     measure('Data written', 'MiB', r => r.writeBytes / MiB),
     io,
   ];
-  return { speed, time, cpu, memory, ram, io, rows, pairedSpeeds, pairs };
+  const wins = byApp[0].filter((r, i) => r.seconds < byApp[2][i].seconds).length;
+  return { speed, time, cpu, ram, rows, pairedSpeeds, wins, count };
 }
 
 function idle(test: string) {
   const samples = data.idle.filter(row => row.test === test);
   if (samples.length !== apps.length) throw new Error('Expected one idle reading per app');
-  const measure = (label: string, unit: Unit, read: (row: Idle) => number) =>
-    metric(samples, 1, label, unit, read);
+  const measure = (label: string, unit: Unit, read: (row: Idle) => number): Reading => ({
+    label, unit, values: apps.map(app => median(samples.filter(r => r.app === app).map(read), 1)),
+  });
   return [
     measure('Private memory', 'MiB', r => r.privateMiB),
     measure('Resident RAM', 'MiB', r => r.residentMiB),
@@ -72,13 +87,22 @@ function idle(test: string) {
   ];
 }
 
-const local = transfer(data.local);
-const web = transfer(data.internet);
+const local = transfer('local');
+const web = transfer('internet');
 const resting = idle('fiveMinutes');
+export const headToHead = {
+  local: { wins: local.wins, count: local.count },
+  internet: { wins: web.wins, count: web.count },
+};
 
-// Only BodoDownload and IDM ran in the same session. Group correlated counters
-// before averaging so a category does not gain weight by having extra rows.
-const transfers = [...web.pairs, ...local.pairs];
+// Keep the score paired with the exact BodoDownload build that ran alongside IDM.
+const transfers = workloads.flatMap(test => {
+  const { runs } = data[test];
+  const bodo = orderedRuns(runs, 'BodoDownload', 6);
+  const idm = orderedRuns(runs, 'IDM', 6);
+  return bodo.map((r, i) => [r, idm[i]] as const);
+});
+const idleReduction = ({ values: [bodo, idm] }: Reading) => 100 * (1 - bodo / idm);
 function reduction(read: (row: Transfer) => number) {
   return mean(transfers.map(([bodo, idm]) => {
     const baseline = read(idm);
@@ -87,11 +111,11 @@ function reduction(read: (row: Transfer) => number) {
   }));
 }
 export const categories = [
-  { label: 'Download speed', gain: meanChange([...web.pairedSpeeds, ...local.pairedSpeeds]) },
+  { label: 'Download speed', gain: mean(transfers.map(([bodo, idm]) => 100 * (idm.seconds / bodo.seconds - 1))) },
   { label: 'CPU time', gain: reduction(r => r.cpuSeconds) },
   { label: 'Memory', gain: mean([
     reduction(r => r.peakResidentMiB), reduction(r => r.peakPrivateMiB),
-    -relative(resting[0]), -relative(resting[1]),
+    idleReduction(resting[0]), idleReduction(resting[1]),
   ]) },
   { label: 'App I/O', gain: reduction(ioBytes) },
 ];
@@ -106,11 +130,7 @@ export const highlights = [
 ];
 export const measurements = [
   { label: 'Internet download · 797.4 MiB', rows: [web.speed, web.time, ...web.pairedSpeeds, ...web.rows] },
-  { label: 'Local download · 512 MiB', rows: [
-    local.speed, local.time, ...local.pairedSpeeds,
-    metric(data.local.runs, 6, 'First request to finish', 's', r => r.requestSeconds),
-    ...local.rows,
-  ] },
+  { label: 'Local download · 512 MiB', rows: [local.speed, local.time, ...local.pairedSpeeds, ...local.rows] },
   { label: 'Idle after local downloads · 12 seconds', rows: idle('afterLocal') },
   { label: 'Idle after internet downloads · 12 seconds', rows: idle('afterInternet') },
   { label: 'Idle after internet downloads · 5 minutes', rows: resting },

@@ -22,18 +22,21 @@ const format = (n: number, unit: Metric['unit']) =>
     <tbody>
       {group.label && <tr><th scope="rowgroup" colspan={apps.length + 1}>{group.label}</th></tr>}
       {group.rows.map(({ label, unit, values }) => {
-        const edge = advantage(values, unit === 'MiB/s');
-        const best = unit === 'MiB/s' ? Math.max(...values) : Math.min(...values);
+        const recorded = values.filter(value => value !== null);
+        const edge = advantage(recorded, unit === 'MiB/s');
+        const best = unit === 'MiB/s' ? Math.max(...recorded) : Math.min(...recorded);
         const close = !edge || edge.close;
         return (
           <tr>
             <th scope="row">
               <span>{label}{unit !== 'count' && <small class="row-unit"> ({unit})</small>}</span>
               <span aria-hidden="true" class:list={['row-change', { close }]}>
-                {edge ? <>{apps[edge.winner]} <span>{edge.percent}% better</span></> : 'Tie'}
+                {edge ? <>{apps[values.indexOf(best)]} <span>{edge.percent}% better</span></> : 'Tie'}
               </span>
             </th>
-            {values.map(value => (
+            {values.map(value => value === null ? (
+              <td><span aria-hidden="true">—</span><span class="sr">No run</span></td>
+            ) : (
               <td class:list={{ best: value === best, close }}>
                 {value === best && <span class="change">{edge ? <>{edge.percent}% <span>better</span></> : 'Tie'}</span>}
                 <span class="reading">{format(value, unit)}{unit !== 'count' && <small>{' '}{unit}</small>}</span>

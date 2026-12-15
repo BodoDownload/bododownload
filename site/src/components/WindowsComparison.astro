@@ -1,5 +1,5 @@
 ---
-import { categories, highlights, measurements, overallGain } from '../windowsComparison';
+import { categories, headToHead, highlights, measurements, overallGain } from '../windowsComparison';
 import BenchmarkComparison from './BenchmarkComparison.astro';
 import MetricTable from './MetricTable.astro';
 import Glyph from './Glyph.astro';
@@ -7,8 +7,8 @@ import Glyph from './Glyph.astro';
 <figure class="windows" aria-labelledby="windows-heading">
   <figcaption>
     <h3 id="windows-heading"><em>{overallGain}% better</em> overall vs. IDM.</h3>
-    <p>In our internet test, the BodoDownload preview finished first with the lowest CPU time and peak RAM.</p>
-    <p class="setup">Overall score against Internet Download Manager 6.43 build 20. Each category counts for 25%.</p>
+    <p>The BodoDownload preview finished all 12 downloads ahead of IDM in our Windows test.</p>
+    <p class="setup">Original head-to-head test against Internet Download Manager 6.43 build 20. Each category counts for 25%.</p>
     <dl class="scores">
       {categories.map(({ label, gain }) => (
         <div><dt>{label}</dt><dd>{gain.toFixed(1)}% better</dd></div>
@@ -17,10 +17,10 @@ import Glyph from './Glyph.astro';
   </figcaption>
 
   <h4>Windows benchmark</h4>
-  <p class="context">We tested BodoDownload and IDM together, then Mister Download Manager 0.6.0 and Chrome 159 in a second session on the same Windows 11 ARM64 setup.</p>
-  <p class="legend">Medians of six runs per file. Percentages show the lead over second place. Gaps within 5% are close.</p>
+  <p class="context">In our latest test against Mister, BodoDownload finished first in {headToHead.internet.wins} of {headToHead.internet.count} internet runs and {headToHead.local.wins} of {headToHead.local.count} local runs.</p>
+  <p class="legend">Medians from six internet runs and 12 local runs. IDM and Chrome had six of each in earlier tests.</p>
   <MetricTable caption="Windows benchmark summary" groups={[{ rows: highlights }]} />
-  <p class="legend">Idle RAM was measured after five minutes. Chrome’s totals include the browser and its child processes.</p>
+  <p class="legend">Percentages compare the top two results. Gaps within 5% are close. Idle RAM comes from the original five-minute tests.</p>
 
   <details class="report">
     <summary class="toggle">
@@ -31,24 +31,24 @@ import Glyph from './Glyph.astro';
 
     <div class="breakdown">
       <h4>How we scored BodoDownload against IDM</h4>
-      <p>We compared each download with the same file in IDM. We averaged the percentage differences across six internet pairs and six local pairs. The summary shows medians, so its percentages can differ from the averages.</p>
+      <p>The overall score uses the original BodoDownload and IDM runs in session 1 of the CSV. We averaged the percentage differences across six internet pairs and six local pairs.</p>
       <p>Each category contributes 25%. Speed measures data per second. CPU time measures the work across all cores. App I/O counts the bytes each app read and wrote. Speed already accounts for download time, so we count it once.</p>
       <p>Memory gives equal weight to peak RAM, peak private memory, idle RAM and idle private memory. IDM’s wins count against BodoDownload. We include ties and round only the final numbers.</p>
 
       <h4>Detailed test results</h4>
-      <p>We ran BodoDownload and IDM in one session, then Mister and Chrome in a second session on a fresh copy of the same virtual machine. Speed runs are numbered within each session. Internet conditions can vary between runs.</p>
-      <p>CPU time adds up work across all cores. An app can use several cores at once, so CPU time can exceed download time.</p>
-      <p>Private memory is the amount Windows commits to an app. Resident RAM measures what’s in physical memory, including shared pages.</p>
+      <p>Session 1 paired BodoDownload with IDM. Session 2 paired Mister Download Manager 0.6.0 with Chrome 159. Session 3 paired a rebuilt BodoDownload preview with Mister. The table uses the latest runs for each app. All idle readings come from sessions 1 and 2.</p>
+      <p>Run numbers match within each session only. A dash means the app did not run that trial. CPU time adds up work across all cores.</p>
+      <p>Private memory is the amount Windows commits to an app. Resident RAM measures physical memory, including shared pages. Chrome’s totals include the browser and its child processes.</p>
       <MetricTable caption="Speed, time, CPU, memory and logical I/O" groups={measurements} />
       <p class="legend">The 12-second readings show median memory. The five-minute readings show memory at the end. Idle CPU time covers each full interval. A zero means Windows recorded no CPU time.</p>
 
       <h4>How we tested</h4>
       <div class="method">
         <p>On December 14, 2026, we tested four desktop apps on Windows 11 Pro ARM64 with four virtual CPUs, 8 GiB of RAM and an NTFS drive. BodoDownload ran under x64 emulation. The three managers allowed eight connections per file. Mister and Chrome ran natively on ARM64. Chrome used its default settings in a fresh profile with one blank tab and no extensions.</p>
-        <p>Each app downloaded a 512 MiB file from a local server and a 797.4 MiB archive from Google over HTTPS. We alternated which app went first in each session. We timed each transfer from link submission until we could open the complete file exclusively. We then verified all 48 files with SHA-256.</p>
+        <p>Each app downloaded a 512 MiB file from a local server and a 797.4 MiB archive from Google over HTTPS. We alternated which app went first in each session. We timed each transfer from link submission until we could open the complete file exclusively. All 84 files passed SHA-256 verification.</p>
         <p>We pressed Enter in BodoDownload and Chrome. For IDM and Mister, we sent a command to the open desktop app and included the launcher in the measurement. We disabled IDM’s download before confirmation and used Mister’s silent option to skip the dialog.</p>
         <p>We sampled process memory about every 5 milliseconds. Brief peaks can escape sampling, and shared pages can count twice. Read and write totals measure app activity, which can differ from physical disk traffic.</p>
-        <p>We left both apps in each session open during the idle test. We dismissed an IDM trial reminder about 16 seconds in. Results vary by device, connection and server.</p>
+        <p>In session 3, we ran six local pairs, six internet pairs and six more local pairs in reverse starting order. Both apps stayed open during the earlier idle tests. We dismissed an IDM trial reminder about 16 seconds in. Results vary by device, connection and server.</p>
       </div>
       <a class="csv" href="/windows-benchmarks.csv" download><Glyph name="download" />Download individual results (CSV)</a>
     </div>

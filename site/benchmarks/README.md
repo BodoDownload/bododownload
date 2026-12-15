@@ -2,7 +2,7 @@
 
 ## Windows desktop preview · December 14, 2026
 
-[Landing page](https://bododownload.com/#compare) · [Individual results](windows-preview.json) · [CSV](https://bododownload.com/windows-benchmarks.csv)
+[Landing page](https://bododownload.com/#compare) · [Sessions 1 and 2](windows-preview.json) · [Session 3](windows-bodo-mister.json) · [CSV](https://bododownload.com/windows-benchmarks.csv)
 
 The first session compared an unreleased native Windows build of BodoDownload with Internet Download Manager 6.43 build 20. The signed v0.1.1 results follow in a separate section. Both apps ran on the same Windows 11 Pro ARM64 virtual machine with four virtual CPUs, 8 GiB of RAM and NTFS. The x64 BodoDownload build ran under translation. Its SHA-256 was `8fe7962481944ddb8be69837cd3595843c4fc33fe2d11306a6f5784df6deb635`. IDM's was `8c7dd0642c2b8d5f3e12e762b718842ed54d26ae1567ad60a02c1b4fe7e8e099`.
 
@@ -16,9 +16,17 @@ We started the clock at the command to the running Mister desktop app (`add --si
 
 We stopped the clock at exclusive access to the complete file. For HTTPS we also checked the adapter byte count. Verification time is outside the clock. We repeated the full local series when a Mister confirmation dialog blocked submission. We restarted the HTTPS series after file verification checks failed. When Chrome updated a timestamp after close, we repeated the hash and checked that the file stayed unchanged. No partial series contributes to the table.
 
+### BodoDownload and Mister
+
+The third session paired a fresh x64 build of BodoDownload (SHA-256 `ecf65cba869a1c76e5175a56f728e8a51dddb708c42201e007be1b214a659744`) with the same ARM64 Mister 0.6.0 desktop app on a fresh copy of the Windows 11 image. Both used up to eight connections. All 36 files passed SHA-256 verification. The data excludes the separate experimental buffer tests.
+
+We alternated the two apps for local pairs 1–6, internet pairs 1–6 and local pairs 7–12, reversing the starting order for the last block. BodoDownload restarted for each block. Mister stayed open. Local median times in the first block were 0.4334 s and 0.5577 s respectively. The second block was close at 0.4345 s and 0.4304 s. BodoDownload finished first in eight of twelve local pairs and all six internet pairs.
+
+The table uses session 3 for BodoDownload and Mister transfers, session 1 for IDM, session 2 for Chrome and sessions 1 and 2 for idle readings. Local medians for BodoDownload and Mister include both blocks. Median speed is the median of per-run rates. Blank comparisons use a dash when a trial was not run. The CSV retains all three sessions, including the original BodoDownload runs used in the overall score.
+
 ### Overall score against IDM
 
-The preview scored 48.8% better than IDM in our Windows benchmark. This is a custom comparison of the two applications on these workloads. The four categories each get 25% of the weight. We use the arithmetic mean of unrounded percentages. For each pair, download speed uses `100 × (BodoDownload / IDM − 1)` and resource use takes `100 × (1 − BodoDownload / IDM)`. IDM wins contribute negative percentages. Ties are included in full.
+The preview in session 1 scored 48.8% better than IDM in our Windows benchmark. This is a custom comparison of the two applications on these workloads. The four categories each get 25% of the weight. We use the arithmetic mean of unrounded percentages. For each pair, download speed uses `100 × (BodoDownload / IDM − 1)` and resource use takes `100 × (1 − BodoDownload / IDM)`. IDM wins contribute negative percentages. Ties are included in full.
 
 | Category | Average improvement | Input |
 | --- | ---: | --- |
@@ -29,11 +37,11 @@ The preview scored 48.8% better than IDM in our Windows benchmark. This is a cus
 
 Each peak memory comparison averages the 12 paired percentage differences. The two idle comparisons use the five-minute readings. The score counts elapsed time through throughput and includes individual CPU and I/O counters through their totals. Operation counts, short idle samples and the other diagnostic breakdowns have no extra weight. Logical bytes cover process I/O and do not establish physical storage traffic.
 
-Internet downloads averaged 45.4% better speed and local downloads averaged 98.8% better speed. The summary table reports each app’s medians per workload. Comparing two medians can give a different result from averaging paired percentages. In the four-app tables, inline labels compare the winning measurement with the runner-up and appear only above 5%.
+Internet downloads averaged 45.4% better speed and local downloads averaged 98.8% better speed. The summary table reports each app’s medians per workload. Comparing two medians can give a different result from averaging paired percentages. Inline labels compare the top two measured values. Gaps within 5% are close.
 
 The native preview used one process. IDM totals include the launcher and integration helper. Counting only IDM's main process reduces its HTTPS CPU time from 2.352 s to 2.234 s and its peak private memory from 37.70 to 32.05 MiB.
 
-The CSV starts with 24 transfers in test order, followed by six idle records. `afterLocal` and `afterInternet` give median memory during the first 12 seconds after each series. `fiveMinutes` gives the final reading in a separate five-minute observation after the internet series. The IDM trial prompt appeared during the short internet idle observation and was dismissed about 16 seconds after the downloads. Idle CPU is cumulative over the indicated interval. Windows recorded CPU in 15.625 ms increments. Shared host load, emulation and network conditions can change the outcome.
+The CSV contains 84 transfers and 12 idle records. `afterLocal` and `afterInternet` give median memory during the first 12 seconds after each series. `fiveMinutes` gives the final reading in a separate five-minute observation after the internet series. The IDM trial prompt appeared during the short internet idle observation and was dismissed about 16 seconds after the downloads. Idle CPU is cumulative over the indicated interval. Windows recorded CPU in 15.625 ms increments. Shared host load, emulation and network conditions can change the outcome.
 
 ## BodoDownload 0.1.1 performance measurements
 

@@ -466,10 +466,8 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 .handoff-line rect { fill: var(--ink); opacity: 0; }
 .receiver { background: var(--fill); min-width: 10.5em; }
 .device-stage { margin-top: 48px; padding: 3% var(--page-edge) 72px; }
-.screens { display: grid; position: relative; width: min(100%,1060px); margin: auto; padding: 0 0 4% 15%; }
-/* Reserve the taller desktop capture's space while switching themes. */
-.screens::before { content: ''; grid-area: 1 / 1; width: 100%; aspect-ratio: 2400 / 1560; }
-.desktop { grid-area: 1 / 1; align-self: start; position: relative; border-radius: 23px; }
+.screens { position: relative; width: min(100%,1060px); margin: auto; padding: 0 0 4% 15%; }
+.desktop { position: relative; border-radius: 23px; }
 .desktop,.phone { box-shadow: var(--paper-shadow), 0 30px 80px -26px #26301d45; }
 .screens img { width: 100%; height: auto; }
 .screens picture { display: block; overflow: hidden; border-radius: inherit; }

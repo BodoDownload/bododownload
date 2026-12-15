@@ -1,0 +1,110 @@
+---
+import { averageCores, cpuSaved, firstFinishes, highlights, measurements, speedGain, speeds, timeSaved } from '../windowsComparison';
+import BenchmarkComparison from './BenchmarkComparison.astro';
+import MetricTable from './MetricTable.astro';
+import Glyph from './Glyph.astro';
+---
+<figure class="windows" aria-labelledby="windows-heading">
+  <figcaption>
+    <h3 id="windows-heading"><em>{timeSaved}% less time</em> for the same file.</h3>
+    <p>BodoDownload finished first in {firstFinishes === 6 ? 'all six' : firstFinishes + ' of six'} runs of our 797.4 MiB internet test.</p>
+    <p class="setup">BodoDownload (unreleased preview) · IDM 6.43 build 20 · Windows 11 ARM64 virtual machine</p>
+  </figcaption>
+
+  <MetricTable caption="Windows desktop results" groups={[{ rows: highlights }]} />
+  <p class="legend">Median of six downloads per app. Idle memory after five minutes. Differences within 5% count as ties.</p>
+
+  <details class="report">
+    <summary class="toggle">
+      <span class="closed-label">View detailed test results</span>
+      <span class="open-label">Hide detailed test results</span>
+      <Glyph name="next" />
+    </summary>
+
+    <div class="breakdown">
+      <h4>Download speed</h4>
+      <p>On the internet test, BodoDownload transferred {speedGain}% more data per second than IDM.</p>
+      <MetricTable caption="Median download speed" groups={[{ rows: speeds }]} higher />
+
+      <h4>Time and resources</h4>
+      <p>BodoDownload used more CPU while downloading over HTTPS, averaging {averageCores[0]} cores against IDM’s {averageCores[1]}. It finished sooner and used {cpuSaved}% less CPU time overall.</p>
+      <p>Private memory is the amount Windows commits to an app. Resident RAM measures what’s in physical memory, including shared pages.</p>
+      <MetricTable caption="Time, CPU, memory and logical I/O" groups={measurements} />
+      <p class="legend">The 12-second readings show median memory. The five-minute readings show memory at the end. Idle CPU time covers each full interval. A zero means Windows recorded no CPU time.</p>
+
+      <h4>How we tested</h4>
+      <div class="method">
+        <p>On December 14, 2026, we ran both desktop apps on the same Windows 11 virtual machine with four virtual CPUs, 8 GiB of RAM and an NTFS drive. BodoDownload ran under x64 emulation. Both apps allowed eight connections per file. We turned off IDM’s background download before confirmation.</p>
+        <p>We tested a 512 MiB file from a local server and a 797.4 MiB archive from Google over HTTPS. We switched which app went first in each of six pairs per file. Timing started when we submitted the link and stopped when the complete file was ready to open. We verified all 24 files with SHA-256.</p>
+        <p>Measurements include IDM’s launcher and integration helper. We sampled memory about every 5 milliseconds. Brief peaks can escape sampling, and shared pages can count twice. Read and write totals measure app activity, which can differ from physical disk traffic.</p>
+        <p>Both windows stayed open during the idle test. We dismissed an IDM trial reminder about 16 seconds in. Results vary by device, connection and server.</p>
+      </div>
+      <a class="csv" href="/windows-benchmarks.csv" download><Glyph name="download" />Download individual results (CSV)</a>
+    </div>
+    <details class="archive">
+      <summary>Earlier tests with BodoDownload 0.1.1</summary>
+      <BenchmarkComparison against="idm" />
+    </details>
+    <button type="button" class="fold" hidden>Hide detailed test results <Glyph name="next" /></button>
+  </details>
+</figure>
+
+<style>
+  .windows {
+    --rule: #383834;
+    --soft: #c1c0b9;
+    background: var(--ink);
+    color: var(--bg);
+    margin: 0 0 20px;
+    padding: clamp(24px, 4vw, 48px);
+    border-radius: 28px;
+  }
+  .windows :focus-visible { outline-color: var(--accent); }
+  figcaption { margin-bottom: clamp(16px, 2vw, 26px); }
+  h3, h4 { font-weight: 620; letter-spacing: -.04em; line-height: 1.08; text-wrap: balance; }
+  h3 { font-size: clamp(34px, 4.45vw, 60px); }
+  em { font-style: normal; color: var(--accent); white-space: nowrap; }
+  p { max-width: 74ch; color: var(--soft); font-size: clamp(15px, 1.35vw, 17px); letter-spacing: -.012em; line-height: 1.5; text-wrap: pretty; }
+  h3 + p { font-size: clamp(17px, 1.6vw, 21px); color: var(--bg); margin-top: 16px; }
+  .setup { margin-top: 6px; font-size: 15px; max-width: none; }
+  .legend { margin-top: 12px; font-size: 14px; max-width: none; }
+  .report { margin-top: 26px; }
+  summary { cursor: pointer; font-weight: 580; width: fit-content; }
+  .toggle {
+    background: var(--accent);
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    column-gap: 12px;
+    min-height: 48px;
+    border-radius: 999px;
+    padding: 10px 20px;
+    font-size: 16px;
+    letter-spacing: -.02em;
+  }
+  .toggle::-webkit-details-marker { display: none; }
+  .toggle :global(svg) { width: 16px; rotate: 90deg; transition: rotate 180ms var(--ease-ui); }
+  .report[open] .toggle :global(svg) { rotate: -90deg; }
+  .report[open] .closed-label, .report:not([open]) .open-label { display: none; }
+  .toggle:hover { background: #d4f78c; }
+  h4 { margin: 44px 0 10px; font-size: clamp(26px, 2.65vw, 36px); }
+  .breakdown > p + p { margin-top: 12px; }
+  .breakdown > p:has(+ table) { margin-bottom: 18px; }
+  .method p + p { margin-top: 14px; }
+  .csv { display: inline-flex; align-items: center; gap: 8px; margin-top: 24px; color: var(--accent); font-weight: 550; text-underline-offset: 4px; }
+  .archive { margin-top: 24px; border-top: 1px solid var(--rule); }
+  .archive summary { padding: 18px 0 0; }
+  .archive :global(.benchmark) { padding: 24px 0 0; margin: 0; }
+  .fold { margin-top: 22px; padding-block: 10px; color: var(--accent); font-weight: 550; }
+  .fold :global(svg) { display: inline; width: 16px; vertical-align: middle; rotate: -90deg; }
+  @media (max-width: 680px) {
+    .windows { padding: 24px clamp(14px, 4vw, 24px); border-radius: 20px; }
+    h3 { font-size: clamp(26px, 7.8vw, 38px); }
+    em { display: block; }
+    .setup, .legend { font-size: 13px; }
+    .toggle { width: 100%; font-size: 15px; padding-inline: 8px; gap: 6px; }
+    .archive, .csv, .fold { font-size: 15px; }
+    h4 { margin-top: 32px; }
+  }
+</style>

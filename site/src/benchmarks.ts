@@ -28,7 +28,7 @@ const metrics = [
   ['instructions', 'CPU instructions', 'billion'],
 ] as const;
 
-function median(values: number[], runs: number) {
+export function median(values: number[], runs: number) {
   if (!runs || values.length !== runs || !values.every(v => Number.isFinite(v) && v >= 0)) {
     throw new Error('Missing or invalid benchmark measurements');
   }

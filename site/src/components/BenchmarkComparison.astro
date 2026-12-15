@@ -26,7 +26,9 @@ const tests = benchmarks[against];
   {tests.map((test, index) => (
     <div data-test hidden={index !== 0}>
       <p class="settings">{test.label} · {test.detail}</p>
-      <h3>{test.headline}</h3>
+      <h3>{test.rows[0].edge
+        ? `${test.rows[0].edge.percent}% better download time for ${test.rows[0].edge.winner ? rival : 'BodoDownload'}.`
+        : 'A tie on time.'}</h3>
       <p class="context">
         {windows
           ? test.desktop
@@ -37,14 +39,13 @@ const tests = benchmarks[against];
       </p>
       {test.label === '32 MiB/s shared limit'
         ? <p class="ratio">The server takes at least 8 seconds to send this file, even with a perfect client.</p>
-        : !test.rows[0].tie && <p class="ratio">BodoDownload delivered {test.throughput.toFixed(2)}× the throughput of {rival}.</p>}
+        : test.rows[0].edge && <p class="ratio">BodoDownload delivered {test.throughput.toFixed(2)}× the throughput of {rival}.</p>}
       <table>
         <thead>
           <tr>
             <th scope="col">Measurement</th>
             <th scope="col">BodoDownload</th>
             <th scope="col">{rival}</th>
-            <th scope="col">Difference</th>
           </tr>
         </thead>
         <tbody>
@@ -55,17 +56,17 @@ const tests = benchmarks[against];
                 <td>
                   <span class="client" aria-hidden="true">{i ? rival : 'BodoDownload'}</span>
                   {value.text}
+                  {row.edge?.winner === i && <small>{row.edge.percent}% <span>better</span></small>}
                   <span class="track" aria-hidden="true"><i style={{width: value.width}}></i></span>
                 </td>
               ))}
-              <td class:list={['diff', {lower: row.delta !== null && row.delta < -5}]}>{row.difference}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   ))}
-  <p class="key">Lower is better in every row. Shorter bars mean less time or fewer resources. Each row compares BodoDownload with {rival}. We count differences of 5% or less as a tie.</p>
+  <p class="key">Lower is better in every row. Differences within 5% count as ties.</p>
   <details>
     <summary>How we measured</summary>
     {windows ? (
@@ -123,9 +124,8 @@ const tests = benchmarks[against];
   tbody th, td { padding: 18px 0; }
   td { width: 28%; font-size: clamp(17px, 1.8vw, 22px); font-weight: 560; letter-spacing: -.025em; }
   td:not(:last-child), tbody th { padding-right: clamp(16px, 4vw, 48px); }
-  th:last-child, .diff { text-align: right; }
-  .diff { width: 20%; white-space: nowrap; font-size: clamp(15px, 1.6vw, 19px); }
-  .lower, thead th:nth-child(2) { color: var(--accent); }
+  small { margin-left: .65em; color: #c8d7ab; font-size: .7em; white-space: nowrap; }
+  thead th:nth-child(2) { color: var(--accent); }
   .client { display: none; }
   .track, i { display: block; height: 8px; border-radius: 8px; }
   .track { background: #343430; margin-top: 7px; }
@@ -148,9 +148,14 @@ const tests = benchmarks[against];
     table, tbody { display: block; }
     thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
     tbody tr { display: grid; grid-template-columns: 1fr 1fr; padding: 16px 0; gap: 10px 18px; }
-    tbody th, td, td:not(:last-child), .diff { width: auto; padding: 0; }
-    .diff { grid-column: 2; grid-row: 1; }
+    tbody th, td, td:not(:last-child) { width: auto; padding: 0; }
+    tbody th { grid-column: 1 / -1; }
     .client { display: block; font-size: 13px; color: var(--soft); }
     .key, details { font-size: 14px; }
+  }
+  @media (max-width: 500px) {
+    td { font-size: clamp(14px, 4vw, 17px); }
+    small { display: inline-block; vertical-align: middle; margin-left: .35em; line-height: 1.1; }
+    small span { display: block; }
   }
 </style>

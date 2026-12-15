@@ -34,6 +34,12 @@ for (const file of pages) {
   const h1s = html.match(/<h1[\s>]/g)?.length ?? 0;
   if (h1s !== 1) fail(`${h1s} h1 elements, expected 1`);
 
+  // Astro can remove a line break that was the only space next to an inline link.
+  for (const match of html.matchAll(/[\p{L}\p{N}]<a\s|<\/a>[\p{L}\p{N}]/gu)) {
+    const nearby = html.slice(Math.max(0, match.index - 24), match.index + 28);
+    fail(`missing space next to a link near "${nearby}"`);
+  }
+
   const title = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
   if (title.length < 15 || title.length > 60) fail(`title is ${title.length} characters: "${title}"`);
 

@@ -347,6 +347,16 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
 
 /* ---------- Compare with ---------- */
 (() => {
+  const report = $<HTMLDetailsElement>('.windows .report');
+  const fold = report?.querySelector<HTMLButtonElement>('.fold');
+  if (report && fold) {
+    fold.hidden = false;
+    fold.addEventListener('click', () => {
+      report.open = false;
+      $('summary', report)?.focus({ preventScroll: true });
+      report.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+  }
   for (const figure of $$('.benchmark')) {
     const scenario = $<HTMLSelectElement>('select', figure)!;
     const tests = $$('[data-test]', figure);

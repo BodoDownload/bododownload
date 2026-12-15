@@ -9,6 +9,7 @@ import Controls from '../components/Controls.astro';
 import Devices from '../components/Devices.astro';
 import DownloadCards from '../components/DownloadCards.astro';
 import BenchmarkComparison from '../components/BenchmarkComparison.astro';
+import WindowsComparison from '../components/WindowsComparison.astro';
 import { DOWNLOADS, SITE } from '../consts';
 import '../styles/landing.css';
 
@@ -225,7 +226,7 @@ const schema = [
       </div>
       <div class="cmp-content" aria-live="polite">
         <div class="cmp-set" data-for="idm">
-          <BenchmarkComparison against="idm" />
+          <WindowsComparison />
           <div class="cmpx-card">
             <div class="cmpx-cols" role="table" aria-label="BodoDownload compared with Internet Download Manager">
               <div class="cmpx-row cmpx-headrow" role="row">

@@ -71,7 +71,7 @@ const format = (n: number, unit: Metric['unit']) =>
   .higher :global(svg) { rotate: 180deg; }
   thead th:not(:first-child), td { width: 26%; text-align: right; white-space: nowrap; }
   tbody tr { border-top: 1px solid var(--rule); }
-  tbody th, td { padding: .68em 0; }
+  tbody th, td { padding: .5em 0; }
   th[scope="rowgroup"] { font-weight: 620; padding-top: 1.4em; color: var(--soft); }
   td { padding-left: .55em; color: var(--soft); }
   td.best { color: var(--accent); font-weight: 650; }
@@ -93,7 +93,7 @@ const format = (n: number, unit: Metric['unit']) =>
     table { font-size: clamp(13px, 3.55vw, 16px); }
     thead th { font-size: clamp(11px, 3.1vw, 14px); }
     .direction { gap: 2px; }
-    tbody th, td { padding-block: .88em; }
+    tbody th, td { padding-block: .72em; }
     thead th:not(:first-child), td { width: 32%; }
     th[scope="row"] { text-wrap: balance; }
   }

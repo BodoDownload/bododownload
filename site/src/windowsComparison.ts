@@ -17,14 +17,21 @@ function metric<T extends { app: string }>(
 
 function transfer(test: typeof data.internet) {
   const { runs, bytes } = test;
-  for (const app of apps) {
-    const pairs = runs.filter(row => row.app === app).map(row => row.pair);
-    if (pairs.join() !== '1,2,3,4,5,6') throw new Error('Expected six paired downloads per app');
-  }
+  const rates = runs.map(r => ({ ...r, speed: bytes / MiB / r.seconds }));
+  const pairedSpeeds: Metric[] = Array.from({ length: 6 }, (_, i) => ({
+    label: 'Run ' + (i + 1),
+    unit: 'MiB/s',
+    values: apps.map(app => {
+      const pair = rates.filter(row => row.app === app && row.pair === i + 1);
+      if (pair.length !== 1 || !Number.isFinite(pair[0].speed) || pair[0].speed <= 0)
+        throw new Error('Expected one completed download per app in each pair');
+      return pair[0].speed;
+    }),
+  }));
   const measure = (label: string, unit: Unit, read: (row: Transfer) => number) =>
     metric(runs, 6, label, unit, read);
   // Take the median of the six individual rates. Dividing by median time differs.
-  const speed = measure('Download speed', 'MiB/s', r => bytes / MiB / r.seconds);
+  const speed = metric(rates, 6, 'Download speed', 'MiB/s', r => r.speed);
   const time = measure('Download time', 's', r => r.seconds);
   const cpu = measure('CPU time', 's', r => r.cpuSeconds);
   const memory = measure('Peak private memory', 'MiB', r => r.peakPrivateMiB);
@@ -40,7 +47,7 @@ function transfer(test: typeof data.internet) {
     measure('Data read', 'MiB', r => r.readBytes / MiB),
     measure('Data written', 'MiB', r => r.writeBytes / MiB),
   ];
-  return { speed, time, cpu, memory, ram, rows };
+  return { speed, time, cpu, memory, ram, rows, pairedSpeeds };
 }
 
 function idle(test: string) {
@@ -58,27 +65,31 @@ const local = transfer(data.local);
 const web = transfer(data.internet);
 const resting = idle('fiveMinutes');
 const relative = ({ values: [bodo, idm] }: Metric) => 100 * (bodo / idm - 1);
-export const timeSaved = (-relative(web.time)).toFixed(1);
-export const speedGain = relative(web.speed).toFixed(1);
+// Use IDM as the baseline throughout the averages, including rows where IDM wins.
+const meanChange = (rows: Metric[]) => rows.reduce((sum, row) => sum + relative(row), 0) / rows.length;
+const pairs = [...web.pairedSpeeds, ...local.pairedSpeeds];
+export const speedGain = meanChange(pairs).toFixed(1);
+export const firstFinishes = pairs.filter(row => relative(row) > 0).length;
 export const cpuSaved = (-relative(web.cpu)).toFixed(1);
 export const averageCores = metric(data.internet.runs, 6, 'Cores', 'count', r => r.cpuSeconds / r.seconds)
   .values.map(n => n.toFixed(2));
-const internetPairs = data.internet.runs.filter(r => r.app === 'BodoDownload');
-export const firstFinishes = internetPairs.filter(r => data.internet.runs.some(
-  other => other.app === 'IDM' && other.pair === r.pair && other.seconds > r.seconds,
-)).length;
 export const highlights = [
-  { ...local.time, label: 'Local download' },
-  { ...web.time, label: 'Internet download' },
+  { ...web.time, label: 'Internet download time' },
+  { ...local.time, label: 'Local download time' },
   { ...web.cpu, label: 'Internet CPU time' },
-  { ...web.memory, label: 'Internet peak private memory' },
-  { ...web.ram, label: 'Internet peak resident RAM' },
+  { ...web.ram, label: 'Peak RAM online' },
+  { ...web.memory, label: 'Peak private memory online' },
+  { ...resting[1], label: 'Idle RAM' },
   { ...resting[0], label: 'Idle private memory' },
-  { ...resting[1], label: 'Idle resident RAM' },
 ];
+export const resourceGain = (-meanChange(highlights)).toFixed(1);
 export const speeds = [
-  { ...local.speed, label: 'Local download speed' },
-  { ...web.speed, label: 'Internet download speed' },
+  { ...web.speed, label: 'Median internet speed' },
+  { ...local.speed, label: 'Median local speed' },
+];
+export const speedTrials = [
+  { label: `Internet · 797.4 MiB · ${meanChange(web.pairedSpeeds).toFixed(1)}% better on average`, rows: web.pairedSpeeds },
+  { label: `Local · 512 MiB · ${meanChange(local.pairedSpeeds).toFixed(1)}% better on average`, rows: local.pairedSpeeds },
 ];
 export const measurements = [
   { label: 'Internet download · 797.4 MiB', rows: [web.time, ...web.rows] },

@@ -5,10 +5,10 @@ name: Site
 on:
   pull_request:
     branches: [main]
-    paths: ['site/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/site.yml']
+    paths: ['site/**', 'design/brand/octopus.svg', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/site.yml']
   push:
     branches: [main]
-    paths: ['site/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/site.yml']
+    paths: ['site/**', 'design/brand/octopus.svg', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/site.yml']
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,8 @@ concurrency:
 jobs:
   build:
     name: Build and check the site
-    runs-on: ubuntu-latest
+    # Montana admits this workflow only from main. Keep PR code on hosted runners.
+    runs-on: ${{ github.ref == 'refs/heads/main' && 'montana-linux' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

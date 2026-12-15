@@ -21,4 +21,6 @@ Keep the persisted state and transfer details consistent across platforms. Put t
 
 ## Commits and pull requests
 
+For routine BodoDownload changes, verify locally and push the requested changes directly to `main` so CI runs on Montana. Keep unrelated local edits out of the commit. Use a pull request if Farhan asks for one or GitHub requires it. Never force-push or change branch protection. Website production deployments use Cloudflare Pages separately from app releases.
+
 Never include assistant attribution or co-authored-by trailers in commit messages, PR descriptions, code comments, file headers, or anywhere else.

@@ -385,6 +385,7 @@
 
   onMount(() => {
     let unlistenIncoming: (() => void) | undefined;
+    let unlistenDevices: (() => void) | undefined;
     let unlistenPanels: (() => void) | undefined;
     let mounted = true;
     try {
@@ -414,6 +415,12 @@
           if (mounted) unlistenPanels = unlisten; else unlisten();
         }, console.warn);
       }, console.warn);
+      void listen<string>('lan-devices-changed', ({ payload }) => {
+        if (devicesPanel) void devicesPanel.pairedHere(payload);
+        else void listDevices().then(value => { pairedDevices = value; }, () => {});
+      }).then(unlisten => {
+        if (mounted) unlistenDevices = unlisten; else unlisten();
+      }, console.warn);
       void listen('browser-download-offer', () => { void checkIncoming(); }).then(unlisten => {
         if (mounted) unlistenIncoming = unlisten; else unlisten();
       }, error => console.warn('Could not watch browser download offers', error));
@@ -430,7 +437,7 @@
     viewport?.addEventListener('resize', updateViewport);
     updateViewport();
     function refreshWhenVisible() {
-      // A computer receives downloads from paired phones even while its window is covered.
+      // Desktop receivers also refresh while their window is covered.
       if (!document.hidden || platform === 'desktop') { void refresh(); void checkIncoming(); }
     }
     refreshWhenVisible();
@@ -440,6 +447,7 @@
       clearInterval(sentTimer);
       mounted = false;
       unlistenIncoming?.();
+      unlistenDevices?.();
       unlistenPanels?.();
       clearInterval(timer);
       clearTimeout(toastTimer);

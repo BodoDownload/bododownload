@@ -6,7 +6,9 @@ The iOS app uses the same Svelte controls and Rust transfer engine as desktop. K
 
 The queue and downloads live in the app container. Downloads are excluded from device backups. On launch, the queue binds its records to the current container before recovering interrupted files. A known-size download checks the free space it needs before writing. Removing a download deletes the app's copy.
 
-To keep a separate copy, choose a completed file under **Ready**, tap the save icon, then choose a location in Files. Cancel returns to the queue without deleting the original. To send a link to a computer on the same network, choose **Settings → Pair a device** and scan its pairing code or enter it manually. Camera and local network access are used for this flow.
+To keep a separate copy, choose a completed file under **Ready**, tap the save icon, then choose a location in Files. Cancel returns to the queue without deleting the original.
+
+Open **Settings → Devices → Pair a device** to start downloads on a paired phone, tablet or computer. Turn on **Pair both ways** before scanning or entering the other device’s code to receive downloads too. You can also choose **Show my code** on iOS. Allow local network access and keep the app open while receiving. Camera access is only needed for scanning. See [paired-device downloads](lan.md).
 
 ## Building
 

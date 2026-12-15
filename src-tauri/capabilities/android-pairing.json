@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "android-pairing",
-  "description": "Scan a pairing code shown by BodoDownload on a computer.",
+  "description": "Scan a pairing code shown by BodoDownload on another device.",
   "windows": [
     "main"
   ],

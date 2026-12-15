@@ -1,15 +1,16 @@
 <script lang="ts">
   import { IconButton } from '$lib/ui';
   import MidName from '$features/downloads/MidName.svelte';
-  import { IconAlert, IconClose, IconGauge, IconLaptop } from '$lib/icons';
+  import { IconAlert, IconClose, IconGauge, IconLaptop, IconPhone } from '$lib/icons';
   import KindTile from '$features/downloads/KindTile.svelte';
   import { kindOf } from '$lib/format/flow';
   import { units } from '$lib/api/downloads';
   import { rateLabel } from '$lib/format/transfer';
-  import type { Sent } from '$lib/api/lan';
+  import { mobileDevice, type Sent } from '$lib/api/lan';
 
   let { item, compact, onDismiss }: { item: Sent; compact: boolean; onDismiss: () => void } = $props();
 
+  const DeviceIcon = $derived(mobileDevice(item.deviceName) ? IconPhone : IconLaptop);
   let last = $derived(item.last);
   let total = $derived(last?.totalBytes ?? null);
   let percent = $derived(total ? Math.min(100, Math.floor((last!.bytesWritten / total) * 100)) : null);
@@ -29,9 +30,9 @@
       {#if failed}
         <span class="why"><IconAlert size={14} /><span>{item.gone ? `${item.deviceName} no longer has it.` : last?.error ?? `Stopped on ${item.deviceName}.`}</span></span>
       {:else if done}
-        <span><IconLaptop size={14} />On {item.deviceName}</span><span>{units(last!.bytesWritten)}</span>
+        <span><DeviceIcon size={14} />On {item.deviceName}</span><span>{units(last!.bytesWritten)}</span>
       {:else}
-        <span><IconLaptop size={14} />{item.deviceName}</span>
+        <span><DeviceIcon size={14} />{item.deviceName}</span>
         {#if percent !== null}<span>{percent}%</span>{/if}
         {#if last?.speedBps && !compact}<span><IconGauge size={14} />{rateLabel(last.speedBps)}</span>{/if}
       {/if}

@@ -3,7 +3,7 @@ mod copies;
 #[cfg(feature = "host")]
 mod host;
 
-pub use client::{pair, Client};
+pub use client::{pair, pair_with_return, Client};
 pub use copies::{find_local_copy, save_peer_copy, SavedCopy};
 #[cfg(feature = "host")]
 pub use host::{Host, HostConfig};
@@ -22,9 +22,18 @@ pub struct PairingInvite {
     pub token: String,
 }
 
+/// Keep the locally assigned peer ID out of the wire format.
+pub struct IssuedInvite {
+    pub invite: PairingInvite,
+    pub(crate) peer_id: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairedDevice {
+    /// The other direction of this pairing, assigned by our own receiver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_peer_id: Option<String>,
     pub address: SocketAddrV4,
     pub certificate: String,
     pub peer_id: String,
@@ -43,6 +52,8 @@ pub struct PairedPeer {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PairRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_invite: Option<PairingInvite>,
     pub token: String,
     pub device_name: String,
 }
@@ -50,6 +61,8 @@ pub(crate) struct PairRequest {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PairResponse {
+    #[serde(default)]
+    pub paired_back: bool,
     pub peer_id: String,
     pub token: String,
     pub device_name: String,

@@ -1,6 +1,21 @@
-# Paired-device transfers
+# Paired-device downloads
 
-The desktop receiver is off until the person shows a pairing code (**Settings › Devices › Pair a device**), which turns it on; **Accept from paired devices** turns it off again. `lan_set_receiving` saves that choice and the folder received files go to, and the app starts the receiver again at launch while it stays on. It listens on the computer's local IPv4 address, on port 47631 every time, because paired devices remember the address. A local caller can still start it on an explicit address with `lan_start_host`. The default reserve is 2 GiB. `lan_create_invite` returns a single-use, two-minute invite for the sender’s `lan_pair_device` command. The sender pins the receiver’s certificate and stores the paired device locally. The invite travels as one line, `BODO1 <address> <token> <certificate>`, shown as a QR code that a phone scans or as text to paste. A receiver with a changed IP address needs a new pairing. There is no automatic discovery or cloud relay.
+A phone, tablet or computer can start a download on any other paired device on the same local network. The destination fetches the link directly and saves the file in its own storage. Keep BodoDownload open on the receiving phone or tablet. Mobile operating systems can suspend the app in the background.
+
+## Pair your devices
+
+1. Open **Settings › Devices › Pair a device** on both devices. On either device, select **Show my code** to turn on receiving.
+2. On the other device, enable **Pair both ways** before scanning or pasting the code. Leave it off to send only to the device showing the code. To upgrade an existing one-way pairing, show a fresh code on the original receiver and scan or paste it again on the original sender with **Pair both ways** enabled.
+3. Open **New download** on the sending device, enter a direct file link, and pick the destination under **Download on**. The destination must be able to reach the link and determine the file size. Track progress under **On your other devices**.
+4. Turn off **Accept from paired devices** to pause receiving without affecting outgoing downloads. Remove a pairing to forget its destination and revoke its linked access, even while receiving is off.
+
+Phones can scan a QR code with camera permission. All devices can paste a code. Allow local network access when prompted. Receiving is off initially. The app remembers this choice at launch. On a computer you can change the receiving folder. On iOS and Android files go into BodoDownload storage.
+
+## Connection and permissions
+
+The receiver listens on the device’s local IPv4 address at port 47631. The default free space reserve is 2 GiB. A changed IP address requires pairing again. There is no cloud relay or automatic discovery.
+
+`lan_create_invite` creates a single-use, two-minute code in the form `BODO1 <address> <token> <certificate>`. The sender pins the receiver’s certificate and saves the paired device locally. With **Pair both ways**, the sender also supplies a separate one-time invitation over that connection. The return connection is restricted to the pairing device's IP address. Each direction has its own permission. If the other app only supports one direction or cannot connect back, the original direction still works. File reuse requires separate permission on the device showing the code.
 
 ## Download where there’s room
 
@@ -14,7 +29,3 @@ The desktop receiver is off until the person shows a pairing code (**Settings �
 `lan_find_local_copy` takes an expected SHA-256 and byte count. It checks up to 16 recent completed downloads of the matching size in BodoDownload’s own history. It can return the existing download’s ID for local use.
 
 To let a peer try the same search, explicitly set `allowCopy` when making its invite. `lan_find_peer_copy` returns a single-use copy ID for a match. `lan_save_peer_copy` streams that copy to the chosen local folder and verifies size and SHA-256 before publishing. Files outside the completed-download history stay outside the search, even if they are in the Downloads folder. The receiver can revoke access without removing the files.
-
-## In the app
-
-**Settings › Devices** lists every paired device with what it does (sends here, downloads for you). **Pair a device** opens one sheet: on a computer it shows the QR code and a two-minute countdown, and an **Enter a code** tab pairs with another computer; a new code replaces it when it runs out, and the dialog shows the phone's name once it pairs. A phone pairs from the same button by scanning the code (or pasting it). On Android 17 and later the phone asks for **Local network access** the first time it pairs or sends a download; without it nothing on the local network is reachable. **New download** then offers **Download on**: this device or a paired computer. Files sent this way are listed under **On your other devices**, with the progress the computer reports. The sender keeps that list on its own device.

@@ -393,7 +393,6 @@ pub fn run() {
             paths::remove_unlisted_downloads(app.handle(), &engine);
             app.manage(engine.clone());
             app.manage(lan::Devices::new(directory));
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 let handle = app.handle().clone();
                 let engine = engine.clone();
@@ -467,17 +466,12 @@ pub fn run() {
             lan::lan_start_host,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lan::lan_stop_host,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lan::lan_create_invite,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lan::lan_list_incoming_peers,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lan::lan_revoke_peer,
             lan::lan_pair_device,
             lan::lan_device_name,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lan::lan_receive_status,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             lan::lan_set_receiving,
             lan::lan_list_devices,
             lan::lan_forget_device,

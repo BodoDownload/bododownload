@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{DefaultBodyLimit, Path as RoutePath, Request, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path as RoutePath, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -30,8 +30,9 @@ use tokio_util::io::ReaderStream;
 
 use crate::copies::{self, CopyMatch};
 use crate::{
-    is_local_address, CopyQuery, KnownCopy, LanError, PairRequest, PairResponse, PairedPeer,
-    PairingInvite, RemoteDownload, RemoteRequest, SizeRequest, SizeResponse, SpaceStatus,
+    is_local_address, CopyQuery, KnownCopy, LanError, PairRequest, PairResponse, PairedDevice,
+    PairedPeer, PairingInvite, RemoteDownload, RemoteRequest, SizeRequest, SizeResponse,
+    SpaceStatus,
 };
 
 const INVITE_LIFETIME: Duration = Duration::from_secs(120);
@@ -97,7 +98,12 @@ struct StoredPeer {
     token_digest: [u8; 32],
 }
 
+type OnPaired = Box<dyn FnOnce(&str, Option<PairedDevice>) -> Result<(), LanError> + Send>;
+
 struct PendingInvite {
+    peer_id: String,
+    expected_ip: Option<Ipv4Addr>,
+    on_paired: Option<OnPaired>,
     digest: [u8; 32],
     expires: Instant,
     allow_copy: bool,
@@ -170,7 +176,8 @@ impl Host {
             .header_read_timeout(Duration::from_secs(10));
         let copy_state = state.clone();
         let task = tokio::spawn(async move {
-            let run_server = server.serve(router.into_make_service());
+            let run_server =
+                server.serve(router.into_make_service_with_connect_info::<SocketAddr>());
             tokio::pin!(run_server);
             let mut cleanup = tokio::time::interval(COPY_CLEANUP_INTERVAL);
             cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -179,6 +186,9 @@ impl Host {
                     biased;
                     result = &mut run_server => return result,
                     _ = cleanup.tick() => {
+                        if let Ok(mut pairing) = copy_state.pairing.lock() {
+                            pairing.invite.take_if(|invite| invite.expires <= Instant::now());
+                        }
                         if let Ok(mut grants) = copy_state.copy_grants.lock() {
                             let now = Instant::now();
                             grants.retain(|_, grant| grant.expires > now);
@@ -206,6 +216,36 @@ impl Host {
     }
 
     pub fn invite(&self, allow_copy: bool) -> Result<PairingInvite, LanError> {
+        self.create_invite(allow_copy, None, None, None)
+            .map(|issued| issued.invite)
+    }
+
+    /// A return code can only be used by the device whose code was scanned.
+    pub fn return_invite(
+        &self,
+        ip: Ipv4Addr,
+        local_peer: Option<&str>,
+    ) -> Result<crate::IssuedInvite, LanError> {
+        self.create_invite(false, None, Some(ip), local_peer)
+    }
+
+    /// Notify the local app after pairing, including a destination if both devices agreed.
+    pub fn invite_with_return(
+        &self,
+        allow_copy: bool,
+        on_paired: impl FnOnce(&str, Option<PairedDevice>) -> Result<(), LanError> + Send + 'static,
+    ) -> Result<PairingInvite, LanError> {
+        self.create_invite(allow_copy, Some(Box::new(on_paired)), None, None)
+            .map(|issued| issued.invite)
+    }
+
+    fn create_invite(
+        &self,
+        allow_copy: bool,
+        on_paired: Option<OnPaired>,
+        expected_ip: Option<Ipv4Addr>,
+        local_peer: Option<&str>,
+    ) -> Result<crate::IssuedInvite, LanError> {
         if self.task.is_finished() {
             return Err(LanError::Unavailable);
         }
@@ -215,15 +255,31 @@ impl Host {
             .pairing
             .lock()
             .map_err(|_| LanError::Unavailable)?;
+        let peer_id = local_peer
+            .filter(|id| {
+                state
+                    .store
+                    .peers
+                    .iter()
+                    .any(|record| record.peer.peer_id == *id)
+            })
+            .map(str::to_owned)
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         state.invite = Some(PendingInvite {
+            peer_id: peer_id.clone(),
+            expected_ip,
+            on_paired,
             digest: token_digest(&token),
             expires: Instant::now() + INVITE_LIFETIME,
             allow_copy,
         });
-        Ok(PairingInvite {
-            address: self.address,
-            certificate: state.store.identity.certificate.clone(),
-            token,
+        Ok(crate::IssuedInvite {
+            peer_id,
+            invite: PairingInvite {
+                address: self.address,
+                certificate: state.store.identity.certificate.clone(),
+                token,
+            },
         })
     }
 
@@ -239,6 +295,33 @@ impl Host {
             .iter()
             .map(|record| record.peer.clone())
             .collect())
+    }
+
+    /// Manage saved grants without starting a listener or changing our identity.
+    pub fn saved_peers(directory: &Path) -> Result<Vec<PairedPeer>, LanError> {
+        if !directory.try_exists()? {
+            return Ok(Vec::new());
+        }
+        let (_, store, _lock) = read_store(directory)?;
+        Ok(store
+            .into_iter()
+            .flat_map(|s| s.peers)
+            .map(|record| record.peer)
+            .collect())
+    }
+
+    pub fn revoke_saved(directory: &Path, peer_id: &str) -> Result<bool, LanError> {
+        let (path, store, _lock) = read_store(directory)?;
+        let Some(mut store) = store else {
+            return Ok(false);
+        };
+        let before = store.peers.len();
+        store.peers.retain(|peer| peer.peer.peer_id != peer_id);
+        if store.peers.len() == before {
+            return Ok(false);
+        }
+        save_store(&path, &store)?;
+        Ok(true)
     }
 
     pub fn revoke(&self, peer_id: &str) -> Result<bool, LanError> {
@@ -300,19 +383,22 @@ async fn limit_request(request: Request, next: Next) -> Response {
     response
 }
 
+fn authorization(headers: &HeaderMap) -> Option<[u8; 32]> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .filter(|token| token.len() == TOKEN_LENGTH)
+        .map(token_digest)
+}
+
 async fn authenticate(
     State(state): State<Arc<HostState>>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, Failure> {
-    let token = request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|token| token.len() == TOKEN_LENGTH)
-        .ok_or(LanError::Unauthorized)?;
-    let digest = token_digest(token);
+    let digest = authorization(request.headers()).ok_or(LanError::Unauthorized)?;
     let peer = {
         let pairing = state.pairing.lock().map_err(|_| LanError::Unavailable)?;
         pairing
@@ -329,9 +415,41 @@ async fn authenticate(
 
 async fn pair(
     State(state): State<Arc<HostState>>,
+    ConnectInfo(source): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     request: Result<Json<PairRequest>, JsonRejection>,
 ) -> Result<Json<PairResponse>, Failure> {
     let request = json_body(request)?;
+    let (mut response, on_paired) = accept_pair(&state, &request, source, authorization(&headers))?;
+    if let Some(on_paired) = on_paired {
+        // Only call back the device that presented the code. A failed return
+        // path must leave the original direction usable.
+        let mut back = None;
+        if let Some(invite) = request
+            .return_invite
+            .filter(|i| source.ip() == *i.address.ip())
+        {
+            let connect = crate::pair(invite, state.device_name.clone());
+            if let Ok(Ok(mut device)) = tokio::time::timeout(Duration::from_secs(8), connect).await
+            {
+                device.local_peer_id = Some(response.peer_id.clone());
+                back = Some(device);
+            }
+        }
+        let offered = back.is_some();
+        response.paired_back = on_paired(&response.peer_id, back).is_ok() && offered;
+    }
+    Ok(Json(response))
+}
+
+// Persist and consume the invitation before doing any network work. Never hold
+// the pairing mutex while the other device is handling its own pairing request.
+fn accept_pair(
+    state: &HostState,
+    request: &PairRequest,
+    source: SocketAddr,
+    previous: Option<[u8; 32]>,
+) -> Result<(PairResponse, Option<OnPaired>), LanError> {
     let device_name = device_name(&request.device_name)?;
     if request.token.len() != TOKEN_LENGTH {
         return Err(LanError::Unauthorized.into());
@@ -341,15 +459,26 @@ async fn pair(
         .invite
         .as_ref()
         .filter(|invite| {
-            invite.expires > Instant::now() && invite.digest == token_digest(&request.token)
+            invite.expected_ip.is_none_or(|ip| source.ip() == ip)
+                && invite.expires > Instant::now()
+                && invite.digest == token_digest(&request.token)
         })
         .ok_or(LanError::Unauthorized)?;
-    if pairing.store.peers.len() >= MAX_PEERS {
-        return Err(LanError::Conflict.into());
-    }
-    let peer_id = uuid::Uuid::new_v4().to_string();
+    let peer_id = pairing
+        .store
+        .peers
+        .iter()
+        .find(|record| invite.expected_ip.is_none() && Some(record.token_digest) == previous)
+        .map(|record| record.peer.peer_id.clone())
+        .unwrap_or_else(|| invite.peer_id.clone());
     let token = new_token()?;
     let mut updated = pairing.store.clone();
+    updated
+        .peers
+        .retain(|record| record.peer.peer_id != peer_id);
+    if updated.peers.len() >= MAX_PEERS {
+        return Err(LanError::Conflict.into());
+    }
     updated.peers.push(StoredPeer {
         peer: PairedPeer {
             peer_id: peer_id.clone(),
@@ -360,12 +489,16 @@ async fn pair(
     });
     save_store(&state.state_path, &updated)?;
     pairing.store = updated;
-    pairing.invite = None;
-    Ok(Json(PairResponse {
-        peer_id,
-        token,
-        device_name: state.device_name.clone(),
-    }))
+    let on_paired = pairing.invite.take().and_then(|invite| invite.on_paired);
+    Ok((
+        PairResponse {
+            paired_back: false,
+            peer_id,
+            token,
+            device_name: state.device_name.clone(),
+        },
+        on_paired,
+    ))
 }
 
 async fn status(State(state): State<Arc<HostState>>) -> Result<Json<SpaceStatus>, Failure> {
@@ -582,6 +715,19 @@ impl TlsIdentity {
 }
 
 fn open_store(directory: &Path, ip: Ipv4Addr) -> Result<(PathBuf, Store, File), LanError> {
+    let (path, store, lock) = read_store(directory)?;
+    let store = match store {
+        Some(existing) if existing.identity.ip == ip => return Ok((path, existing, lock)),
+        previous => Store {
+            identity: TlsIdentity::generate(ip)?,
+            peers: previous.map(|s| s.peers).unwrap_or_default(),
+        },
+    };
+    save_store(&path, &store)?;
+    Ok((path, store, lock))
+}
+
+fn read_store(directory: &Path) -> Result<(PathBuf, Option<Store>, File), LanError> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -624,25 +770,14 @@ fn open_store(directory: &Path, ip: Ipv4Addr) -> Result<(PathBuf, Store, File), 
             if bytes.len() as u64 > MAX_STATE {
                 return Err(LanError::Protocol);
             }
-            let mut store: Store = serde_json::from_slice(&bytes)?;
+            let store: Store = serde_json::from_slice(&bytes)?;
             if store.peers.len() > MAX_PEERS {
                 return Err(LanError::Protocol);
             }
-            if store.identity.ip != ip {
-                store.identity = TlsIdentity::generate(ip)?;
-                save_store(&state_path, &store)?;
-            }
-            store
+            Some(store)
         }
         Ok(_) => return Err(LanError::Protocol),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let store = Store {
-                identity: TlsIdentity::generate(ip)?,
-                peers: Vec::new(),
-            };
-            save_store(&state_path, &store)?;
-            store
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
     };
     Ok((state_path, store, lock))

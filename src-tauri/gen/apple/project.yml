@@ -46,8 +46,8 @@ targets:
       path: bododownload_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
-        NSCameraUsageDescription: Scan a pairing code on your computer to send it download links.
-        NSLocalNetworkUsageDescription: Connect to a paired computer on your network to send download links and check progress.
+        NSCameraUsageDescription: Scan a BodoDownload code to pair with another device.
+        NSLocalNetworkUsageDescription: Send and receive download links between paired devices on your network and check their progress.
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:

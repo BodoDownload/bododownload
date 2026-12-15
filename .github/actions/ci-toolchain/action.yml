@@ -47,9 +47,10 @@ runs:
       with:
         dest: ${{ runner.temp }}/setup-pnpm
 
-    - name: Install locked frontend dependencies
+    - name: Install locked app dependencies
       shell: bash
-      run: pnpm install --frozen-lockfile
+      # The site has its own workflow and does not ship in the app.
+      run: pnpm install --frozen-lockfile --filter bododownload...
 
     - name: Install Rust into this job
       shell: bash

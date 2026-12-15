@@ -40,7 +40,7 @@ const faq = [
   },
   {
     q: 'How do I pair my phone and computer?',
-    a: 'Connect both devices to the same local network. In BodoDownload, open Settings › Devices › Pair a device on your computer and your Android phone. On the phone, tap “Scan the code” and scan the QR code on the computer. You can also copy the pairing code from the computer, paste it on the phone and tap “Pair”.',
+    a: 'Connect both devices to the same local network. In BodoDownload, open Settings › Devices › Pair a device on your computer and your phone. On the phone, tap “Scan the code” and scan the QR code on the computer. You can also copy the pairing code from the computer, paste it on the phone and tap “Pair”.',
   },
   {
     q: 'Which version should I install?',
@@ -69,16 +69,11 @@ const selectedSpeed = speed[speed.length - 1];
 
 type Cell = boolean | string;
 const compare: [string, Cell, Cell, Cell, Cell][] = [
-  ['Windows', true, true, true, true],
-  ['Mac', true, false, true, true],
-  ['Linux', true, false, true, true],
-  ['Android', true, false, true, true],
-  ['Default connections per file', '8', '8', '8', 'Automatic'],
-  ['Maximum connections per file', '64', '32', '128*', 'Automatic'],
-  ['Parallel downloads', true, true, true, true],
-  ['Resume interrupted files', true, true, true, true],
-  ['Start a desktop download from Android', true, false, true, false],
-  ['Price', 'Free for personal use', 'Paid after a 30-day trial', 'Free', 'Free'],
+  ['Start and track desktop downloads from your phone', 'In the app', false, 'Web remote', false],
+  ['iOS app for iPhone and iPad', 'In testing', false, false, true],
+  ['Android app', true, false, true, true],
+  ['Desktop apps', 'Windows, Mac, Linux', 'Windows', 'Windows, Mac, Linux', 'Windows, Mac, Linux'],
+  ['Personal use', 'Free', '30-day trial', 'Free', 'Free'],
   ['Source code', 'Public', 'Closed', 'Public', 'Closed'],
 ];
 
@@ -215,7 +210,7 @@ const schema = [
   <Controls />
   <div class="light">
     <section class="cmpx wrapx" id="compare" aria-labelledby="compare-h">
-      <h2 class="h-sec reveal" id="compare-h">How does it compare?</h2>
+      <h2 class="h-sec reveal" id="compare-h">Fast downloads. Light on RAM.</h2>
       <WindowsComparison />
       <div class="cmpx-card">
         <div role="table" aria-label="Platforms and features">
@@ -234,8 +229,6 @@ const schema = [
             </div>
           ))}
         </div>
-        <p class="fine">*Mister starts with eight connections. Its standard settings have a <a href="https://github.com/anefzaoui/misterdownloadmanager/blob/v0.6.0/crates/engine/src/download.rs">32-connection limit</a> with an option to raise it to 128. Chrome chooses connections automatically. Resume depends on the server.</p>
-        <p class="fine">See <a href="https://www.internetdownloadmanager.com/">IDM features</a>, <a href="https://www.internetdownloadmanager.com/download.html">trial terms</a>, <a href="https://misterdownloadmanager.com/">Mister Download Manager</a> and <a href="https://support.google.com/chrome/answer/95759">Chrome downloads</a>. IDM is a trademark of Tonec Inc.</p>
       </div>
     </section>
 

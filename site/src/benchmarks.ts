@@ -37,14 +37,16 @@ export function median(values: number[], runs: number) {
   return runs % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-// Only call out a lead over the next best result. A tie at the top has no badge.
+// Only call out a lead over the next best result. Close results still show the measured difference.
 export function advantage(values: number[], higher = false) {
   const [winner, runnerUp] = values.map((_, i) => i)
     .sort((a, b) => higher ? values[b] - values[a] : values[a] - values[b]);
   const baseline = values[runnerUp];
   if (!baseline) return null;
   const difference = 100 * Math.abs(values[winner] - baseline) / baseline;
-  return difference > 5 ? { winner, percent: Number(difference.toFixed(1)) } : null;
+  if (!difference) return null;
+  const percent = Number(difference.toFixed(1)) || '<0.1';
+  return { winner, percent, close: difference <= 5 };
 }
 
 function measure(trial: Trial) {

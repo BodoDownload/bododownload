@@ -1,5 +1,5 @@
 ---
-import { categories, highlights, measurements, overallGain, speeds, speedTrials } from '../windowsComparison';
+import { categories, highlights, measurements, overallGain } from '../windowsComparison';
 import BenchmarkComparison from './BenchmarkComparison.astro';
 import MetricTable from './MetricTable.astro';
 import Glyph from './Glyph.astro';
@@ -7,8 +7,8 @@ import Glyph from './Glyph.astro';
 <figure class="windows" aria-labelledby="windows-heading">
   <figcaption>
     <h3 id="windows-heading"><em>{overallGain}% better</em> overall vs. IDM.</h3>
-    <p>Each of the four categories carries 25% of the score.</p>
-    <p class="setup">BodoDownload (unreleased preview) vs. Internet Download Manager 6.43 build 20</p>
+    <p>In our internet test, the BodoDownload preview finished first with the lowest CPU time and peak RAM.</p>
+    <p class="setup">Overall score against Internet Download Manager 6.43 build 20. Each category counts for 25%.</p>
     <dl class="scores">
       {categories.map(({ label, gain }) => (
         <div><dt>{label}</dt><dd>{gain.toFixed(1)}% better</dd></div>
@@ -18,10 +18,9 @@ import Glyph from './Glyph.astro';
 
   <h4>Windows benchmark</h4>
   <p class="context">We tested BodoDownload and IDM together, then Mister Download Manager 0.6.0 and Chrome 159 in a second session on the same Windows 11 ARM64 setup.</p>
-  <p class="legend">Medians of six runs per file. Percentages show the lead over second place. Gaps within 5% count as ties.</p>
-  <MetricTable caption="Median download speed" groups={[{ rows: speeds }]} higher />
-  <MetricTable caption="Download time, CPU time, app I/O and memory" groups={[{ rows: highlights }]} />
-  <p class="legend">Idle readings are from the five-minute mark. Chrome’s totals include the browser and its child processes.</p>
+  <p class="legend">Medians of six runs per file. Percentages show the lead over second place. Gaps within 5% are close.</p>
+  <MetricTable caption="Windows benchmark summary" groups={[{ rows: highlights }]} />
+  <p class="legend">Idle RAM was measured after five minutes. Chrome’s totals include the browser and its child processes.</p>
 
   <details class="report">
     <summary class="toggle">
@@ -32,18 +31,15 @@ import Glyph from './Glyph.astro';
 
     <div class="breakdown">
       <h4>How we scored BodoDownload against IDM</h4>
-      <p>We compared each download with the same file in IDM. We averaged the percentage differences across six internet pairs and six local pairs. The tables above show medians, so their individual percentages can differ from the averages.</p>
+      <p>We compared each download with the same file in IDM. We averaged the percentage differences across six internet pairs and six local pairs. The summary shows medians, so its percentages can differ from the averages.</p>
       <p>Each category contributes 25%. Speed measures data per second. CPU time measures the work across all cores. App I/O counts the bytes each app read and wrote. Speed already accounts for download time, so we count it once.</p>
       <p>Memory gives equal weight to peak RAM, peak private memory, idle RAM and idle private memory. IDM’s wins count against BodoDownload. We include ties and round only the final numbers.</p>
 
-      <h4>Every speed test</h4>
-      <p>We ran BodoDownload and IDM in one session, then Mister and Chrome in a second session on a fresh copy of the same virtual machine. Each row shows the run number within each session. Internet conditions can vary between runs.</p>
-      <MetricTable caption="Download speed by run and app" groups={speedTrials} higher />
-
-      <h4>Time and resources</h4>
+      <h4>Detailed test results</h4>
+      <p>We ran BodoDownload and IDM in one session, then Mister and Chrome in a second session on a fresh copy of the same virtual machine. Speed runs are numbered within each session. Internet conditions can vary between runs.</p>
       <p>CPU time adds up work across all cores. An app can use several cores at once, so CPU time can exceed download time.</p>
       <p>Private memory is the amount Windows commits to an app. Resident RAM measures what’s in physical memory, including shared pages.</p>
-      <MetricTable caption="Time, CPU, memory and logical I/O" groups={measurements} />
+      <MetricTable caption="Speed, time, CPU, memory and logical I/O" groups={measurements} />
       <p class="legend">The 12-second readings show median memory. The five-minute readings show memory at the end. Idle CPU time covers each full interval. A zero means Windows recorded no CPU time.</p>
 
       <h4>How we tested</h4>
@@ -93,7 +89,6 @@ import Glyph from './Glyph.astro';
   }
   .scores dt { color: var(--soft); font-size: clamp(14px, 1.25vw, 17px); }
   .scores dd { margin: 0; font-size: clamp(18px, 2vw, 26px); color: var(--accent); font-weight: 600; letter-spacing: -.03em; }
-  .windows :global(table + table) { margin-top: 16px; }
   .legend { margin-top: 12px; font-size: 14px; max-width: none; }
   .context { max-width: 80ch; }
   .legend:has(+ table) { margin-bottom: 8px; }

@@ -67,9 +67,16 @@ def ios_package(store, version, build, profile, output):
     for folder in ("assets", "Externals"):
         (project / folder).mkdir(exist_ok=True)
     signer = ios_identity(store, profile)
+    # Tauri forwards PATH and CARGO_* into Xcode's Rust phase, but omits RUSTUP_*.
+    # Resolve the job's pinned toolchain while rustup still knows where it lives.
+    sysroot = Path(store.capture("rustc", "--print", "sysroot").decode().strip())
+    tools = sysroot / "bin"
+    require(sysroot.is_absolute() and all((tools / name).is_file() for name in ("cargo", "rustc"))
+            and (sysroot / "lib/rustlib/aarch64-apple-ios/lib").is_dir(), "Missing iOS Rust toolchain")
+    env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
     config = json.dumps({"version": version, "bundle": {"iOS": {"bundleVersion": build}}})
     subprocess.run(["pnpm", "exec", "tauri", "ios", "build", "--target", "aarch64", "--ci",
-                    "--no-sign", "--archive-only", "--config", config, "--", "--locked"], check=True)
+                    "--no-sign", "--archive-only", "--config", config, "--", "--locked"], env=env, check=True)
 
     # This app has a single target and no extensions. Keep the profile and
     # signing identity local to this job, outside the shared Xcode profile store.

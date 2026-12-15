@@ -18,7 +18,17 @@ async function request(url, method, headers, body) {
     throw new Error('Could not reach ' + url + '. Check connectivity and retry with the same signed AAB.');
   });
   if (method === 'DELETE' && response.ok) return;
-  const data = await response.json().catch(() => null);
+  const bodyText = await response.text();
+  // A track that has never had a release can return an empty success instead
+  // of {}. Only accept that for the release list. A commit still needs proof.
+  if (response.ok && method === 'GET' && url.endsWith('/releases') &&
+      ['', 'null'].includes(bodyText.trim())) return { releases: [] };
+  let data;
+  try {
+    data = JSON.parse(bodyText);
+  } catch {
+    if (response.ok) throw new Error('Invalid JSON from ' + url + ' (HTTP ' + response.status + ').');
+  }
   if (!response.ok) {
     const message = data?.error?.message || '';
     if (data?.error?.details?.some(d => d.reason === 'CHANGES_ALREADY_IN_REVIEW')
@@ -45,7 +55,7 @@ async function request(url, method, headers, body) {
     }
     throw new Error(method + ' ' + url + ' returned HTTP ' + response.status + '. ' + hint);
   }
-  if (!data) throw new Error('Invalid response from ' + url);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid response from ' + url);
   return data;
 }
 
@@ -107,6 +117,9 @@ async function checkPending(play, edit, track, code, releases, knownTracks) {
     }
     if (entry.track === track && entry.releases?.some(r => r.versionCodes?.some(v => Number(v) >= code))) {
       throw new Error('Play already has this or a newer build on the track. Check Publishing overview before retrying.');
+    }
+    if (!current.length && entry.releases?.length) {
+      throw new Error('Play lists releases on ' + entry.track + ' but did not return their review status.');
     }
   }
 }

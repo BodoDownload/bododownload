@@ -27,7 +27,7 @@ function release(state, versionCode = 1002) {
 
 function fixture(t, {
   bundles = [], states = [[], [release('IN_REVIEW')]], error, uploaded = bundle, beta = [], production = [],
-  internal = [],
+  internal = [], productionResponse,
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'play-upload-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -48,7 +48,7 @@ function fixture(t, {
       return Response.json({ tracks: [{ track: 'production', releases: production }, { track: 'beta' }, ...internal.map(track => ({ track }))] });
     }
     if (path === app + '/tracks/beta/releases') return Response.json({ releases: beta });
-    if (path === releases) return Response.json({ releases: internal.length ? [] : states.shift() });
+    if (path === releases) return productionResponse ?? Response.json({ releases: internal.length ? [] : states.shift() });
     if (internal.length && path === app + '/tracks/' + internal[0] + '/releases') {
       return Response.json({ releases: states.shift() });
     }
@@ -81,6 +81,31 @@ for (const id of ['qa', 'internal']) {
     assert.deepEqual(calls.filter(c => c.startsWith('PUT ')), ['PUT ' + edit + '/tracks/' + id]);
   });
 }
+
+for (const body of ['', 'null', null]) {
+  test('accepts an empty release list for unused production (' + JSON.stringify(body) + ')', async t => {
+    const { run, file } = fixture(t, {
+      internal: ['internal'], states: [[], [{ ...release('PUBLISHED'), track: 'internal' }]],
+      productionResponse: new Response(body, { status: body === null ? 204 : 200 }),
+    });
+    assert.match(await run([file, 'v0.1.2', 'internal']), /PUBLISHED/);
+  });
+}
+
+test('rejects invalid lifecycle replies and missing review data for an occupied track', async t => {
+  const { run, calls, file } = fixture(t, {
+    production: [{ status: 'completed', versionCodes: ['1001'] }],
+    internal: ['internal'], productionResponse: new Response(''),
+  });
+  await assert.rejects(run([file, 'v0.1.2', 'internal']), /review status/);
+  assert.ok(!calls.includes('POST ' + media));
+});
+
+test('malformed content on an unused track never authorizes another upload', async t => {
+  const { run, calls, file } = fixture(t, { internal: ['internal'], productionResponse: new Response('invalid') });
+  await assert.rejects(run([file, 'v0.1.2', 'internal']), /Invalid JSON/);
+  assert.ok(!calls.includes('POST ' + media));
+});
 
 for (const internal of [[], ['qa', 'internal']]) {
   test('never substitutes production for an ambiguous or absent internal track ' + internal.length, async t => {

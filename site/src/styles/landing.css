@@ -49,6 +49,8 @@ button:active:not(:disabled) { scale: .965; }
 .lnav[data-on] .lnav-pill { opacity: 1; transform: none; visibility: visible; transition: opacity 260ms var(--ease-ui), transform 360ms var(--ease-ui), visibility 0s; }
 .lnav-title { color: var(--l-ink); font-weight: 600; font-size: 17px; letter-spacing: -0.01em; text-decoration: none; }
 .lnav-end { display: flex; align-items: center; gap: 8px; }
+.lnav .github-link { width: 36px; height: 36px; border-radius: 50%; }
+.lnav .github-link svg { width: 21px; }
 .lnav-link, .lnav-buy {
   height: 32px; padding: 0 14px; border-radius: 999px; display: inline-flex; align-items: center;
   font-size: 13px; font-weight: 600; text-decoration: none; transition: transform 120ms var(--ease-ui), background-color 160ms ease;
@@ -57,7 +59,7 @@ button:active:not(:disabled) { scale: .965; }
 .lnav-buy { background: var(--accent); color: #111110; }
 .lnav-link:active, .lnav-buy:active { transform: scale(0.96); }
 @media (hover: hover) and (pointer: fine) {
-  .lnav-link:hover { background: rgba(255, 255, 255, 0.1); }
+  .lnav-link:hover, .lnav .github-link:hover { background: rgba(255, 255, 255, 0.1); }
   .lnav-buy:hover { background: #d4f78c; }
 }
 
@@ -71,7 +73,7 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 .lnav-pill { position: relative; color: var(--l-ink); }
 .lnav-link { cursor: pointer; gap: 6px; font-weight: 500; }
 .lnav-link::-webkit-details-marker { display: none; }
-.lnav-link svg { width: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.lnav-link svg { flex: none; width: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .lnav :focus-visible, .performance :focus-visible { outline-color: var(--accent); }
 .explore[open] svg { rotate: 180deg; }
 .explore-menu {
@@ -574,6 +576,10 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
   .faq details p { font-size: 16px; padding-right: 20px; }
 }
 @media (max-width: 365px) {
+  .lnav-pill { padding-left: 10px; }
+  .lnav-title { font-size: 13px; }
+  .lnav .github-link { width: 32px; }
+  .lnav-link, .lnav-buy { padding-inline: 8px; }
   .buy .btn { padding-inline: 9px; gap: 4px; }
   .buy .arrow-link .glyph { display: none; }
   .hl h2 { font-size: 27px; }

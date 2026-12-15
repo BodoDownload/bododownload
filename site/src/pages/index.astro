@@ -2,6 +2,7 @@
 import { ticks } from '../ticks';
 import { connectionPaths } from '../lanes';
 import Base from '../layouts/Base.astro';
+import GitHubLink from '../components/GitHubLink.astro';
 import QueuePreview from '../components/QueuePreview.astro';
 import Glyph from '../components/Glyph.astro';
 import Highlights from '../components/Highlights.astro';
@@ -95,6 +96,7 @@ const schema = [
     <div class="lnav-pill">
       <a class="lnav-title" href="#main">BodoDownload</a>
       <div class="lnav-end">
+        <GitHubLink />
         <details class="explore">
           <summary class="lnav-link">Explore <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
           <div class="explore-menu">

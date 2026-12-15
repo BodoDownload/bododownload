@@ -1,0 +1,12 @@
+---
+import Mark from '../assets/github.svg';
+import { SITE } from '../consts';
+
+interface Props { labelled?: boolean }
+const { labelled = false } = Astro.props;
+const size = labelled ? 18 : 24;
+---
+<a class="github-link" href={SITE.source} aria-label="BodoDownload on GitHub" title="BodoDownload on GitHub">
+  <Mark width={size} height={size} fill="currentColor" aria-hidden="true" />
+  {labelled && 'GitHub'}
+</a>

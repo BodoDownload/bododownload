@@ -4,7 +4,7 @@
   import MidName from '$features/downloads/MidName.svelte';
   import { Dialog } from 'bits-ui';
   import { IconFolder as FolderOpen, IconResume, IconNoResume, IconChevron, IconClipboard, IconLaptop, IconPhone, IconDesktop } from '$lib/icons';
-  import { lanError, probeOnDevice, sendToDevice, type Device, type Sent } from '$lib/api/lan';
+  import { deviceLabel, mobileDevice, lanError, probeOnDevice, sendToDevice, type Device, type Sent } from '$lib/api/lan';
   import KindTile from '$features/downloads/KindTile.svelte';
   import {
     acceptBrowserDownload, addDownload, chooseDirectory, defaultDirectory, probeLink, suggestedName, units,
@@ -241,6 +241,11 @@
       return;
     }
 
+    if (target && !targetDevice) {
+      formError = 'This device is no longer paired. Choose another destination.';
+      target = '';
+      return;
+    }
     if (targetDevice) {
       await sendTo(targetDevice, remote);
       return;
@@ -348,8 +353,8 @@
               <span id="download-on">Download on</span>
               <Segmented class="device-choice" labelledby="download-on" iconSize={17} value={target} onchange={(next) => (target = next)}
                 options={[{ value: '', icon: isPhone(platform) ? IconPhone : IconDesktop, label: isPhone(platform) ? 'This device' : 'This computer' },
-                  ...devices.map(device => ({ value: device.id, icon: IconLaptop, label: device.deviceName, title: device.deviceName }))]} />
-              {#if targetDevice}<small>{targetDevice.deviceName} downloads it into its own folder. You can follow it here.</small>{/if}
+                  ...devices.map(device => ({ value: device.id, icon: mobileDevice(device.deviceName) ? IconPhone : IconLaptop, label: deviceLabel(device, devices), title: deviceLabel(device, devices) }))]} />
+              {#if targetDevice}<small>{#if mobileDevice(targetDevice.deviceName)}Keep BodoDownload open on {targetDevice.deviceName}. The file saves in the app.{:else}{targetDevice.deviceName} saves the file. You can follow it here.{/if}</small>{/if}
             </div>
           {/if}
 
@@ -441,7 +446,8 @@
 
   .link-controls :global(.paste-link) { flex: none; align-self: center; }
 
-  :global(.device-choice) { flex-wrap: wrap; }
+  :global(.seg.device-choice) { flex-wrap: wrap; }
+  :global(.seg.device-choice > button) { flex: 1 1 124px; }
 
   .paste-feedback:not(:empty) {
     display: block;

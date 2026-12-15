@@ -2,29 +2,24 @@ mod devices;
 
 use bododownload_engine::Engine;
 use bododownload_lan::{
-    ApiError, Client, CopyQuery, KnownCopy, LanError, PairedDevice, PairingInvite, RemoteDownload,
-    RemoteRequest, SavedCopy, SpaceStatus,
+    ApiError, Client, CopyQuery, Host, HostConfig, KnownCopy, LanError, PairedDevice, PairedPeer,
+    PairingInvite, RemoteDownload, RemoteRequest, SavedCopy, SpaceStatus,
 };
 use devices::DeviceRegistry;
 use serde::Serialize;
 use std::net::SocketAddrV4;
 use std::path::PathBuf;
-use tauri::{AppHandle, State};
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use bododownload_lan::{Host, HostConfig, PairedPeer};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, State};
 
 const DEFAULT_RESERVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Paired devices remember the receiver's address, so it listens on the same port every time.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const RECEIVE_PORT: u16 = 47631;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const RECEIVE_FILE: &str = "receive.json";
 type Result<T> = std::result::Result<T, ApiError>;
 
 pub(crate) struct Devices {
-    registry: DeviceRegistry,
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    registry: Arc<DeviceRegistry>,
     receiver: tokio::sync::Mutex<Option<Host>>,
 }
 
@@ -32,6 +27,7 @@ pub(crate) struct Devices {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeviceInfo {
     id: String,
+    local_peer_id: Option<String>,
     device_name: String,
     address: SocketAddrV4,
 }
@@ -40,6 +36,7 @@ impl From<&PairedDevice> for DeviceInfo {
     fn from(device: &PairedDevice) -> Self {
         Self {
             id: device.peer_id.clone(),
+            local_peer_id: device.local_peer_id.clone(),
             device_name: device.device_name.clone(),
             address: device.address,
         }
@@ -49,8 +46,7 @@ impl From<&PairedDevice> for DeviceInfo {
 impl Devices {
     pub(crate) fn new(directory: PathBuf) -> Self {
         Self {
-            registry: DeviceRegistry::new(directory.join("lan")),
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            registry: Arc::new(DeviceRegistry::new(directory.join("lan"))),
             receiver: tokio::sync::Mutex::new(None),
         }
     }
@@ -62,7 +58,6 @@ impl Devices {
 
 /// The address this device has on the local network: the one the OS would use to reach a
 /// private address. Connecting a UDP socket sends nothing.
-#[cfg(desktop)]
 fn local_address() -> Option<std::net::Ipv4Addr> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.168.255.254:9").ok()?;
@@ -91,7 +86,6 @@ pub(crate) fn lan_device_name() -> String {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Clone, Default, serde::Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ReceiveSetting {
@@ -99,7 +93,6 @@ struct ReceiveSetting {
     destination: Option<PathBuf>,
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReceiveStatus {
@@ -111,7 +104,6 @@ pub(crate) struct ReceiveStatus {
     error: Option<String>,
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl Devices {
     fn receive_setting(&self) -> ReceiveSetting {
         std::fs::read(self.registry.directory().join(RECEIVE_FILE))
@@ -153,6 +145,16 @@ impl Devices {
         let address = host.local_addr();
         #[cfg(windows)]
         crate::desktop::native_queue::observe_receiver(app.clone(), host.accepted_downloads());
+        #[cfg(target_os = "android")]
+        {
+            let mut accepted = host.accepted_downloads();
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                while accepted.changed().await.is_ok() {
+                    crate::android::keep_transfers_active(&handle);
+                }
+            });
+        }
         *receiver = Some(host);
         Ok(address)
     }
@@ -160,7 +162,7 @@ impl Devices {
     /// Turns receiving back on at launch when the person left it on.
     pub(crate) async fn resume_receiving(&self, app: &AppHandle, engine: &Engine) {
         let setting = self.receive_setting();
-        if setting.enabled {
+        if setting.enabled && reach_network(app, false).await.is_ok() {
             if let Err(error) = self.start_receiving(app, engine, &setting).await {
                 eprintln!("Could not receive from paired devices: {error}");
             }
@@ -181,14 +183,12 @@ impl Devices {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub(crate) async fn lan_receive_status(devices: State<'_, Devices>) -> Result<ReceiveStatus> {
     Ok(devices.receive_status(None).await)
 }
 
 /// Turns receiving on or off, or changes where received files go, and remembers it.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub(crate) async fn lan_set_receiving(
     app: AppHandle,
@@ -197,6 +197,13 @@ pub(crate) async fn lan_set_receiving(
     enabled: bool,
     destination: Option<PathBuf>,
 ) -> Result<ReceiveStatus> {
+    if enabled {
+        reach_network(&app, true).await?;
+    }
+    #[cfg(mobile)]
+    if destination.is_some() {
+        return Err(ipc_error(LanError::InvalidInput("Received downloads use app storage.".into())));
+    }
     let mut setting = devices.receive_setting();
     setting.enabled = enabled;
     if destination.is_some() {
@@ -227,7 +234,7 @@ async fn reach_network(app: &AppHandle, ask: bool) -> Result<()> {
     #[cfg(target_os = "android")]
     if !crate::android::local_network(app, ask).await {
         return Err(ipc_error(LanError::InvalidInput(
-            "BodoDownload needs local network access to reach your computer. Allow it in \
+            "BodoDownload needs local network access to pair with your devices. Allow it in \
              Android Settings › Apps › BodoDownload › Permissions."
                 .into(),
         )));
@@ -282,48 +289,45 @@ pub(crate) async fn lan_stop_host(devices: State<'_, Devices>) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub(crate) async fn lan_create_invite(
+    app: AppHandle,
     devices: State<'_, Devices>,
     allow_copy: Option<bool>,
 ) -> Result<PairingInvite> {
+    let registry = devices.registry.clone();
     devices
         .receiver
         .lock()
         .await
         .as_ref()
         .ok_or_else(|| ipc_error(LanError::Unavailable))?
-        .invite(allow_copy.unwrap_or(false))
+        .invite_with_return(allow_copy.unwrap_or(false), move |peer_id, device| {
+            let result = device.map(|device| registry.remember(device)).transpose();
+            let _ = app.emit_to("main", "lan-devices-changed", peer_id);
+            result.map(|_| ())
+        })
         .map_err(ipc_error)
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub(crate) async fn lan_list_incoming_peers(
     devices: State<'_, Devices>,
 ) -> Result<Vec<PairedPeer>> {
-    devices
-        .receiver
-        .lock()
-        .await
-        .as_ref()
-        .ok_or_else(|| ipc_error(LanError::Unavailable))?
-        .peers()
-        .map_err(ipc_error)
+    let receiver = devices.receiver.lock().await;
+    match receiver.as_ref() {
+        Some(host) => host.peers(),
+        None => Host::saved_peers(&devices.registry.directory().join("host")),
+    }.map_err(ipc_error)
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub(crate) async fn lan_revoke_peer(devices: State<'_, Devices>, peer_id: String) -> Result<bool> {
-    devices
-        .receiver
-        .lock()
-        .await
-        .as_ref()
-        .ok_or_else(|| ipc_error(LanError::Unavailable))?
-        .revoke(&peer_id)
-        .map_err(ipc_error)
+    let receiver = devices.receiver.lock().await;
+    match receiver.as_ref() {
+        Some(host) => host.revoke(&peer_id),
+        None => Host::revoke_saved(&devices.registry.directory().join("host"), &peer_id),
+    }.map_err(ipc_error)
 }
 
 #[tauri::command]
@@ -332,9 +336,24 @@ pub(crate) async fn lan_pair_device(
     devices: State<'_, Devices>,
     invite: PairingInvite,
     device_name: String,
+    both_ways: Option<bool>,
 ) -> Result<DeviceInfo> {
     reach_network(&app, true).await?;
-    let device = bododownload_lan::pair(invite, device_name)
+    // Only issue a return invitation after an explicit opt-in on this device.
+    // Release the receiver lock before waiting for the other app to call us.
+    let previous = devices.registry.existing(&invite).map_err(ipc_error)?;
+    let back = if both_ways.unwrap_or(false) {
+        let receiver = devices.receiver.lock().await;
+        let host = receiver.as_ref().ok_or_else(|| ipc_error(LanError::Unavailable))?;
+        if host.local_addr() == invite.address {
+            return Err(ipc_error(LanError::InvalidInput("Use the other device’s code.".into())));
+        }
+        let local_peer = previous.as_ref().and_then(|device| device.local_peer_id.as_deref());
+        Some(host.return_invite(*invite.address.ip(), local_peer).map_err(ipc_error)?)
+    } else {
+        None
+    };
+    let device = bododownload_lan::pair_with_return(invite, device_name, back, previous.as_ref())
         .await
         .map_err(ipc_error)?;
     devices.registry.remember(device).map_err(ipc_error)
@@ -455,6 +474,9 @@ pub(crate) async fn lan_save_peer_copy(
 }
 
 fn local_destination(app: &AppHandle, destination: Option<PathBuf>) -> Result<PathBuf> {
+    #[cfg(mobile)]
+    let _ = destination;
+    #[cfg(desktop)]
     if let Some(path) = destination {
         if !path.is_absolute() {
             return Err(ipc_error(LanError::InvalidInput(

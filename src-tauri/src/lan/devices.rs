@@ -1,5 +1,5 @@
 use super::DeviceInfo;
-use bododownload_lan::{Client, LanError, PairedDevice};
+use bododownload_lan::{Client, LanError, PairedDevice, PairingInvite};
 use std::fs;
 use std::io::{self, BufReader, Write};
 use std::path::PathBuf;
@@ -37,7 +37,6 @@ impl DeviceRegistry {
         }
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) fn directory(&self) -> &std::path::Path {
         &self.directory
     }
@@ -64,6 +63,18 @@ impl DeviceRegistry {
         let client = Client::new(&entry.device)?;
         entry.client = Some(client.clone());
         Ok(client)
+    }
+
+    pub(super) fn existing(&self, invite: &PairingInvite) -> Result<Option<PairedDevice>> {
+        let mut registry = self.devices.lock().map_err(|_| LanError::Unavailable)?;
+        Ok(self
+            .load(&mut registry)?
+            .iter()
+            .find(|entry| {
+                entry.device.address == invite.address
+                    && entry.device.certificate == invite.certificate
+            })
+            .map(|entry| entry.device.clone()))
     }
 
     pub(super) fn remember(&self, device: PairedDevice) -> Result<DeviceInfo> {
@@ -149,6 +160,7 @@ mod tests {
 
     fn device(id: &str, port: u16) -> PairedDevice {
         PairedDevice {
+            local_peer_id: None,
             address: std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port),
             certificate: CERTIFICATE.to_owned(),
             device_name: id.to_owned(),

@@ -36,18 +36,49 @@ pub struct Client {
 }
 
 pub async fn pair(invite: PairingInvite, device_name: String) -> Result<PairedDevice, LanError> {
+    pair_with_return(invite, device_name, None, None).await
+}
+
+/// Offer a separate single-use invitation over the pinned connection. A receiver
+/// that only supports one direction still completes the original pairing.
+pub async fn pair_with_return(
+    invite: PairingInvite,
+    device_name: String,
+    back: Option<crate::IssuedInvite>,
+    previous: Option<&PairedDevice>,
+) -> Result<PairedDevice, LanError> {
+    let (return_invite, local_peer_id) = back.map(|back| (back.invite, back.peer_id)).unzip();
     validate_token(&invite.token)?;
-    let (http, origin) = transport(invite.address, &invite.certificate)?;
-    let response: PairResponse =
-        send_json(http.post(format!("{origin}/v1/pair")).json(&PairRequest {
-            token: invite.token,
-            device_name,
-        }))
-        .await?;
+    // A new code can upgrade an existing link without changing who owns its
+    // earlier submissions. Only authenticate to the exact same pinned receiver.
+    let previous = previous.filter(|device| {
+        device.address == invite.address && device.certificate == invite.certificate
+    });
+    let request = match previous {
+        Some(device) => Client::new(device)?.request(Method::POST, "/v1/pair"),
+        None => {
+            let (http, origin) = transport(invite.address, &invite.certificate)?;
+            http.post(format!("{origin}/v1/pair"))
+        }
+    };
+    let response: PairResponse = send_json(request.json(&PairRequest {
+        return_invite,
+        token: invite.token,
+        device_name,
+    }))
+    .await?;
     if !valid_id(&response.peer_id) || validate_token(&response.token).is_err() {
         return Err(LanError::Protocol);
     }
+    // Renewing just the outgoing direction doesn't revoke a saved incoming grant.
+    let local_peer_id = match local_peer_id {
+        Some(id) => response.paired_back.then_some(id),
+        None => previous
+            .filter(|device| device.peer_id == response.peer_id)
+            .and_then(|device| device.local_peer_id.clone()),
+    };
     Ok(PairedDevice {
+        local_peer_id,
         address: invite.address,
         certificate: invite.certificate,
         peer_id: response.peer_id,

@@ -168,3 +168,172 @@ async fn pair_send_check_space_and_reuse_only_allowed_verified_copies() {
     host.stop().await.unwrap();
     fixture.abort();
 }
+
+async fn start_device(scratch: &TempDir, name: &str) -> Host {
+    let root = scratch.path().join(name);
+    let destination = root.join("downloads");
+    std::fs::create_dir_all(&destination).unwrap();
+    Host::start(
+        Engine::open(root.join("queue")).unwrap(),
+        HostConfig {
+            bind: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            destination,
+            state_directory: root.join("lan"),
+            reserve_bytes: 0,
+            device_name: name.into(),
+        },
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn one_code_pairs_independent_queues_and_access_can_be_revoked_in_one_direction() {
+    let scratch = TempDir::new().unwrap();
+    let pc = start_device(&scratch, "PC").await;
+    let phone = start_device(&scratch, "Phone").await;
+    let original = pair(pc.invite(false).unwrap(), "Phone".into())
+        .await
+        .unwrap();
+    let (remember, destination) = tokio::sync::oneshot::channel();
+    let code = pc
+        .invite_with_return(false, move |_, device| {
+            remember
+                .send(device.unwrap())
+                .map_err(|_| LanError::Unavailable)
+        })
+        .unwrap();
+    let back = phone.return_invite(*code.address.ip(), None).unwrap();
+    let reverse = back.invite.clone();
+    let computer = bododownload_lan::pair_with_return(
+        code.clone(),
+        "Phone".into(),
+        Some(back),
+        Some(&original),
+    )
+    .await
+    .unwrap();
+    assert_eq!(pc.peers().unwrap().len(), 1);
+    assert_eq!(original.peer_id, computer.peer_id);
+    let mobile = destination.await.unwrap();
+    let to_pc = Client::new(&computer).unwrap();
+    let to_phone = Client::new(&mobile).unwrap();
+    assert_eq!(mobile.local_peer_id.as_ref(), Some(&computer.peer_id));
+    assert_eq!(computer.local_peer_id.as_ref(), Some(&mobile.peer_id));
+    for invitation in [code, reverse] {
+        let Err(err) = pair(invitation, "Other".into()).await else {
+            panic!("invite reused")
+        };
+        remote_error(err, "unauthorized");
+    }
+    assert!(!phone.peers().unwrap()[0].allow_copy);
+    let fixture = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let url = format!("http://{}/fixture.bin", fixture.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        axum::serve(
+            fixture,
+            Router::new().route("/fixture.bin", get(|| async { BODY })),
+        )
+        .await
+        .unwrap();
+    });
+    for (client, name, host) in [(&to_phone, "Phone", &phone), (&to_pc, "PC", &pc)] {
+        assert_eq!(client.status().await.unwrap().device_name, name);
+        let mut accepted = host.accepted_downloads();
+        let size_bytes = client.probe_size(&url).await.unwrap().unwrap();
+        let started = client
+            .submit(RemoteRequest {
+                request_id: "independent-queues".into(),
+                url: url.clone(),
+                file_name: None,
+                size_bytes,
+            })
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(6), async {
+            accepted.changed().await.unwrap();
+            loop {
+                let download = client.download(&started.id).await.unwrap();
+                assert_ne!(
+                    download.state,
+                    DownloadState::Failed,
+                    "{:?}",
+                    download.error
+                );
+                if download.state == DownloadState::Completed {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read(scratch.path().join(name).join("downloads/fixture.bin")).unwrap(),
+            BODY
+        );
+    }
+    assert!(phone.revoke(&mobile.peer_id).unwrap());
+    remote_error(to_phone.status().await.unwrap_err(), "unauthorized");
+    assert!(to_pc.status().await.is_ok());
+    server.abort();
+    phone.stop().await.unwrap();
+    pc.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn one_way_fallback_and_offline_removal_survive_restart() {
+    let scratch = TempDir::new().unwrap();
+    let phone = start_device(&scratch, "Phone").await;
+    let tablet = start_device(&scratch, "Tablet").await;
+    let path = scratch.path().join("Tablet/lan");
+
+    // A one-way receiver ignores the additional invitation.
+    let code = tablet.invite(false).unwrap();
+    let back = phone.return_invite(Ipv4Addr::LOCALHOST, None).unwrap();
+    let first = bododownload_lan::pair_with_return(code, "Phone".into(), Some(back), None)
+        .await
+        .unwrap();
+    assert!(first.local_peer_id.is_none());
+    assert!(phone.peers().unwrap().is_empty());
+    assert_eq!(
+        Client::new(&first)
+            .unwrap()
+            .status()
+            .await
+            .unwrap()
+            .device_name,
+        "Tablet"
+    );
+
+    // A declined callback must not break the original grant or create another peer.
+    let code = tablet
+        .invite_with_return(false, |_, destination| {
+            assert!(destination.is_none());
+            Ok(())
+        })
+        .unwrap();
+    let back = phone
+        .return_invite(Ipv4Addr::new(192, 168, 1, 8), None)
+        .unwrap();
+    let refreshed =
+        bododownload_lan::pair_with_return(code, "Phone".into(), Some(back), Some(&first))
+            .await
+            .unwrap();
+    assert!(refreshed.local_peer_id.is_none());
+    assert!(phone.peers().unwrap().is_empty());
+    assert_eq!(first.peer_id, refreshed.peer_id);
+    assert!(Client::new(&refreshed).unwrap().status().await.is_ok());
+    assert!(matches!(
+        Host::revoke_saved(&path, &first.peer_id),
+        Err(LanError::Conflict)
+    ));
+    tablet.stop().await.unwrap();
+    assert_eq!(Host::saved_peers(&path).unwrap().len(), 1);
+    assert!(Host::revoke_saved(&path, &first.peer_id).unwrap());
+    assert!(Host::saved_peers(&path).unwrap().is_empty());
+    let reopened = start_device(&scratch, "Tablet").await;
+    assert!(reopened.peers().unwrap().is_empty());
+    reopened.stop().await.unwrap();
+    phone.stop().await.unwrap();
+}

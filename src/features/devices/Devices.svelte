@@ -6,7 +6,7 @@
   import PairQr from '$features/devices/PairQr.svelte';
   import { chooseDirectory, units, isPhone, type RuntimePlatform } from '$lib/api/downloads';
   import {
-    INVITE_SECONDS, createInvite, deviceSpace, encodeInvite, forgetDevice, incomingPeers, lanError, listDevices, pairDevice,
+    INVITE_SECONDS, createInvite, deviceLabel, mobileDevice, deviceSpace, encodeInvite, forgetDevice, incomingPeers, lanError, listDevices, pairDevice,
     parseInvite, receiveStatus, revokePeer, setReceiving, type Device, type Peer, type ReceiveStatus,
   } from '$lib/api/lan';
 
@@ -17,7 +17,8 @@
     onDevices?: (devices: Device[]) => void;
   } = $props();
 
-  let canReceive = $derived(platform === 'desktop' || platform === 'preview');
+  let phone = $derived(isPhone(platform));
+  let bothWays = $state(false);
   let receive = $state.raw<ReceiveStatus>();
   let peers = $state.raw<Peer[]>([]);
   let devices = $state.raw<Device[]>([]);
@@ -29,10 +30,8 @@
       devices = await listDevices();
       onDevices?.(devices);
       for (const device of devices) void checkDevice(device);
-      if (canReceive) {
-        receive = await receiveStatus();
-        peers = receive.running ? await incomingPeers() : [];
-      }
+      receive = await receiveStatus();
+      peers = await incomingPeers();
     } catch (error) {
       notify(lanError(error).message, 'error');
     }
@@ -55,7 +54,7 @@
     try {
       receive = await setReceiving(!receive.enabled);
       if (receive.error) notify(receive.error, 'error');
-      peers = receive.running ? await incomingPeers() : [];
+      peers = await incomingPeers();
     } catch (error) {
       notify(lanError(error).message, 'error');
     } finally {
@@ -77,8 +76,10 @@
       await revokePeer(peer.peerId);
       peers = peers.filter(other => other.peerId !== peer.peerId);
       notify(`${peer.deviceName} can no longer send here.`);
+      return true;
     } catch (error) {
       notify(lanError(error).message, 'error');
+      return false;
     }
   }
 
@@ -97,10 +98,10 @@
     return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
   }
 
-  // ── Invite: a computer shows a QR code that lasts two minutes and renews itself.
+  // ── Invite: either device shows a QR code that lasts two minutes and renews itself.
   let inviteOpen = $state(false);
   let inviteText = $state('');
-  let allowCopy = $state(true);
+  let allowCopy = $state(false);
   let secondsLeft = $state(INVITE_SECONDS);
   let paired = $state.raw<Peer>();
   let inviteError = $state('');
@@ -138,14 +139,16 @@
     if (secondsLeft <= 0) await newInvite();
   }
 
-  // ── One "Pair a device" sheet. A computer shows its own code first (so a phone can send here) and
-  // can switch to entering another computer's code (to download there). A phone only enters codes.
+  // Phones default to scanning. Every platform can also show or paste a code.
   let pairOpen = $state(false);
   let pane = $state<'show' | 'enter'>('show');
 
   export function openPair() {
     code = ''; addError = '';
-    pane = canReceive ? 'show' : 'enter';
+    pane = phone ? 'enter' : 'show';
+    bothWays = false;
+    allowCopy = false;
+    paired = undefined;
     pairOpen = true;
     if (pane === 'show') void openInvite();
   }
@@ -160,9 +163,10 @@
   /** Showing a code means accepting from whoever scans it, so receiving turns on here. */
   async function ensureReceiving(): Promise<boolean> {
     if (receive?.running) return true;
+    inviteError = '';
     try {
       receive = await setReceiving(true);
-      if (!receive.running) { inviteError = receive.error ?? 'Connect this computer to Wi-Fi or a network cable to pair.'; return false; }
+      if (!receive.running) { inviteError = receive.error ?? 'Connect to the same local network to pair.'; return false; }
       return true;
     } catch (error) {
       inviteError = lanError(error).message;
@@ -176,22 +180,21 @@
     inviteError = '';
     inviteOpen = true;
     if (!(await ensureReceiving())) return;
-    const known = new Set(peers.map(peer => peer.peerId));
+    if (!inviteOpen) return;
     await newInvite();
+    if (!inviteOpen) return;
     clearInterval(inviteTimer);
-    inviteTimer = setInterval(async () => {
-      if (!inviteOpen) { clearInterval(inviteTimer); return; }
-      void freshInvite();
-      if (Date.now() % 2000 < 1000) {
-        try {
-          const now = await incomingPeers();
-          const fresh = now.find(peer => !known.has(peer.peerId));
-          if (fresh) { peers = now; paired = fresh; clearInterval(inviteTimer); }
-        } catch {
-          // The next tick tries again.
-        }
-      }
-    }, 1000);
+    inviteTimer = setInterval(() => { void freshInvite(); }, 1000);
+  }
+
+  export async function pairedHere(peerId: string) {
+    await load();
+    if (!inviteOpen) return;
+    paired = peers.find(peer => peer.peerId === peerId);
+    if (paired) {
+      inviteOpen = false;
+      clearInterval(inviteTimer);
+    }
   }
 
   async function copyInvite() {
@@ -259,21 +262,24 @@
   async function pair() {
     if (adding) return;
     const invite = parseInvite(code);
-    if (!invite) { addError = 'That isn’t a BodoDownload pairing code. On the computer, open Settings › Pair a device to show one.'; return; }
+    if (!invite) { addError = 'On the other device, open Settings › Pair a device › Show my code. Copy the whole code.'; return; }
     adding = true;
     addError = '';
     try {
-      const device = await pairDevice(invite);
-      devices = [...devices.filter(other => other.id !== device.id), device];
-      onDevices?.(devices);
-      void checkDevice(device);
+      if (bothWays && !(await ensureReceiving())) { addError = inviteError; return; }
+      const device = await pairDevice(invite, bothWays);
+      await load();
       pairOpen = false;
-      notify(`Paired with ${device.deviceName}. Pick it in New download to download there.`);
+      if (bothWays && !device.localPeerId) {
+        notify(`You can send to ${device.deviceName}. To receive too, show your code and pair from the other device.`, 'error');
+      } else {
+        notify(device.localPeerId ? `Paired both ways with ${device.deviceName}.` : `Choose ${device.deviceName} in New download.`);
+      }
     } catch (error) {
       const failure = lanError(error);
       addError = failure.code === 'unauthorized'
-        ? 'That code expired or was already used. Show a new one on the computer.'
-        : failure.code === 'unavailable' ? 'Can’t reach that computer. Both devices need to be on the same Wi-Fi.'
+        ? 'That code expired or was already used. Show a new one on the other device.'
+        : failure.code === 'unavailable' ? 'Open BodoDownload on both devices and connect them to the same network.'
         : /certificate/i.test(failure.message) ? 'That code is incomplete. Copy the whole code again, or scan it.' : failure.message;
     } finally {
       adding = false;
@@ -287,20 +293,22 @@
     return false;
   }
 
+  // Receiving and sending are separate grants. Names such as “Android phone”
+  // are not identities, so never merge or revoke permissions by display name.
   type Row = { key: string; name: string; peer?: Peer; device?: Device };
-  let rows = $derived.by(() => {
-    const byName = new Map<string, Row>();
-    for (const peer of peers) byName.set(peer.deviceName, { key: 'p' + peer.peerId, name: peer.deviceName, peer });
-    for (const device of devices) {
-      const row = byName.get(device.deviceName);
-      if (row && !row.device) row.device = device;
-      else byName.set(device.deviceName + '\u0000' + device.id, { key: 'd' + device.id, name: device.deviceName, device });
-    }
-    return [...byName.values()];
+  const rows = $derived.by(() => {
+    const incoming = new Map(peers.map(peer => [peer.peerId, peer]));
+    const result: Row[] = devices.map(device => {
+      const peer = device.localPeerId ? incoming.get(device.localPeerId) : undefined;
+      if (peer) incoming.delete(peer.peerId);
+      return { key: 'd' + device.id, name: deviceLabel(device, devices), device, peer };
+    });
+    for (const peer of incoming.values()) result.push({ key: 'p' + peer.peerId, name: peer.deviceName, peer });
+    return result;
   });
 
   async function remove(row: Row) {
-    if (row.peer) await revoke(row.peer);
+    if (row.peer && !(await revoke(row.peer))) return;
     if (row.device) await forget(row.device);
   }
 
@@ -312,13 +320,13 @@
   {#each rows as row (row.key)}
     {@const state = row.device ? reach[row.device.id] : undefined}
     <div class="dev" class:off={state?.problem}>
-      <span class="dtile">{#if row.device}<IconLaptop size={20} />{:else}<IconPhone size={20} />{/if}</span>
+      <span class="dtile">{#if mobileDevice(row.device?.deviceName ?? row.name)}<IconPhone size={20} />{:else}<IconLaptop size={20} />{/if}</span>
       <span class="dmain"><b>{row.name}</b>
         <small>
-          {#if row.peer}Sends here{row.peer.allowCopy ? ', can reuse files' : ''}{/if}{#if row.peer && row.device} · {/if}
+          {#if row.peer && !row.device}{receive?.running ? 'Sends here' : 'Receiving off'}{row.peer.allowCopy ? ', can reuse files' : ''}{/if}
           {#if row.device}
-            {#if state?.free !== undefined}Downloads for you · {units(state.free)} free
-            {:else if state?.problem === 'unpaired'}Unpaired on that computer. Remove it, then pair again.
+            {#if state?.free !== undefined}{row.peer && receive?.running ? 'Paired both ways' : 'Download there'} · {units(state.free)} free
+            {:else if state?.problem === 'unpaired'}Access revoked. Remove it and pair again.
             {:else if state?.problem === 'offline'}<IconOffline size={13} /> Not reachable now
             {:else}Checking…{/if}
           {/if}
@@ -327,18 +335,20 @@
       <IconButton label={'Remove ' + row.name} tip="Remove" variant="soft" onclick={() => remove(row)}><IconTrash size={17} /></IconButton>
     </div>
   {:else}
-    <p class="hint">{canReceive
-      ? 'Pair your phone to send links here, or another computer to download files on its disk.'
-      : 'Pair a computer to send it links. It downloads on its own disk, at its own speed.'}</p>
+    <p class="hint">Start a download on your phone, tablet or computer from any paired device on the same network.</p>
   {/each}
-  {#if canReceive && receive && peers.length}
-    <div class="srow">
-      <span class="sl"><IconFolder size={18} /><span>Save what they send to<small title={receive.destination ?? undefined}>{folderName(receive.destination)}</small></span></span>
-      <IconButton label="Choose folder" variant="soft" onclick={chooseFolder}><IconFolder size={18} /></IconButton>
-    </div>
+  {#if receive}
+    {#if !phone && receive.enabled}
+      <div class="srow">
+        <span class="sl"><IconFolder size={18} /><span>Save received downloads to<small title={receive.destination ?? undefined}>{folderName(receive.destination)}</small></span></span>
+        <IconButton label="Choose folder" variant="soft" onclick={chooseFolder}><IconFolder size={18} /></IconButton>
+      </div>
+    {/if}
     <div class="srow">
       <span class="sl" id="receive-label"><IconDown size={18} /><span>Accept from paired devices
-        <small>{receive.running ? 'On.' : receive.enabled ? 'Waiting for a local network.' : 'Off. Nothing on the network can reach BodoDownload.'}</small></span></span>
+        <small>{receive.running
+          ? phone ? 'Keep BodoDownload open. Files save in the app.' : 'Paired devices can start downloads here.'
+          : receive.enabled ? 'Check your network and turn receiving back on.' : 'Off. You can still send downloads.'}</small></span></span>
       <Switch checked={receive.enabled} labelledby="receive-label" disabled={switching} onchange={() => toggleReceiving()} />
     </div>
   {/if}
@@ -346,10 +356,10 @@
 </section>
 
 <Modal bind:open={pairOpen} title="Pair a device" page={mobile} size="sm" raised busy={adding}>
-  {#if canReceive && !paired}
+  {#if !paired}
     <div class="panes">
       <Segmented label="Pair" value={pane} onchange={(next) => choosePane(next as 'show' | 'enter')}
-        options={[{ value: 'show', label: 'Show my code', icon: IconQr }, { value: 'enter', label: 'Enter a code', icon: IconPlus }]} />
+        options={[{ value: 'show', label: 'Show my code', icon: IconQr }, { value: 'enter', label: phone ? 'Scan or paste' : 'Enter a code', icon: phone ? IconScan : IconPlus }]} />
     </div>
   {/if}
   {#if pane === 'show'}
@@ -357,11 +367,13 @@
       <div class="paired" role="status">
         <span class="ok"><IconCheck size={30} stroke={2.6} /></span>
         <b>{paired.deviceName} is paired</b>
-        <p>It can send downloads here now. They show up in your list like any other.</p>
+        <p>{devices.some(device => device.localPeerId === paired?.peerId)
+          ? 'Paired both ways. Choose either device in New download.'
+          : 'It can start downloads here. You’ll see them in your queue.'}</p>
         <Dialog.Close>{#snippet child({ props })}<Button {...props} variant="primary">Done</Button>{/snippet}</Dialog.Close>
       </div>
     {:else}
-      <Dialog.Description class="pair-lead">On your phone, open BodoDownload › Settings › Pair a device and scan this.</Dialog.Description>
+      <Dialog.Description class="pair-lead">On the other device, open Settings › Pair a device. Scan or paste this code to start downloads here.</Dialog.Description>
       <div class="qr-wrap">
         {#if inviteText}<PairQr text={inviteText} />{:else}<span class="qr-shim shim"></span>{/if}
       </div>
@@ -370,14 +382,22 @@
         <IconButton label="Copy code" variant="soft" disabled={!inviteText} onclick={copyInvite}><IconCopy size={17} /></IconButton>
       </div>
       <div class="srow">
-        <span class="sl" id="copy-label"><IconFile size={18} /><span>Let it reuse files already here<small>A phone can take a finished file instead of downloading it again.</small></span></span>
+        <span class="sl" id="copy-label"><IconFile size={18} /><span>Let it reuse files already here<small>Share matching completed files with this device.</small></span></span>
         <Switch checked={allowCopy} labelledby="copy-label" onchange={(next) => { allowCopy = next; void newInvite(); }} />
       </div>
-      {#if inviteError}<p class="form-error" role="alert">{inviteError}</p>{/if}
+      {#if inviteError}
+        <p class="form-error" role="alert">{inviteError}</p>
+        <Button onclick={openInvite}>Try again</Button>
+      {/if}
     {/if}
   {:else}
     <form novalidate onsubmit={(event) => { event.preventDefault(); void pair(); }}>
-      <Dialog.Description class="pair-lead">On the other computer, open BodoDownload › Settings › Pair a device. Both need the same Wi-Fi.</Dialog.Description>
+      <Dialog.Description class="pair-lead">On the other device, open Settings › Pair a device › Show my code. Use the same network.</Dialog.Description>
+      <div class="srow two-way">
+        <span class="sl" id="two-way"><IconDown size={18} /><span>Pair both ways
+          <small>Also let the other device start downloads here. This turns on receiving.</small></span></span>
+        <Switch checked={bothWays} labelledby="two-way" disabled={adding} onchange={(next) => (bothWays = next)} />
+      </div>
       {#if isPhone(platform)}
         <Button variant="primary" size="xl" wide disabled={adding} onclick={scanCode}><IconScan size={20} /> Scan the code</Button>
         <p class="or"><span>or paste it</span></p>
@@ -400,7 +420,7 @@
 {#if scanning}
   <div class="scan-layer" role="dialog" aria-label="Scan the pairing code">
     <div class="scan-frame" aria-hidden="true"></div>
-    <p class="scan-hint">Point the camera at the code on the computer</p>
+    <p class="scan-hint">Point the camera at the code on the other device</p>
     <IconButton label="Stop scanning" tip={false} variant="overlay" size="xl" class="scan-close" onclick={cancelScan}><IconClose size={22} /></IconButton>
   </div>
 {/if}
@@ -433,6 +453,7 @@
   .paired .ok { width: 64px; height: 64px; border-radius: 32px; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent); animation: pop 320ms var(--ease-out); }
   .paired b { font-size: 18px; font-weight: 600; }
   .paired p { font-size: 14px; color: var(--mute); margin-bottom: 10px; }
+  .two-way { margin-bottom: 16px; }
   .or { display: flex; align-items: center; gap: 10px; margin: 16px 0; color: var(--mute); font-size: 12.5px; font-weight: 600; }
   .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
   .code-row { display: flex; gap: 8px; align-items: flex-start; }

@@ -1,11 +1,19 @@
 import { invoke } from '@tauri-apps/api/core';
 import { native, type DownloadState } from '$lib/api/downloads';
 
-// Paired devices. A computer can receive: a paired phone (or another computer) hands it a
-// link and the computer downloads the file itself. Pairing is one QR code or pasted code.
+// Either device can receive a link and download the file into its own storage.
 
 export type PairingInvite = { address: string; certificate: string; token: string };
-export type Device = { id: string; deviceName: string; address: string };
+export type Device = { id: string; localPeerId?: string | null; deviceName: string; address: string };
+export function mobileDevice(name: string): boolean {
+  return /^(iOS device|Android phone|iPhone|iPad)$/.test(name);
+}
+
+export function deviceLabel(device: Device, devices: Device[]): string {
+  return devices.some(other => other.id !== device.id && other.deviceName === device.deviceName)
+    ? `${device.deviceName} · ${device.address.split(':')[0]}` : device.deviceName;
+}
+
 export type Peer = { peerId: string; deviceName: string; allowCopy: boolean };
 export type Space = { deviceName: string; freeBytes: number; availableBytes: number; reserveBytes: number };
 export type ReceiveStatus = {
@@ -44,10 +52,13 @@ export function lanError(error: unknown): LanError {
   return { code: 'unavailable', message: String(error) };
 }
 
-// Browser preview: one computer that receives and one phone paired with it.
+// Browser preview includes a phone as a download destination.
 let previewReceive: ReceiveStatus = { enabled: true, running: true, address: '192.168.1.24:47631', destination: null, deviceName: 'Studio Mac', error: null };
-let previewPeers: Peer[] = [{ peerId: 'p1', deviceName: 'Galaxy S25 Ultra', allowCopy: true }];
-let previewDevices: Device[] = [{ id: 'd1', deviceName: 'Studio Mac', address: '192.168.1.24:47631' }];
+let previewPeers: Peer[] = [{ peerId: 'p1', deviceName: 'Android phone', allowCopy: false }];
+let previewDevices: Device[] = [
+  { id: 'd1', deviceName: 'Studio Mac', address: '192.168.1.24:47631' },
+  { id: 'd2', localPeerId: 'p1', deviceName: 'Android phone', address: '192.168.1.28:47631' },
+];
 const previewRemote = new Map<string, { started: number; fileName: string; size: number }>();
 
 export async function deviceName(): Promise<string> {
@@ -79,10 +90,11 @@ export async function revokePeer(peerId: string): Promise<boolean> {
   return true;
 }
 
-export async function pairDevice(invite: PairingInvite): Promise<Device> {
-  if (native) return invoke('lan_pair_device', { invite, deviceName: await deviceName() });
-  const device = { id: crypto.randomUUID(), deviceName: 'Office PC', address: invite.address };
+export async function pairDevice(invite: PairingInvite, bothWays: boolean): Promise<Device> {
+  if (native) return invoke('lan_pair_device', { invite, deviceName: await deviceName(), bothWays });
+  const device = { id: crypto.randomUUID(), localPeerId: bothWays ? crypto.randomUUID() : null, deviceName: 'Office PC', address: invite.address };
   previewDevices = [...previewDevices, device];
+  if (device.localPeerId) previewPeers = [...previewPeers, { peerId: device.localPeerId, deviceName: device.deviceName, allowCopy: false }];
   return device;
 }
 
@@ -98,8 +110,10 @@ export async function forgetDevice(deviceId: string): Promise<boolean> {
 
 export async function deviceSpace(deviceId: string): Promise<Space> {
   if (native) return invoke('lan_device_space', { deviceId });
-  if (deviceId !== 'd1') throw { code: 'unavailable', message: 'The paired device is unavailable.' };
-  return { deviceName: 'Studio Mac', freeBytes: 412e9, availableBytes: 410e9, reserveBytes: 2 * 1024 ** 3 };
+  const device = previewDevices.find(item => item.id === deviceId);
+  if (!device) throw { code: 'unavailable', message: 'The paired device is unavailable.' };
+  const availableBytes = mobileDevice(device.deviceName) ? 63e9 : 410e9;
+  return { deviceName: device.deviceName, freeBytes: availableBytes + 2 * 1024 ** 3, availableBytes, reserveBytes: 2 * 1024 ** 3 };
 }
 
 export async function probeOnDevice(deviceId: string, url: string): Promise<number | null> {

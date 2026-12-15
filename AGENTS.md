@@ -9,6 +9,10 @@ BodoDownload is ByBodo's download manager. Keep the visible workflow short: add 
 - `src` owns the Svelte interface. Reuse shared controls, tokens, and state labels. The browser preview uses sample data, and the desktop App invokes Rust.
 - `docs/` describes the desktop and mobile contracts, target architecture, and interface. Check the alpha status before relying on a roadmap capability.
 
+## Octopus artwork
+
+Whenever the octopus appears on its own without a background tile, show the full mascot with all eight arms and their tips visible. Use `design/brand/octopus.svg` for colour and `design/brand/tray-icon.svg` for monochrome. Scale from these vectors proportionally and leave room for the entire silhouette. Reserve the cropped octopus for the app icon inside its tile.
+
 ## Verify
 
 Run `cargo test -p bododownload-engine`, `pnpm check`, and `pnpm build`. Exercise the normal native entry point when changing IPC, paths, or lifecycle. Use deterministic local HTTP fixtures for transfer correctness. Name the OS, filesystem, and fixture when recording a result. Compare timings and memory under the same profile.

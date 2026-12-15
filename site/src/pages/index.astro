@@ -8,7 +8,6 @@ import Highlights from '../components/Highlights.astro';
 import Controls from '../components/Controls.astro';
 import Devices from '../components/Devices.astro';
 import DownloadCards from '../components/DownloadCards.astro';
-import { apps } from '../windowsComparison';
 import WindowsComparison from '../components/WindowsComparison.astro';
 import { DOWNLOADS, SITE } from '../consts';
 import '../styles/landing.css';
@@ -66,16 +65,6 @@ const speed = [
   { n: 64, trials: [2.247818875, 2.350839000, 2.312053500] },
 ].map(({ n, trials }) => ({ n, s: Number(trials.sort((a, b) => a - b)[1].toFixed(2)) }));
 const selectedSpeed = speed[speed.length - 1];
-
-type Cell = boolean | string;
-const compare: [string, Cell, Cell, Cell, Cell][] = [
-  ['Start and track desktop downloads from your phone', 'In the app', false, 'Web remote', false],
-  ['iOS app for iPhone and iPad', 'In testing', false, false, true],
-  ['Android app', true, false, true, true],
-  ['Desktop apps', 'Windows, Mac, Linux', 'Windows', 'Windows, Mac, Linux', 'Windows, Mac, Linux'],
-  ['Personal use', 'Free', '30-day trial', 'Free', 'Free'],
-  ['Source code', 'Public', 'Closed', 'Public', 'Closed'],
-];
 
 const schema = [
   {
@@ -209,27 +198,9 @@ const schema = [
   <Devices />
   <Controls />
   <div class="light">
-    <section class="cmpx wrapx" id="compare" aria-labelledby="compare-h">
+    <section class="wrapx" id="compare" aria-labelledby="compare-h">
       <h2 class="h-sec reveal" id="compare-h">Fast downloads. Light on RAM.</h2>
       <WindowsComparison />
-      <div class="cmpx-card">
-        <div role="table" aria-label="Platforms and features">
-          <div class="cmpx-row cmpx-headrow" role="row">
-            <span role="columnheader">Feature</span>
-            {apps.map(app => <span role="columnheader">{app}</span>)}
-          </div>
-          {compare.map(([label, ...cells]) => (
-            <div class="cmpx-row" role="row">
-              <span role="rowheader">{label}</span>
-              {cells.map(c => (
-                <span role="cell">
-                  {c === true ? <span class="yes"><span class="sr">Yes</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-9" /></svg></span> : c === false ? <span class="no"><span class="sr">No</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" /></svg></span> : c}
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
     </section>
 
     <section class="dl wrapx" id="download" aria-labelledby="download-h">

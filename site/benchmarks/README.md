@@ -45,7 +45,7 @@ The CSV contains 84 transfers and 12 idle records. `afterLocal` and `afterIntern
 
 ## BodoDownload 0.1.1 performance measurements
 
-[Compare the results](https://bododownload.com/#compare) or [download the spreadsheet data](https://bododownload.com/benchmarks.csv). Each CSV row represents a completed transfer. Empty cells indicate an unmeasured quantity. The charts compare the medians of each metric separately, averaging the two middle values for even trial counts. Each percentage gives the winning client’s advantage divided by the other client’s median. Within 5% counts as a tie. This is a practical threshold, not a confidence interval. Throughput ratios divide the other client’s median time by BodoDownload’s median time for the same file.
+The following raw measurements are retained for reproducibility. They are excluded from the current Windows comparison and CSV.
 
 ### Windows desktop apps
 
@@ -64,7 +64,7 @@ Windows process counters include the resident apps, their descendants at submiss
 
 ### Windows transfer engine
 
-[Individual timings and Windows process counters](windows.json) drive the comparison at [bododownload.com](https://bododownload.com/#compare). The page uses the median of each five-run set. We kept the slow runs. The earlier [Windows measurements](../../docs/windows-comparison.md) remain available, including a run where IDM beat BodoDownload with the cap removed.
+[Individual timings and Windows process counters](windows.json) record the previous engine comparison. That test used the median of each five-run set. We kept the slow runs. The earlier [Windows measurements](../../docs/windows-comparison.md) remain available, including a run where IDM beat BodoDownload with the cap removed.
 
 #### What we measured
 

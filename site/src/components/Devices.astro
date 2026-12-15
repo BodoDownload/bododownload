@@ -10,6 +10,11 @@ const themes = [
   { name: 'Lime', desk: desktop, phone },
   { name: 'Lime Night', desk: desktopNight, phone: phoneNight },
 ];
+for (const [light, night] of [[desktop, desktopNight], [phone, phoneNight]]) {
+  if (light.width !== night.width || light.height !== night.height) {
+    throw new Error('Capture both device themes at identical dimensions');
+  }
+}
 ---
 <section id="design" class="devices" aria-labelledby="device-h">
   <div class="wrapx">

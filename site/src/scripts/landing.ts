@@ -453,14 +453,30 @@ for (const group of $$('[role="radiogroup"]')) {
 
 (() => {
   const stage = $('#device-stage')!;
-  for (const btn of $$('[data-look-button]')) {
-    btn.addEventListener('click', () => {
+  const options = $$('[data-look-button]', stage);
+  const pictures = $$('picture[data-look]', stage);
+  let requested = stage.dataset.preview;
+  for (const btn of options) {
+    btn.addEventListener('click', async () => {
       const look = btn.dataset.lookButton;
+      requested = look;
+      if (look === stage.dataset.preview) return;
+      // Keep both screens visible in the old theme until the new pair is ready.
+      const next = pictures.filter(pic => pic.dataset.look === look);
+      try {
+        await Promise.all(next.map(pic => {
+          const image = $<HTMLImageElement>('img', pic)!;
+          image.loading = 'eager';
+          return image.decode();
+        }));
+      } catch {
+        return;
+      }
+      if (look !== requested || look === stage.dataset.preview) return;
       stage.dataset.preview = look;
-      for (const option of $$('[data-look-button]')) option.setAttribute('aria-checked', String(btn === option));
-      for (const pic of $$('[data-look]')) {
+      for (const option of options) option.setAttribute('aria-checked', String(btn === option));
+      for (const pic of pictures) {
         pic.hidden = pic.dataset.look !== look;
-        if (!pic.hidden && !reduced()) pic.animate([{opacity: .7},{opacity: 1}], {duration: 250});
       }
     });
   }

@@ -364,16 +364,6 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
     scenario.addEventListener('change', show);
     show();
   }
-  const select = $<HTMLSelectElement>('#cmp-select');
-  if (!select) return;
-  select.addEventListener('change', () => {
-    const next = $(`.cmp-set[data-for="${select.value}"]`);
-    const current = $$('.cmp-set').find((s) => !s.hidden);
-    if (!next || next === current) return;
-    if (current) current.hidden = true;
-    next.hidden = false;
-    Array.from(next.children).forEach((el, i) => rise(el, 14, 500, i * 60));
-  });
 })();
 
 /* Replay one measurement against the common 8-connection scale. */

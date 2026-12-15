@@ -8,7 +8,7 @@ import Highlights from '../components/Highlights.astro';
 import Controls from '../components/Controls.astro';
 import Devices from '../components/Devices.astro';
 import DownloadCards from '../components/DownloadCards.astro';
-import BenchmarkComparison from '../components/BenchmarkComparison.astro';
+import { apps } from '../windowsComparison';
 import WindowsComparison from '../components/WindowsComparison.astro';
 import { DOWNLOADS, SITE } from '../consts';
 import '../styles/landing.css';
@@ -67,19 +67,19 @@ const speed = [
 ].map(({ n, trials }) => ({ n, s: Number(trials.sort((a, b) => a - b)[1].toFixed(2)) }));
 const selectedSpeed = speed[speed.length - 1];
 
-type Cell = true | false | string;
-const compare: { label: string; bodo: Cell; idm: Cell }[] = [
-  { label: 'Windows', bodo: true, idm: true },
-  { label: 'Mac', bodo: true, idm: false },
-  { label: 'Linux', bodo: true, idm: false },
-  { label: 'Android', bodo: true, idm: false },
-  { label: 'Default connections per file', bodo: '8', idm: '8' },
-  { label: 'Maximum connections per file', bodo: '64', idm: '32' },
-  { label: 'Parallel downloads', bodo: true, idm: true },
-  { label: 'Resume interrupted files', bodo: true, idm: true },
-  { label: 'Send links from Android to desktop', bodo: true, idm: false },
-  { label: 'Price', bodo: 'Free for personal use', idm: 'Paid after a 30-day trial' },
-  { label: 'Source code', bodo: 'Public', idm: 'Closed' },
+type Cell = boolean | string;
+const compare: [string, Cell, Cell, Cell, Cell][] = [
+  ['Windows', true, true, true, true],
+  ['Mac', true, false, true, true],
+  ['Linux', true, false, true, true],
+  ['Android', true, false, true, true],
+  ['Default connections per file', '8', '8', '8', 'Automatic'],
+  ['Maximum connections per file', '64', '32', '128*', 'Automatic'],
+  ['Parallel downloads', true, true, true, true],
+  ['Resume interrupted files', true, true, true, true],
+  ['Start a desktop download from Android', true, false, true, false],
+  ['Price', 'Free for personal use', 'Paid after a 30-day trial', 'Free', 'Free'],
+  ['Source code', 'Public', 'Closed', 'Public', 'Closed'],
 ];
 
 const schema = [
@@ -119,7 +119,7 @@ const schema = [
             <a href="#speed">Speed test</a>
             <a href="#design">Device pairing</a>
             <a href="#controls">Queue controls</a>
-            <a href="#compare">Compare with IDM</a>
+            <a href="#compare">Compare downloaders</a>
             <a href="#faq">FAQ</a>
           </div>
         </details>
@@ -216,61 +216,26 @@ const schema = [
   <div class="light">
     <section class="cmpx wrapx" id="compare" aria-labelledby="compare-h">
       <h2 class="h-sec reveal" id="compare-h">How does it compare?</h2>
-      <div class="compare-select">
-        <label for="cmp-select">Compare BodoDownload with</label>
-        <select id="cmp-select">
-          <option value="idm">Internet Download Manager</option>
-          <option value="browser">A browser download</option>
-          <option value="mdm">Mister Download Manager</option>
-        </select>
-      </div>
-      <div class="cmp-content" aria-live="polite">
-        <div class="cmp-set" data-for="idm">
-          <WindowsComparison />
-          <div class="cmpx-card">
-            <div class="cmpx-cols" role="table" aria-label="BodoDownload compared with Internet Download Manager">
-              <div class="cmpx-row cmpx-headrow" role="row">
-                <span role="columnheader">Feature</span>
-                <span role="columnheader">BodoDownload</span>
-                <span role="columnheader">IDM</span>
-              </div>
-              {compare.map((r) => (
-                <div class="cmpx-row" role="row">
-                  <span role="rowheader">{r.label}</span>
-                  {[r.bodo, r.idm].map((c) => (
-                    <span role="cell">
-                      {c === true ? <span class="yes"><span class="sr">Yes</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-9" /></svg></span> : c === false ? <span class="no"><span class="sr">No</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" /></svg></span> : c}
-                    </span>
-                  ))}
-                </div>
+      <WindowsComparison />
+      <div class="cmpx-card">
+        <div role="table" aria-label="Platforms and features">
+          <div class="cmpx-row cmpx-headrow" role="row">
+            <span role="columnheader">Feature</span>
+            {apps.map(app => <span role="columnheader">{app}</span>)}
+          </div>
+          {compare.map(([label, ...cells]) => (
+            <div class="cmpx-row" role="row">
+              <span role="rowheader">{label}</span>
+              {cells.map(c => (
+                <span role="cell">
+                  {c === true ? <span class="yes"><span class="sr">Yes</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-9" /></svg></span> : c === false ? <span class="no"><span class="sr">No</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10" /></svg></span> : c}
+                </span>
               ))}
             </div>
-          </div>
-          <p class="fine">See <a href="https://www.internetdownloadmanager.com/">IDM features</a> and <a href="https://www.internetdownloadmanager.com/download.html">trial terms</a>. IDM is a trademark of Tonec Inc.</p>
+          ))}
         </div>
-        <div class="cmp-set cmpx-card" data-for="browser" hidden>
-          <h3>When is a download manager worth it?</h3>
-          <p>For a small file, clicking a link in your browser may be all you need. For a batch of large files, BodoDownload lets you decide how many run at once, set a shared speed limit and check which files can resume before you start.</p>
-          <p>Already in Chrome? The <a href="#browser-extension">browser extension</a> can pass public download links to BodoDownload. Closing the prompt cancels that download. Turn off “Catch downloads” in the extension to download in Chrome instead.</p>
-        </div>
-        <div class="cmp-set" data-for="mdm" hidden>
-          <BenchmarkComparison against="mdm" />
-          <div class="cmpx-card" role="table" aria-label="Earlier median download times using eight connections">
-            <div class="cmpx-row cmpx-headrow" role="row">
-              <span role="columnheader">Test file</span><span role="columnheader">BodoDownload</span><span role="columnheader">Mister 0.5.2</span>
-            </div>
-            {[
-              ['1 GiB, local', '0.474 s', '1.386 s'],
-              ['20.125 GiB, local', '8.896 s', '8.120 s'],
-              ['68 MB, public HTTPS', '1.023 s', '1.254 s'],
-            ].map(([file, bodo, mister]) => (
-              <div class="cmpx-row" role="row">
-                <span role="rowheader">{file}</span><span role="cell">{bodo}</span><span role="cell">{mister}</span>
-              </div>
-            ))}
-          </div>
-          <p class="fine">Earlier tests with eight connections on the same Mac, shown separately from the measurements above. Lower is faster. See the <a href={`${SITE.source}/blob/main/docs/performance.md`}>test methods and full results</a>.</p>
-        </div>
+        <p class="fine">*Mister starts with eight connections. Its standard settings have a <a href="https://github.com/anefzaoui/misterdownloadmanager/blob/v0.6.0/crates/engine/src/download.rs">32-connection limit</a> with an option to raise it to 128. Chrome chooses connections automatically. Resume depends on the server.</p>
+        <p class="fine">See <a href="https://www.internetdownloadmanager.com/">IDM features</a>, <a href="https://www.internetdownloadmanager.com/download.html">trial terms</a>, <a href="https://misterdownloadmanager.com/">Mister Download Manager</a> and <a href="https://support.google.com/chrome/answer/95759">Chrome downloads</a>. IDM is a trademark of Tonec Inc.</p>
       </div>
     </section>
 

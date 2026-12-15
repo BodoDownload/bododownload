@@ -4,11 +4,19 @@
 
 [Landing page](https://bododownload.com/#compare) · [Individual results](windows-preview.json) · [CSV](https://bododownload.com/windows-benchmarks.csv)
 
-The comparison covers an unreleased native Windows build of BodoDownload and Internet Download Manager 6.43 build 20. The signed v0.1.1 results follow in a separate section. Both apps ran on the same Windows 11 Pro ARM64 virtual machine with four virtual CPUs, 8 GiB of RAM and NTFS. The x64 BodoDownload build ran under translation. Its SHA-256 was `8fe7962481944ddb8be69837cd3595843c4fc33fe2d11306a6f5784df6deb635`. IDM's was `8c7dd0642c2b8d5f3e12e762b718842ed54d26ae1567ad60a02c1b4fe7e8e099`.
+The first session compared an unreleased native Windows build of BodoDownload with Internet Download Manager 6.43 build 20. The signed v0.1.1 results follow in a separate section. Both apps ran on the same Windows 11 Pro ARM64 virtual machine with four virtual CPUs, 8 GiB of RAM and NTFS. The x64 BodoDownload build ran under translation. Its SHA-256 was `8fe7962481944ddb8be69837cd3595843c4fc33fe2d11306a6f5784df6deb635`. IDM's was `8c7dd0642c2b8d5f3e12e762b718842ed54d26ae1567ad60a02c1b4fe7e8e099`.
 
 We used the same two files, timing endpoints and eight-connection limit described below for v0.1.1. Both programs stayed open and IDM prefetch was off. Six pairs per file alternated which app started first. The local server saw eight concurrent responses for BodoDownload and four for IDM in each pair. Starting the local timer at the first HTTP request instead of submission gives medians of 0.645 s and 1.019 s. All 24 timed files passed SHA-256 verification. A permissions error prevented IDM from saving a file during setup. We discarded that incomplete pair and ran the full series with matching user privileges.
 
-### Overall score
+### Mister and Chrome
+
+The second session used a disposable copy of the same Windows image. We ran [Mister Download Manager 0.6.0](https://github.com/anefzaoui/misterdownloadmanager/releases/tag/v0.6.0) and Chrome 159.0.8154.59 with the same local HTTP fixture and public HTTPS archive. Each app ran six times per file. We alternated which app went first and verified every recorded file against the same SHA-256 as in session one. The CSV identifies each session. A run number pairs results only within that session. Host and network conditions can differ between sessions.
+
+We started the clock at the command to the running Mister desktop app (`add --silent`, including the launcher) or Enter in Chrome's address bar. Chrome had one blank tab, a fresh profile and no extensions. We measured the whole process tree, including browser processes that support other functions. The local server recorded up to eight concurrent responses for Mister and one for Chrome. Short-lived processes can escape sampling, and adding working sets can count shared pages twice.
+
+We stopped the clock at exclusive access to the complete file. For HTTPS we also checked the adapter byte count. Verification time is outside the clock. We repeated the full local series when a Mister confirmation dialog blocked submission. We restarted the HTTPS series after file verification checks failed. When Chrome updated a timestamp after close, we repeated the hash and checked that the file stayed unchanged. No partial series contributes to the table.
+
+### Overall score against IDM
 
 The preview scored 48.8% better than IDM in our Windows benchmark. This is a custom comparison of the two applications on these workloads. The four categories each get 25% of the weight. We use the arithmetic mean of unrounded percentages. For each pair, download speed uses `100 × (BodoDownload / IDM − 1)` and resource use takes `100 × (1 − BodoDownload / IDM)`. IDM wins contribute negative percentages. Ties are included in full.
 
@@ -21,7 +29,7 @@ The preview scored 48.8% better than IDM in our Windows benchmark. This is a cus
 
 Each peak memory comparison averages the 12 paired percentage differences. The two idle comparisons use the five-minute readings. The score counts elapsed time through throughput and includes individual CPU and I/O counters through their totals. Operation counts, short idle samples and the other diagnostic breakdowns have no extra weight. Logical bytes cover process I/O and do not establish physical storage traffic.
 
-Internet downloads averaged 45.4% better speed and local downloads averaged 98.8% better speed. The summary table reports each app’s medians per workload. Comparing two medians can give a different result from averaging paired percentages. Inline labels compare the winning measurement against the other app and appear only above 5%.
+Internet downloads averaged 45.4% better speed and local downloads averaged 98.8% better speed. The summary table reports each app’s medians per workload. Comparing two medians can give a different result from averaging paired percentages. In the four-app tables, inline labels compare the winning measurement with the runner-up and appear only above 5%.
 
 The native preview used one process. IDM totals include the launcher and integration helper. Counting only IDM's main process reduces its HTTPS CPU time from 2.352 s to 2.234 s and its peak private memory from 37.70 to 32.05 MiB.
 

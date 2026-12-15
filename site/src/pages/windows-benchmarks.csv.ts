@@ -9,7 +9,10 @@ export function GET() {
       averageCores: run.cpuSeconds / run.seconds,
     }));
   });
-  const rows: Record<string, number | string>[] = [...transfers, ...data.idle];
+  const rows: Record<string, number | string>[] = [...transfers, ...data.idle].map(row => ({
+    session: ['BodoDownload', 'IDM'].includes(row.app) ? 1 : 2,
+    ...row,
+  }));
   const columns = [...new Set(rows.flatMap(row => Object.keys(row)))];
   const csv = [columns, ...rows.map(row => columns.map(key => row[key] ?? ''))]
     .map(row => row.join(',')).join('\r\n');

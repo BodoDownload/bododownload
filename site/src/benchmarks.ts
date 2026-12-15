@@ -37,12 +37,13 @@ export function median(values: number[], runs: number) {
   return runs % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-// Quote the winner's improvement relative to the other app in this row.
-export function advantage([a, b]: number[], higher = false) {
-  const winner = (higher ? a > b : a < b) ? 0 : 1;
-  const baseline = winner === 0 ? b : a;
+// Only call out a lead over the next best result. A tie at the top has no badge.
+export function advantage(values: number[], higher = false) {
+  const [winner, runnerUp] = values.map((_, i) => i)
+    .sort((a, b) => higher ? values[b] - values[a] : values[a] - values[b]);
+  const baseline = values[runnerUp];
   if (!baseline) return null;
-  const difference = 100 * Math.abs(a - b) / baseline;
+  const difference = 100 * Math.abs(values[winner] - baseline) / baseline;
   return difference > 5 ? { winner, percent: Number(difference.toFixed(1)) } : null;
 }
 

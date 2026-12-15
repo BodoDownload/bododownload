@@ -483,7 +483,7 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 
 .sec-lead { font-size: clamp(17px, 1.5vw, 21px); line-height: 1.38; color: #625f56; font-weight: 500; margin: 14px 0 40px; max-width: 720px; }
 .cmpx-card { background: #fff; border-radius: 28px; padding: clamp(20px, 3vw, 40px); }
-.cmpx-row { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 16px; padding: 16px 0; border-top: 1px solid rgba(0, 0, 0, 0.08); font-size: 17px; align-items: center; }
+.cmpx-row { display: grid; grid-template-columns: 1.65fr repeat(4, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid rgba(0, 0, 0, 0.08); font-size: 17px; align-items: center; }
 .cmpx-headrow { border-top: 0; font-weight: 600; font-size: 14px; color: #625f56; padding-top: 0; }
 .cmpx-row [role='cell']:nth-child(2) { font-weight: 600; }
 .yes { color: var(--ink); font-weight: 700; }
@@ -514,11 +514,14 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 
 .light { padding: var(--space) 0 44px; }
 .light section + section { margin-top: var(--space); }
-.compare-select { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 19px; font-weight: 500; letter-spacing: -.03em; margin: 28px 0; }
-#cmp-select { font: inherit; color: var(--ink); background: white; padding: 11px 15px; border-radius: 14px; border: 1px solid var(--line); cursor: pointer; max-width: 100%; }
 .cmpx-row:last-child { padding-bottom: 0; }
-.cmpx-card h3 { font-size: clamp(22px,2.5vw,32px); letter-spacing: -.04em; line-height: 1.2; }
-.cmpx-card p { max-width: 62ch; margin-top: 16px; color: var(--ink-2); }
+.cmpx-card .fine a { text-decoration: underline; text-underline-offset: .15em; }
+@media (max-width: 959px) {
+  .cmpx-row { grid-template-columns: 1.3fr .9fr .85fr 1fr; gap: 8px 4px; font-size: 15px; }
+  .cmpx-row > span:first-child { grid-column: 1/-1; }
+  .cmpx-headrow { font-size: 13px; }
+  .cmpx-headrow span:first-child { position: absolute; clip-path: inset(50%); }
+}
 .dl .sec-head { margin-bottom: 10px; }
 .site-footer { margin-top: 0; }
 @media (max-width: 940px) {
@@ -581,9 +584,8 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
   .phone { width: 27%; }
   .receipt { font-size: clamp(11px,3.3vw,13px); padding: 12px 16px; gap: 10px; border-radius: 14px; right: auto; top: -20px; left: 6%; }
   .device-stage .segments { margin-top: 34px; }
-  .compare-select { font-size: 16px; }
   .cmpx-card { padding: 20px 14px; border-radius: 20px; }
-  .cmpx-row { grid-template-columns: 1.22fr 1fr 1fr; font-size: 13px; line-height: 1.4; gap: 8px; }
+  .cmpx-row { font-size: 13px; line-height: 1.4; gap: 8px 3px; }
   .cmpx-headrow { font-size: clamp(10px,2.9vw,14px); }
   .dl .sec-head { align-items: start; flex-direction: column; }
   .sec-lead { margin: 15px 0 26px; }

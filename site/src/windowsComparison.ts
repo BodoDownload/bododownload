@@ -2,7 +2,7 @@ import data from '../benchmarks/windows-preview.json';
 import { median } from './benchmarks';
 
 const MiB = 1024 ** 2;
-const apps = ['BodoDownload', 'IDM'] as const;
+export const apps = ['BodoDownload', 'IDM', 'Mister', 'Chrome'] as const;
 type Transfer = typeof data.internet.runs[number];
 type Idle = typeof data.idle[number];
 type Unit = 's' | 'MiB' | 'MiB/s' | 'count';
@@ -22,6 +22,7 @@ function metric<T extends { app: string }>(
 
 function transfer(test: typeof data.internet) {
   const { runs, bytes } = test;
+  if (runs.length !== apps.length * 6) throw new Error('Expected six runs per app');
   const rates = runs.map(r => ({ ...r, speed: bytes / MiB / r.seconds }));
   const pairs = Array.from({ length: 6 }, (_, i) =>
     apps.map(app => {
@@ -61,6 +62,7 @@ function transfer(test: typeof data.internet) {
 
 function idle(test: string) {
   const samples = data.idle.filter(row => row.test === test);
+  if (samples.length !== apps.length) throw new Error('Expected one idle reading per app');
   const measure = (label: string, unit: Unit, read: (row: Idle) => number) =>
     metric(samples, 1, label, unit, read);
   return [
@@ -74,7 +76,7 @@ const local = transfer(data.local);
 const web = transfer(data.internet);
 const resting = idle('fiveMinutes');
 
-// Compare each pair against IDM, including losses. Group correlated counters
+// Only BodoDownload and IDM ran in the same session. Group correlated counters
 // before averaging so a category does not gain weight by having extra rows.
 const transfers = [...web.pairs, ...local.pairs];
 function reduction(read: (row: Transfer) => number) {
@@ -94,9 +96,6 @@ export const categories = [
   { label: 'App I/O', gain: reduction(ioBytes) },
 ];
 export const overallGain = mean(categories.map(category => category.gain)).toFixed(1);
-export const cpuSaved = (-relative(web.cpu)).toFixed(1);
-export const averageCores = metric(data.internet.runs, 6, 'Cores', 'count', r => r.cpuSeconds / r.seconds)
-  .values.map(n => n.toFixed(2));
 export const highlights = [
   { ...web.time, label: 'Internet download time' },
   { ...local.time, label: 'Local download time' },
@@ -105,7 +104,9 @@ export const highlights = [
   { ...web.io, label: 'App I/O online' },
   { ...local.io, label: 'App I/O locally' },
   { ...web.ram, label: 'Peak RAM online' },
+  { ...local.ram, label: 'Peak RAM locally' },
   { ...web.memory, label: 'Peak private memory online' },
+  { ...local.memory, label: 'Peak private memory locally' },
   { ...resting[1], label: 'Idle RAM' },
   { ...resting[0], label: 'Idle private memory' },
 ];
@@ -114,8 +115,8 @@ export const speeds = [
   { ...local.speed, label: 'Median local speed' },
 ];
 export const speedTrials = [
-  { label: `Internet · 797.4 MiB · ${meanChange(web.pairedSpeeds).toFixed(1)}% better on average`, rows: web.pairedSpeeds },
-  { label: `Local · 512 MiB · ${meanChange(local.pairedSpeeds).toFixed(1)}% better on average`, rows: local.pairedSpeeds },
+  { label: 'Internet · 797.4 MiB', rows: web.pairedSpeeds },
+  { label: 'Local · 512 MiB', rows: local.pairedSpeeds },
 ];
 export const measurements = [
   { label: 'Internet download · 797.4 MiB', rows: [web.time, ...web.rows] },

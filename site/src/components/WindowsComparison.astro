@@ -1,14 +1,14 @@
 ---
-import { averageCores, categories, cpuSaved, highlights, measurements, overallGain, speeds, speedTrials } from '../windowsComparison';
+import { categories, highlights, measurements, overallGain, speeds, speedTrials } from '../windowsComparison';
 import BenchmarkComparison from './BenchmarkComparison.astro';
 import MetricTable from './MetricTable.astro';
 import Glyph from './Glyph.astro';
 ---
 <figure class="windows" aria-labelledby="windows-heading">
   <figcaption>
-    <h3 id="windows-heading"><em>{overallGain}% better</em> overall.</h3>
-    <p>We gave each category equal weight in our Windows test of 12 paired downloads and five minutes at idle.</p>
-    <p class="setup">BodoDownload (unreleased preview) · IDM 6.43 build 20 · Windows 11 ARM64 virtual machine</p>
+    <h3 id="windows-heading"><em>{overallGain}% better</em> overall vs. IDM.</h3>
+    <p>Each of the four categories carries 25% of the score.</p>
+    <p class="setup">BodoDownload (unreleased preview) vs. Internet Download Manager 6.43 build 20</p>
     <dl class="scores">
       {categories.map(({ label, gain }) => (
         <div><dt>{label}</dt><dd>{gain.toFixed(1)}% better</dd></div>
@@ -16,9 +16,12 @@ import Glyph from './Glyph.astro';
     </dl>
   </figcaption>
 
+  <h4>Windows benchmark</h4>
+  <p class="context">We tested BodoDownload and IDM together, then Mister Download Manager 0.6.0 and Chrome 159 in a second session on the same Windows 11 ARM64 setup.</p>
+  <p class="legend">Medians of six runs per file. Percentages show the lead over second place. Gaps within 5% count as ties.</p>
   <MetricTable caption="Median download speed" groups={[{ rows: speeds }]} higher />
   <MetricTable caption="Download time, CPU time, app I/O and memory" groups={[{ rows: highlights }]} />
-  <p class="legend">Download values are medians of six runs. Idle readings are from the five-minute mark. Differences within 5% count as ties.</p>
+  <p class="legend">Idle readings are from the five-minute mark. Chrome’s totals include the browser and its child processes.</p>
 
   <details class="report">
     <summary class="toggle">
@@ -28,33 +31,35 @@ import Glyph from './Glyph.astro';
     </summary>
 
     <div class="breakdown">
-      <h4>How the overall score works</h4>
+      <h4>How we scored BodoDownload against IDM</h4>
       <p>We compared each download with the same file in IDM. We averaged the percentage differences across six internet pairs and six local pairs. The tables above show medians, so their individual percentages can differ from the averages.</p>
       <p>Each category contributes 25%. Speed measures data per second. CPU time measures the work across all cores. App I/O counts the bytes each app read and wrote. Speed already accounts for download time, so we count it once.</p>
       <p>Memory gives equal weight to peak RAM, peak private memory, idle RAM and idle private memory. IDM’s wins count against BodoDownload. We include ties and round only the final numbers.</p>
 
-      <h4>All 12 speed tests</h4>
-      <p>In each pair, both apps downloaded the same file. We divided BodoDownload’s speed by IDM’s speed and averaged the 12 ratios. Each pair counts equally, regardless of the file size or connection speed.</p>
-      <MetricTable caption="Download speed in each pair" groups={speedTrials} higher />
+      <h4>Every speed test</h4>
+      <p>We ran BodoDownload and IDM in one session, then Mister and Chrome in a second session on a fresh copy of the same virtual machine. Each row shows the run number within each session. Internet conditions can vary between runs.</p>
+      <MetricTable caption="Download speed by run and app" groups={speedTrials} higher />
 
       <h4>Time and resources</h4>
-      <p>During the internet test, BodoDownload averaged {averageCores[0]} CPU cores and IDM averaged {averageCores[1]}. BodoDownload finished sooner, so its total CPU time was {cpuSaved}% better.</p>
+      <p>CPU time adds up work across all cores. An app can use several cores at once, so CPU time can exceed download time.</p>
       <p>Private memory is the amount Windows commits to an app. Resident RAM measures what’s in physical memory, including shared pages.</p>
       <MetricTable caption="Time, CPU, memory and logical I/O" groups={measurements} />
       <p class="legend">The 12-second readings show median memory. The five-minute readings show memory at the end. Idle CPU time covers each full interval. A zero means Windows recorded no CPU time.</p>
 
       <h4>How we tested</h4>
       <div class="method">
-        <p>On December 14, 2026, we ran both desktop apps on the same Windows 11 virtual machine with four virtual CPUs, 8 GiB of RAM and an NTFS drive. BodoDownload ran under x64 emulation. Both apps allowed eight connections per file. We turned off IDM’s background download before confirmation.</p>
-        <p>We tested a 512 MiB file from a local server and a 797.4 MiB archive from Google over HTTPS. We switched which app went first in each of six pairs per file. Timing started when we submitted the link and stopped when the complete file was ready to open. We verified all 24 files with SHA-256.</p>
-        <p>Measurements include IDM’s launcher and integration helper. We sampled memory about every 5 milliseconds. Brief peaks can escape sampling, and shared pages can count twice. Read and write totals measure app activity, which can differ from physical disk traffic.</p>
-        <p>Both windows stayed open during the idle test. We dismissed an IDM trial reminder about 16 seconds in. Results vary by device, connection and server.</p>
+        <p>On December 14, 2026, we tested four desktop apps on Windows 11 Pro ARM64 with four virtual CPUs, 8 GiB of RAM and an NTFS drive. BodoDownload ran under x64 emulation. The three managers allowed eight connections per file. Mister and Chrome ran natively on ARM64. Chrome used its default settings in a fresh profile with one blank tab and no extensions.</p>
+        <p>Each app downloaded a 512 MiB file from a local server and a 797.4 MiB archive from Google over HTTPS. We alternated which app went first in each session. We timed each transfer from link submission until we could open the complete file exclusively. We then verified all 48 files with SHA-256.</p>
+        <p>We pressed Enter in BodoDownload and Chrome. For IDM and Mister, we sent a command to the open desktop app and included the launcher in the measurement. We disabled IDM’s download before confirmation and used Mister’s silent option to skip the dialog.</p>
+        <p>We sampled process memory about every 5 milliseconds. Brief peaks can escape sampling, and shared pages can count twice. Read and write totals measure app activity, which can differ from physical disk traffic.</p>
+        <p>We left both apps in each session open during the idle test. We dismissed an IDM trial reminder about 16 seconds in. Results vary by device, connection and server.</p>
       </div>
       <a class="csv" href="/windows-benchmarks.csv" download><Glyph name="download" />Download individual results (CSV)</a>
     </div>
     <details class="archive">
       <summary>Earlier tests with BodoDownload 0.1.1</summary>
       <BenchmarkComparison against="idm" />
+      <BenchmarkComparison against="mdm" />
     </details>
     <button type="button" class="fold" hidden>Hide detailed test results <Glyph name="next" /></button>
   </details>
@@ -66,7 +71,7 @@ import Glyph from './Glyph.astro';
     --soft: #c1c0b9;
     background: var(--ink);
     color: var(--bg);
-    margin: 0 0 20px;
+    margin: 28px 0 20px;
     padding: clamp(24px, 4vw, 48px);
     border-radius: 28px;
   }
@@ -90,6 +95,8 @@ import Glyph from './Glyph.astro';
   .scores dd { margin: 0; font-size: clamp(18px, 2vw, 26px); color: var(--accent); font-weight: 600; letter-spacing: -.03em; }
   .windows :global(table + table) { margin-top: 16px; }
   .legend { margin-top: 12px; font-size: 14px; max-width: none; }
+  .context { max-width: 80ch; }
+  .legend:has(+ table) { margin-bottom: 8px; }
   .report { margin-top: 26px; }
   summary { cursor: pointer; font-weight: 580; width: fit-content; }
   .toggle {

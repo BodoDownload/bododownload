@@ -4,23 +4,45 @@ import Octopus from '../../components/Octopus.astro';
 import { SITE } from '../../consts';
 
 const description =
-  'BodoDownload is made by ByBodo Inc., the team behind BodoVPN. Why we built a simpler, faster download manager, and why it’s an octopus.';
+  'For more than 20 years, Internet Download Manager was the first thing we installed on a new PC. Here’s why we built BodoDownload.';
 const schema = [{ '@type': 'AboutPage', '@id': `${SITE.url}/about/#page`, url: `${SITE.url}/about/`, name: 'About BodoDownload', about: { '@id': `${SITE.url}/#org` } }];
 ---
 <Base title="About BodoDownload | ByBodo" description={description} schema={schema}>
   <article class="doc">
     <Octopus variant="art" size={120} class="px about-octo" />
-    <h1>About BodoDownload</h1>
+    <h1>Our first download.</h1>
 
     <p class="lead">
-      A big download should use the bandwidth you have and end up on the device you choose.
+      For more than 20 years, the first thing we downloaded on a new PC was Internet Download Manager.
     </p>
 
-    <h2>Why we built it</h2>
     <p>
-      We wanted to start a download on a computer as soon as we found the link on a phone.
-      Pair your Android phone and computer on the same local network and you can do just that.
-      Your computer saves the file, and the <a href="/#controls">download queue</a> on your phone shows how much has arrived.
+      We recommended IDM to everyone. If we set up a computer for someone in our family,
+      IDM was on it by the time we handed back the mouse.
+    </p>
+    <p>
+      Over time, IDM started to feel slow to us, and the interface was showing its age.
+      Some of its most powerful features were buried so deep in the settings that the people
+      we’d recommended it to rarely used them.
+    </p>
+    <p>
+      We could install IDM for them. We couldn’t install twenty years of knowing where to click.
+    </p>
+
+    <h2>So we built BodoDownload.</h2>
+    <p>
+      We wanted big files to finish faster and the rest of the computer to stay responsive.
+      We wanted to find a link on our phone, <a href="/#design">send it to our computer</a>, and
+      have the file waiting when we sat down. And we wanted it all to be free for personal use.
+    </p>
+    <p>
+      We’re proud of <a href="/#compare">how fast it runs</a> and how little memory it uses.
+      What makes us proudest is that when someone in the family needs a download manager now,
+      we can just <a href="/#download">send them a link</a>. They can take it from there.
+    </p>
+    <p>
+      We’ll always love IDM. It earned a place on every computer we set up, and it still
+      has a place in our hearts.
     </p>
 
     <h2>Why an octopus</h2>
@@ -39,9 +61,8 @@ const schema = [{ '@type': 'AboutPage', '@id': `${SITE.url}/about/#page`, url: `
 
     <h2>Who we are</h2>
     <p>
-      BodoDownload is made by <a href={SITE.companyUrl}>{SITE.company}</a>, which also makes
-      <a href="https://bodovpn.com">BodoVPN</a>. We make small, honest tools that do one thing well and don’t track you
-      while they do it.
+      We’re <a href={SITE.companyUrl}>{SITE.company}</a>, the team behind <a href="https://bodovpn.com">BodoVPN</a>.
+      We make tools that do one thing well and don’t track you while they do it.
     </p>
 
     <h2>Say hello</h2>
@@ -51,7 +72,8 @@ const schema = [{ '@type': 'AboutPage', '@id': `${SITE.url}/about/#page`, url: `
 
 <style>
   .doc :global(.about-octo) { width: 120px; height: auto; margin-bottom: 24px; }
-  .lead { font-size: 21px; color: var(--ink); }
+  .doc .lead { font-size: 21px; color: var(--ink); text-wrap: balance; }
+  .doc p { text-wrap: pretty; }
   @media (max-width: 365px) {
     :global(.site-header .wordmark) { font-size: 16px; }
     :global(.site-header .btn-small) { padding-inline: 12px; font-size: 13px; }

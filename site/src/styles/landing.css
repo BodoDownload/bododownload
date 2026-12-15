@@ -483,18 +483,9 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 .device-stage .segments { margin: 44px auto 0; width: max-content; }
 
 .sec-lead { font-size: clamp(17px, 1.5vw, 21px); line-height: 1.38; color: #625f56; font-weight: 500; margin: 14px 0 40px; max-width: 720px; }
-.cmpx-card { background: #fff; border-radius: 28px; padding: clamp(20px, 3vw, 40px); }
-.cmpx-row { display: grid; grid-template-columns: 1.65fr repeat(4, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid rgba(0, 0, 0, 0.08); font-size: 17px; align-items: center; }
-.cmpx-headrow { border-top: 0; font-weight: 600; font-size: 14px; color: #625f56; padding-top: 0; }
-.cmpx-row [role='cell']:nth-child(2) { font-weight: 600; }
-.yes { color: var(--ink); font-weight: 700; }
-.cmpx-row [role='cell']:nth-child(2) .yes { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #111110; font-size: 14px; }
-.no { color: #787880; }
-.cmpx-row > span:not(:first-child) { text-align: center; }
-.yes svg, .no svg { width: 18px; margin: auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.2; }
 [aria-busy="true"] { opacity: .68; cursor: progress; }
 .fine { font-size: 12px; color: #625f56; margin-top: 16px; }
-.faqx .faq { margin-top: 32px; max-width: 900px; }
+.faqx .faq { margin-top: 32px; }
 .faq details { border-top: 1px solid rgba(0, 0, 0, 0.1); }
 .faq details:last-child { border-bottom: 1px solid rgba(0, 0, 0, 0.1); }
 .faq summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 22px 0; }
@@ -515,13 +506,6 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 
 .light { padding: var(--space) 0 44px; }
 .light section + section { margin-top: var(--space); }
-.cmpx-row:last-child { padding-bottom: 0; }
-@media (max-width: 959px) {
-  .cmpx-row { grid-template-columns: 1.3fr .9fr .85fr 1fr; gap: 8px 4px; font-size: 15px; }
-  .cmpx-row > span:first-child { grid-column: 1/-1; }
-  .cmpx-headrow { font-size: 13px; }
-  .cmpx-headrow span:first-child { position: absolute; clip-path: inset(50%); }
-}
 .dl .sec-head { margin-bottom: 10px; }
 .site-footer { margin-top: 0; }
 @media (max-width: 940px) {
@@ -584,9 +568,6 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
   .phone { width: 27%; }
   .receipt { font-size: clamp(11px,3.3vw,13px); padding: 12px 16px; gap: 10px; border-radius: 14px; right: auto; top: -20px; left: 6%; }
   .device-stage .segments { margin-top: 34px; }
-  .cmpx-card { padding: 20px 14px; border-radius: 20px; }
-  .cmpx-row { font-size: 13px; line-height: 1.4; gap: 8px 3px; }
-  .cmpx-headrow { font-size: clamp(10px,2.9vw,14px); }
   .dl .sec-head { align-items: start; flex-direction: column; }
   .sec-lead { margin: 15px 0 26px; }
   .faq summary h3 { font-size: 17px; }
@@ -605,8 +586,6 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
   .handoff button,.receiver { font-size: 12px; padding-inline: 8px; }
   .handoff button { min-width: 11.5em; }
   .receiver { min-width: 8.9em; }
-  .cmpx-row { font-size: 12px; }
-  .cmpx-headrow { font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lnav *, .faq *, .faq details::details-content, .scene > div, .aap *, .bars i, .file-row::before, .dial-ring { transition: none !important; }

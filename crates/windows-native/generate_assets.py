@@ -39,15 +39,11 @@ def export_vectors(repo, tmp, output):
         for sub, attrs in paths:
             xml.SubElement(svg, sub, attrs)
         (tmp / f"{name}.svg").write_text(xml.tostring(svg, encoding="unicode"))
-    source = (repo / "src/lib/brand/Octopus.svelte").read_text()
-    app, glyph = source.split("{#if variant === 'app'}")[1].split("{/if}")[0].split("{:else}")
+    brand = repo / "design/brand"
+    shutil.copyfile(brand / "tray-icon.svg", tmp / "octopus.svg")
     # Reserve one distinct palette entry for the painted background. The eyes stay lime.
-    app = app.replace("#c6f36d", "#c6f36c", 1)
-    for name, art in [("logo", app), ("octopus", glyph)]:
-        (tmp / f"{name}.svg").write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">'
-            + art + "</svg>"
-        )
+    app = (brand / "app-icon.svg").read_text().replace("#c6f36d", "#c6f36c", 1)
+    (tmp / "logo.svg").write_text(app)
     (tmp / "main.rs").write_text(RASTER)
     (tmp / "Cargo.toml").write_text("""
 [workspace]

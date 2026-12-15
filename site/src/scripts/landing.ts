@@ -371,13 +371,6 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
       report.scrollIntoView({ block: 'center', behavior: 'instant' });
     });
   }
-  for (const figure of $$('.benchmark')) {
-    const scenario = $<HTMLSelectElement>('select', figure)!;
-    const tests = $$('[data-test]', figure);
-    const show = () => tests.forEach((test, i) => { test.hidden = i !== scenario.selectedIndex; });
-    scenario.addEventListener('change', show);
-    show();
-  }
 })();
 
 /* Replay one measurement against the common 8-connection scale. */

@@ -1,6 +1,5 @@
 ---
 import { categories, headToHead, highlights, measurements, overallGain } from '../windowsComparison';
-import BenchmarkComparison from './BenchmarkComparison.astro';
 import MetricTable from './MetricTable.astro';
 import Glyph from './Glyph.astro';
 ---
@@ -52,11 +51,6 @@ import Glyph from './Glyph.astro';
       </div>
       <a class="csv" href="/windows-benchmarks.csv" download><Glyph name="download" />Download individual results (CSV)</a>
     </div>
-    <details class="archive">
-      <summary>Earlier tests with BodoDownload 0.1.1</summary>
-      <BenchmarkComparison against="idm" />
-      <BenchmarkComparison against="mdm" />
-    </details>
     <button type="button" class="fold" hidden>Hide detailed test results <Glyph name="next" /></button>
   </details>
 </figure>
@@ -67,7 +61,7 @@ import Glyph from './Glyph.astro';
     --soft: #c1c0b9;
     background: var(--ink);
     color: var(--bg);
-    margin: 28px 0 20px;
+    margin-top: 28px;
     padding: clamp(24px, 4vw, 48px);
     border-radius: 28px;
   }
@@ -117,9 +111,6 @@ import Glyph from './Glyph.astro';
   .breakdown > p:has(+ table) { margin-bottom: 18px; }
   .method p + p { margin-top: 14px; }
   .csv { display: inline-flex; align-items: center; gap: 8px; margin-top: 24px; color: var(--accent); font-weight: 550; text-underline-offset: 4px; }
-  .archive { margin-top: 24px; border-top: 1px solid var(--rule); }
-  .archive summary { padding: 18px 0 0; }
-  .archive :global(.benchmark) { padding: 24px 0 0; margin: 0; }
   .fold { margin-top: 22px; padding-block: 10px; color: var(--accent); font-weight: 550; }
   .fold :global(svg) { display: inline; width: 16px; vertical-align: middle; rotate: -90deg; }
   @media (max-width: 680px) {
@@ -129,7 +120,7 @@ import Glyph from './Glyph.astro';
     .setup, .legend { font-size: 13px; }
     .scores { grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; padding-top: 16px; }
     .toggle { width: 100%; font-size: 15px; padding-inline: 8px; gap: 6px; }
-    .archive, .csv, .fold { font-size: 15px; }
+    .csv, .fold { font-size: 15px; }
     h4 { margin-top: 32px; }
   }
 </style>

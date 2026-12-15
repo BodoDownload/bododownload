@@ -74,6 +74,7 @@ for (const os of new Set(requested.split(','))) {
   const { installer, updater, automatic, target, label } = packages[os];
   const file = publishInstaller(installer, label);
   if (os === 'android') collect('android.aab');
+  if (os === 'windows' && process.env.MICROSOFT_STORE_PRODUCT_ID) collect('windows-x64-store-setup.exe');
 
   const payload = updater ? collect(updater) : file;
   platforms[target] = {

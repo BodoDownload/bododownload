@@ -1,0 +1,261 @@
+name: Stores
+
+# Publication of signed direct downloads finishes before store work starts.
+# workflow_run is privileged. Never take a checkout or an artifact from a PR.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Reconcile the current public release
+        type: choice
+        options: [all, chrome, play, apple, microsoft]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stores-${{ github.ref }}
+  queue: max
+
+env:
+  GOOGLE_PROVIDER: projects/254611915950/locations/global/workloadIdentityPools/bodo-releases/providers/github
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'BodoDownload/bododownload' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main'))
+    runs-on: montana-mac
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+      chrome: ${{ steps.plan.outputs.chrome }}
+      play: ${{ steps.plan.outputs.play }}
+      microsoft: ${{ steps.plan.outputs.microsoft }}
+      apple: ${{ steps.plan.outputs.apple }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the released commit and report store readiness
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+          ONLY: ${{ inputs.only || 'all' }}
+          PLAY: ${{ vars.PLAY_PRODUCTION_READY == 'true' }}
+          MICROSOFT: ${{ vars.MICROSOFT_STORE_TENANT_ID != '' && vars.MICROSOFT_STORE_CLIENT_ID != '' && vars.MICROSOFT_STORE_SELLER_ID != '' && vars.MICROSOFT_STORE_PRODUCT_ID != '' && secrets.MICROSOFT_STORE_CLIENT_SECRET != '' }}
+          APPLE: ${{ secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_BASE64 != '' && secrets.APPLE_DISTRIBUTION_P12_BASE64 != '' && secrets.APPLE_DISTRIBUTION_P12_PASSWORD != '' && vars.APPLE_WHATS_NEW != '' && (vars.APPLE_USES_NON_EXEMPT_ENCRYPTION == 'true' || vars.APPLE_USES_NON_EXEMPT_ENCRYPTION == 'false') }}
+          IOS: ${{ secrets.IOS_APP_STORE_PROFILE_BASE64 != '' }}
+          MACOS: ${{ secrets.MAC_APP_STORE_PROFILE_BASE64 != '' && secrets.MAC_INSTALLER_P12_BASE64 != '' && secrets.MAC_INSTALLER_P12_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -er 'select(.draft == false and .prerelease == false) | .tag_name')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha="$(git rev-parse --verify "refs/tags/$tag^{commit}")"
+          git merge-base --is-ancestor "$sha" HEAD
+          if [[ -n "$EXPECTED" && "$sha" != "$EXPECTED" ]]; then
+            git merge-base --is-ancestor "$EXPECTED" "$sha"
+            echo "::notice::A newer release supersedes this run."
+            exit 0
+          fi
+          printf 'tag=%s\nversion=%s\nsha=%s\n' "$tag" "${tag#v}" "$sha" >> "$GITHUB_OUTPUT"
+          echo "## Store submissions for $tag" >> "$GITHUB_STEP_SUMMARY"
+          apple='[]'
+          for store in chrome play microsoft ios macos; do
+            family="$store"
+            case "$store" in
+              chrome) ready=true ;;
+              play) ready="$PLAY" ;;
+              microsoft) ready="$MICROSOFT" ;;
+              ios) family=apple; ready="$IOS" ;;
+              macos) family=apple; ready="$MACOS" ;;
+            esac
+            if [[ "$ONLY" != all && "$ONLY" != "$family" ]]; then continue; fi
+            if [[ "$ready" != true || ( "$family" == apple && "$APPLE" != true ) ]]; then
+              echo "::warning::$store is not connected for production review. See docs/release.md."
+              echo "- $store — setup incomplete, no submission" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            echo "- $store — configured" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$family" == apple ]]; then
+              apple="$(jq -c --arg store "$store" '. + [$store]' <<< "$apple")"
+            else
+              echo "$store=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
+          echo "apple=$apple" >> "$GITHUB_OUTPUT"
+
+  chrome:
+    needs: plan
+    if: needs.plan.outputs.chrome == 'true'
+    runs-on: montana-linux
+    timeout-minutes: 10
+    environment: chrome
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Package and test the exact released extension
+        env:
+          RELEASE_SHA: ${{ needs.plan.outputs.sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          git restore --source="$RELEASE_SHA" --worktree -- browser/chrome scripts/package-extension.sh
+          node --test browser/chrome/test/handoff.test.mjs
+          scripts/package-extension.sh "$VERSION" "$RUNNER_TEMP/store.zip" --web-store
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        id: auth
+        with:
+          project_id: bododownload
+          workload_identity_provider: ${{ env.GOOGLE_PROVIDER }}
+          service_account: chrome-publisher@bododownload.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+      - name: Submit changed extension code for automatic publication after review
+        env:
+          CHROME_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/chrome-review.mjs "$VERSION" "$RUNNER_TEMP/store.zip"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/store.zip"
+
+  play:
+    needs: plan
+    if: needs.plan.outputs.play == 'true'
+    runs-on: montana-mac
+    timeout-minutes: 15
+    environment: play
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Verify the signed release bundle against GitHub's digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name="bododownload-$TAG-android.aab"
+          digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded") | .digest')"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p "$name" -O "$RUNNER_TEMP/release.aab"
+          echo "${digest#sha256:}  $RUNNER_TEMP/release.aab" | shasum -a 256 -c -
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        id: auth
+        with:
+          project_id: bododownload
+          workload_identity_provider: ${{ env.GOOGLE_PROVIDER }}
+          service_account: play-publisher@bododownload.iam.gserviceaccount.com
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Submit the bundle for production review
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          node scripts/play-upload.mjs "$RUNNER_TEMP/release.aab" "$TAG" production || {
+            result=$?
+            if [[ "$result" != 75 ]]; then exit "$result"; fi
+            echo "::warning::Play has a pending release. The scheduled run will retry."
+          }
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/release.aab"
+
+  apple:
+    needs: plan
+    if: needs.plan.outputs.apple != '' && needs.plan.outputs.apple != '[]'
+    runs-on: montana-mac
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan.outputs.apple || '[]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/ci-toolchain
+        if: github.event_name != 'schedule'
+        with:
+          targets: ${{ matrix.platform == 'ios' && 'aarch64-apple-ios' || 'aarch64-apple-darwin' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: github.event_name == 'schedule'
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - uses: ./.github/actions/apple-review
+        with:
+          mode: ${{ github.event_name == 'schedule' && 'retry' || 'release' }}
+          platform: ${{ matrix.platform }}
+          version: ${{ needs.plan.outputs.version }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          APPLE_DISTRIBUTION_P12_BASE64: ${{ github.event_name != 'schedule' && secrets.APPLE_DISTRIBUTION_P12_BASE64 || '' }}
+          APPLE_DISTRIBUTION_P12_PASSWORD: ${{ github.event_name != 'schedule' && secrets.APPLE_DISTRIBUTION_P12_PASSWORD || '' }}
+          APPLE_PROFILE_BASE64: ${{ github.event_name != 'schedule' && (matrix.platform == 'ios' && secrets.IOS_APP_STORE_PROFILE_BASE64 || secrets.MAC_APP_STORE_PROFILE_BASE64) || '' }}
+          MAC_INSTALLER_P12_BASE64: ${{ github.event_name != 'schedule' && matrix.platform == 'macos' && secrets.MAC_INSTALLER_P12_BASE64 || '' }}
+          MAC_INSTALLER_P12_PASSWORD: ${{ github.event_name != 'schedule' && matrix.platform == 'macos' && secrets.MAC_INSTALLER_P12_PASSWORD || '' }}
+          TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+          APPLE_USES_NON_EXEMPT_ENCRYPTION: ${{ vars.APPLE_USES_NON_EXEMPT_ENCRYPTION }}
+          APPLE_ENCRYPTION_DECLARATION_ID: ${{ vars.APPLE_ENCRYPTION_DECLARATION_ID }}
+          APPLE_WHATS_NEW: ${{ vars.APPLE_WHATS_NEW }}
+
+  microsoft:
+    needs: plan
+    if: needs.plan.outputs.microsoft == 'true'
+    runs-on: montana-linux
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Submit the signed offline installer
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          MICROSOFT_STORE_TENANT_ID: ${{ vars.MICROSOFT_STORE_TENANT_ID }}
+          MICROSOFT_STORE_CLIENT_ID: ${{ vars.MICROSOFT_STORE_CLIENT_ID }}
+          MICROSOFT_STORE_PRODUCT_ID: ${{ vars.MICROSOFT_STORE_PRODUCT_ID }}
+          MICROSOFT_STORE_SELLER_ID: ${{ vars.MICROSOFT_STORE_SELLER_ID }}
+          MICROSOFT_STORE_CLIENT_SECRET: ${{ secrets.MICROSOFT_STORE_CLIENT_SECRET }}
+        run: node scripts/microsoft-store.mjs "$TAG"

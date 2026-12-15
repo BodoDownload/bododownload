@@ -5,8 +5,7 @@ name: Release
 #
 # Runs on `main` use montana, the team's Mac mini, whose runner group admits this workflow file
 # from `main` alone; pull requests and runs from other branches use GitHub's hosted runners. The
-# release stays a draft until every selected platform is attached; Google Play gets the AAB on the
-# PLAY_TRACK track.
+# release stays a draft until every selected platform is attached. The Stores workflow handles reviews.
 #
 # Publisher signatures are required for Windows and macOS outside dry runs.
 # Android signing and updater signatures are mandatory on every public release.
@@ -26,7 +25,11 @@ on:
       - browser/chrome/**
       - scripts/sign-release.mjs
       - scripts/sign-release.test.mjs
-      - scripts/play-upload.sh
+      - .github/workflows/stores.yml
+      - .github/actions/apple-review/**
+      - scripts/*-review*
+      - scripts/microsoft-store*
+      - scripts/play-upload*.mjs
       - src-tauri/gen/android/app/build.gradle.kts
   workflow_dispatch:
     inputs:
@@ -80,8 +83,8 @@ jobs:
         with:
           node-version: '26.12.1'
           package-manager-cache: false
-      - name: Test version selection
-        run: node --test scripts/next-release.test.mjs
+      - name: Test version selection and store submissions
+        run: node --test scripts/next-release.test.mjs scripts/*-review.test.mjs scripts/play-upload.test.mjs scripts/microsoft-store.test.mjs
       - name: Name the release
         id: name
         env:
@@ -407,6 +410,7 @@ jobs:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
       TARGET: x86_64-pc-windows-msvc
+      MICROSOFT_STORE_PRODUCT_ID: ${{ github.ref == 'refs/heads/main' && vars.MICROSOFT_STORE_PRODUCT_ID || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -447,6 +451,10 @@ jobs:
           git diff --exit-code -- Cargo.lock pnpm-lock.yaml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          if ($env:ARTIFACT_SIGNING_PROFILE -and $env:MICROSOFT_STORE_PRODUCT_ID) {
+            & ./scripts/microsoft-store-build.ps1 -ConfigPath $file
+          }
+
       - name: Check the signatures and collect the installer
         shell: pwsh
         run: |
@@ -482,6 +490,9 @@ jobs:
           } elseif ($env:DRY_RUN -eq 'true') { $suffix = '-unsigned' }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\out" | Out-Null
           Copy-Item $setup[0].FullName "$env:RUNNER_TEMP\out\bododownload-$env:TAG-windows-x64-setup$suffix.exe"
+          if ($env:SIGNED -eq '1' -and $env:MICROSOFT_STORE_PRODUCT_ID) {
+            & ./scripts/microsoft-store-build.ps1 -CheckDirectory $check
+          }
           Get-ChildItem "$env:RUNNER_TEMP\out"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -617,6 +628,7 @@ jobs:
           merge-multiple: true
       - name: Sign the updates and version policy
         env:
+          MICROSOFT_STORE_PRODUCT_ID: ${{ vars.MICROSOFT_STORE_PRODUCT_ID }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: node scripts/sign-release.mjs "$RUNNER_TEMP/out" "$TAG" "$MINIMUM_VERSION" "$PLATFORMS"
@@ -664,18 +676,3 @@ jobs:
           shasum -a 256 BodoDownload-* bododownload-* latest.json latest.json.sig > SHA256SUMS
           gh release upload "$TAG" ./* --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
-
-      # On once PLAY_SERVICE_ACCOUNT_JSON is set and Google Play holds the app (its first AAB goes
-      # up by hand; docs/release.md). A failed upload is an error that holds back no other platform.
-      - name: Send the AAB to Google Play
-        if: ${{ contains(needs.version.outputs.platforms, 'android') }}
-        env:
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
-        run: |
-          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "::notice::PLAY_SERVICE_ACCOUNT_JSON is not set, so this release skips Google Play."
-            exit 0
-          fi
-          bash scripts/play-upload.sh "$RUNNER_TEMP/out/bododownload-$TAG-android.aab" "$TAG" "$PLAY_TRACK" \
-            || echo "::error::Google Play did not get $TAG; the step's log has its answer."

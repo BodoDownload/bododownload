@@ -1,0 +1,47 @@
+name: Submit a BodoDownload build for App Review
+description: Sign and upload one platform, or resume a previous upload without signing credentials.
+inputs:
+  platform:
+    description: ios (iPhone and iPad) or macos (Mac App Store)
+    required: true
+  version:
+    description: Numeric release version without the v prefix
+    required: true
+  mode:
+    description: release or retry
+    default: release
+outputs:
+  status:
+    description: submitted, already-submitted or deferred
+    value: ${{ steps.review.outputs.status }}
+runs:
+  using: composite
+  steps:
+    - id: review
+      name: Check the Apple build and submit it for review
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        VERSION: ${{ inputs.version }}
+        MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+        [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request* ]] || {
+          echo "::error::Only trusted runs on main may submit Apple builds."
+          exit 1
+        }
+        node scripts/apple-review.mjs "$PLATFORM" "$VERSION" "$MODE"
+
+    - name: Remove signing material and build outputs
+      if: always() && inputs.mode == 'release'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Fallback for a cancellation during compilation, signing or delivery.
+        work="${RUNNER_TEMP:?}/apple-review"
+        cleanup=0
+        if [[ -f "$work/signing.keychain-db" ]]; then
+          security delete-keychain "$work/signing.keychain-db" || cleanup=1
+        fi
+        rm -rf "$work" "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" src-tauri/gen/apple/build src-tauri/gen/apple/Externals dist
+        exit "$cleanup"

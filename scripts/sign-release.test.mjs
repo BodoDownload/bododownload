@@ -76,3 +76,15 @@ test('a missing selected package stops publication', t => {
   assert.notEqual(build('linux,android').status, 0);
   assert.equal(existsSync(path('release/latest.json')), false);
 });
+
+test('the offline Store package stays separate from the direct Windows updater', t => {
+  const { build, env, read, path } = fixture(t);
+  env.MICROSOFT_STORE_PRODUCT_ID = 'fixture';
+  const store = 'bododownload-v0.1.10-windows-x64-store-setup.exe';
+  writeFileSync(path(store), 'offline package');
+  const result = build('windows');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(read('release/' + store), 'offline package');
+  assert.equal(read('release/BodoDownload-windows-x64-setup.exe'), 'example windows-x64-setup.exe');
+  assert.ok(!read('release/latest.json').includes('store-setup'));
+});

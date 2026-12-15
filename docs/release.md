@@ -20,12 +20,13 @@ See [installation instructions](https://bododownload.com/#browser-extension).
 
 The bundled extension and the Chrome Web Store item have separate IDs. The extension job
 also produces a standalone `bododownload-vX.Y.Z-chrome-web-store.zip` Actions artifact
-with the bundled key omitted. When the extension changes, upload that file to the existing
-item `kkeibjlcjfamjfmbkabdkfihmlebfkjc` under **Package → Upload new package** and submit it
-for review. Keep the ZIP from Releases for manual installs. The workflow never submits a
-Chrome Web Store update. Both the browser registration and the app accept exactly these two origins.
+with the bundled key omitted. The [Stores workflow](../.github/workflows/stores.yml) builds
+that same package from the published commit, checks its manifest and submits changes to the
+[existing Chrome Web Store item](https://chromewebstore.google.com/detail/bododownload/kkeibjlcjfamjfmbkabdkfihmlebfkjc).
+Keep the ZIP from Releases for manual installs. Both the browser registration and the app
+accept exactly these two origins.
 
-Once the matching extension is published, set the optional Actions variable
+Set the Actions variable
 `BODODOWNLOAD_CHROME_STORE_URL` to the canonical HTTPS Chrome Web Store detail URL.
 The native app checks the host and extension ID against its native messaging registration.
 Users still confirm installation in their browser. A missing or invalid listing keeps
@@ -99,8 +100,7 @@ keys securely before adding secrets. GitHub does not show secret values again.
 | `MACOS_DEVID_P12_BASE64`, `MACOS_DEVID_P12_PASSWORD` | secrets | The Developer ID Application certificate and key as a .p12 |
 | `MACOS_NOTARY_KEY_BASE64`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER_ID` | secrets | App Store Connect API key for notarization |
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | secrets | BodoDownload’s upload key |
-| `PLAY_SERVICE_ACCOUNT_JSON` | secret | Optional Play Console service account for `com.bybodo.bododownload` |
-| `PLAY_TRACK` | variable | `internal` (default), `alpha`, `beta` or `production` |
+| `PLAY_PRODUCTION_READY` | variable | Enable automatic production submissions after Play Console setup |
 
 ### Windows signing
 
@@ -127,15 +127,34 @@ An APK installed from GitHub needs the same certificate for future updates. The 
 reads `key.properties` beside `src-tauri/gen/android/app/build.gradle.kts`. A release-signed APK
 cannot replace a debug build. Uninstalling a debug build deletes the app’s downloads folder.
 
-### Google Play
+## Store submissions
 
-Play takes the AAB only. Create the app in the Play Console, upload
-the first release's AAB to internal testing, and enroll in Play App Signing (Google holds the app
-signing key and the keystore above becomes the upload key). Then give the service account release
-rights on the app and set `PLAY_SERVICE_ACCOUNT_JSON`. From then on each release uploads its AAB
-through `scripts/play-upload.sh`.
+After a successful push release, [Stores](../.github/workflows/stores.yml) verifies the newest
+public release tag against the trusted commit on main. Each configured store runs independently.
+Missing configuration appears in the job summary. An API error fails its job and leaves the
+direct downloads available. GitHub rechecks the latest release every six hours. If a review
+blocks later versions, the next attempt picks up the newest release after the review clears.
+An older waiting build can be superseded. For a repair, run `gh workflow run stores.yml
+--ref main -f only=chrome` or select `apple`, `play`, `microsoft` or `all`. No new app tag is made.
 
-### App Store
+- **Chrome** uses the [Web Store API](https://developer.chrome.com/docs/webstore/using-api).
+  It checks the published version, skips unchanged extension code and defers while Google
+  is reviewing another version. A new package requests automatic publication after approval.
+  A policy warning, rejection, unexpected item or staged submission stops the job. It never
+  cancels a review. Do not edit a draft on the same item while a release runs.
+- **[Google Play](google-play.md)** checks the SHA-256 digest of the public AAB before
+  uploading it to production. Complete the initial Play Console setup first.
+- **[Apple](apple-review.md)** signs iPhone and iPad together and macOS separately. The
+  scheduled check reconciles existing uploads. A new build needs a release or repair run.
+- **[Microsoft Store](microsoft-store.md)** uses a separate signed installer containing
+  the offline WebView2 runtime. The direct update stays small.
 
-Use the [Mac App Store build guide](mac-app-store.md) for the sandboxed store build.
-The GitHub release uses the Developer ID build. Build iPhone and iPad releases using the [iOS guide](ios.md).
+### Google authorization
+
+The Google Cloud project `bododownload` uses [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines).
+The provider `bodo-releases/github` checks the numeric GitHub owner and repository IDs,
+`stores.yml@refs/heads/main`, the event and the GitHub environment. The `chrome` and `play`
+environments can each impersonate only their own service account. Tokens stay in the submitting
+step. No Google key file is needed. Keep the Chrome publisher's service account set to
+`chrome-publisher@bododownload.iam.gserviceaccount.com`. Google's publisher permission
+applies to all its items. The uploader is pinned to the BodoDownload item and publisher ID.

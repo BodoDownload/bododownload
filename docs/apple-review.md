@@ -1,0 +1,40 @@
+# Automated App Review
+
+The [Apple review action](../.github/actions/apple-review/action.yml) uses one iOS build for iPhone and iPad and a separate sandboxed Apple silicon package for the Mac App Store. Both target BodoDownload `6846893668`, bundle `com.bybodo.bododownload`, team `J4S8Q93R7C`. The [direct macOS release](release.md) still uses Developer ID and notarization.
+
+## Set up once
+
+In [App Store Connect](https://appstoreconnect.apple.com/apps/6846893668), prepare the iOS and macOS platform records. Complete the agreements, pricing, territories, age rating, privacy information, descriptions, screenshots, copyright and review contact information. Leave the first version in Prepare for Submission without a build, or use an already distributed version. The action can align an empty first draft with the release tag. It preserves the listing metadata and scheduled release dates. It selects automatic release after approval on new and unscheduled editable versions.
+
+Create a dedicated [team API key](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api) with the App Manager role. Keep all credentials in GitHub Actions secrets. Encode files as single-line base64, including the complete PEM for the API key. Never place these files in the repository.
+
+| Secret | Value |
+| --- | --- |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_BASE64` | Team key ID, issuer ID and encoded private `.p8` file |
+| `APPLE_DISTRIBUTION_P12_BASE64`, `APPLE_DISTRIBUTION_P12_PASSWORD` | Apple Distribution certificate and private key exported together, plus the export password |
+| `IOS_APP_STORE_PROFILE_BASE64` | iOS App Store Connect distribution profile matching the app and certificate |
+| `MAC_APP_STORE_PROFILE_BASE64` | Mac App Store Connect distribution profile matching the app and certificate |
+| `MAC_INSTALLER_P12_BASE64`, `MAC_INSTALLER_P12_PASSWORD` | Mac Installer Distribution certificate with its private key and export password |
+
+Use these GitHub Actions variables.
+
+| Variable | Value |
+| --- | --- |
+| `TAURI_UPDATER_PUBLIC_KEY` | Existing public key for signed minimum-version policies |
+| `APPLE_WHATS_NEW` | Approved, reusable release notes for updates. The action fills blank What's New fields in each localization and preserves existing text. |
+| `APPLE_USES_NON_EXEMPT_ENCRYPTION` | The team's [export compliance determination](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/), explicitly `true` or `false`. There is no default. |
+| `APPLE_ENCRYPTION_DECLARATION_ID` | If applicable, the ID of an approved encryption declaration belonging to this app |
+
+Keep the notes and export answers current when the app changes. Renew expiring certificates and profiles together. Resolve Apple requests for new disclosures, agreements or changes after rejection in App Store Connect.
+
+## How a release proceeds
+
+The action expects a trusted main checkout with Node and the repository toolchain. For `platform: ios` use the `aarch64-apple-ios` Rust target. For `platform: macos` use `aarch64-apple-darwin`. The workflow passes the matching profile secret as `APPLE_PROFILE_BASE64`. Pass the release version without its leading `v`.
+
+1. The action checks the listing and looks up the exact platform, version and build. The build is deterministic. For example, `0.1.2` becomes `1.10.2` by splitting the Android version code into groups of two decimal digits from the right and adding one to the first group. Reserve this numbering for release builds.
+2. If the build is absent, the macOS runner signs an [iOS archive](ios.md) or runs the [Mac App Store packager](mac-app-store.md). The signing keychain is temporary. Xcode's `altool` validates and uploads the signed package. The API key stays out of compilation.
+3. The action checks processing every 20 seconds for up to ten minutes. Failed or ambiguous builds, API errors, conflicting metadata and unexpected review items fail the job. The action only submits the chosen version and verifies the attached build again before submitting.
+4. [Apple allows one app version under review per platform](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/overview-of-submitting-for-review/). Another version can enter review [after distribution](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/). A slow upload or an earlier review yields a `deferred` warning and job summary. An existing review stays intact.
+5. The scheduled retry checks the latest released version. If several pushes arrive during a review, newer releases can supersede older queued uploads. A retry requires only Node, the API credentials and metadata variables. It never signs or uploads another copy. `submitted` and `already-submitted` describe App Store Connect state. Apple still decides approval and distribution.
+
+Run `node --test scripts/apple-review.test.mjs` for offline API fixtures. The action uses Apple's [App Store Connect API](https://developer.apple.com/documentation/appstoreconnectapi) and [team JWT authentication](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests).

@@ -13,7 +13,6 @@
 }
 .wrapx { width: calc(100% - 2 * var(--page-edge)); margin-inline: auto; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.reveal { animation: none; }
 button { padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; background: none; }
 button:disabled { cursor: default; }
 button:active:not(:disabled) { scale: .965; }
@@ -140,6 +139,10 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 #sample-download[inert] .file-row { opacity: 0; transform: translateY(-14px) scale(.97); }
 #sample-download .file-icon { background: var(--kind); }
 @media (prefers-reduced-motion: no-preference) {
+  /* Start at first paint, even if the script arrives later. */
+  @keyframes queue-enter { from { transform: translateY(22px); } }
+  #demo { animation: queue-enter 850ms var(--ease-ui); }
+  .reveal[data-pending]:not(:focus-within) { opacity: 0; }
   .demo-link i { transition: scale .14s var(--ease-out), background .16s; }
   .demo-link i .glyph { transition: opacity .16s, transform .18s var(--ease-out); }
   #sample-download { transition: grid-template-rows .32s var(--ease-out); }
@@ -611,16 +614,18 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 
 /* Each close-up demonstrates one step when brought into view. */
 @media (prefers-reduced-motion: no-preference) {
-  .hl:not([data-offscreen]) [data-active] .range-fill { animation: paste 1.4s .28s var(--ease-out) backwards; }
-  .hl:not([data-offscreen]) [data-active] .dispatch-path { animation: paste .6s .16s var(--ease-out) backwards; }
-  .hl:not([data-offscreen]) [data-active] .dispatch-file { animation: open-prompt .56s .65s var(--ease-out) backwards; }
-  .hl:not([data-offscreen]) [data-active] .app-sheet { animation: open-prompt .62s .16s var(--ease-out) backwards; }
-  .hl:not([data-offscreen]) [data-active] .art-input { animation: paste .6s .54s var(--ease-out) backwards; }
-  .hl:not([data-offscreen]) [data-active] .checkpoint-art > svg { animation: checkpoint 1s .18s var(--ease-out) backwards; }
-  .hl:not([data-offscreen]) [data-active] .refresh-art path { animation: repair .55s .32s var(--ease-out) backwards; transform-origin: center; }
-  .hl:not([data-offscreen]) [data-active] .fresh { animation: open-prompt .56s .54s var(--ease-out) backwards; }
-  .hl:not([data-offscreen]) [data-active] .print { animation: file-away .8s .15s var(--ease-out) backwards; }
-  .hl:not([data-offscreen]) [data-active] .arrived { animation: open-prompt .55s .52s var(--ease-out) backwards; }
+  .hl [data-active] .range-fill { animation: paste 1.4s .28s var(--ease-out) backwards; }
+  .hl [data-active] .dispatch-path { animation: paste .6s .16s var(--ease-out) backwards; }
+  .hl [data-active] .dispatch-file { animation: open-prompt .56s .65s var(--ease-out) backwards; }
+  .hl [data-active] .app-sheet { animation: open-prompt .62s .16s var(--ease-out) backwards; }
+  .hl [data-active] .art-input { animation: paste .6s .54s var(--ease-out) backwards; }
+  .hl [data-active] .checkpoint-art > svg { animation: checkpoint 1s .18s var(--ease-out) backwards; }
+  .hl [data-active] .refresh-art path { animation: repair .55s .32s var(--ease-out) backwards; transform-origin: center; }
+  .hl [data-active] .fresh { animation: open-prompt .56s .54s var(--ease-out) backwards; }
+  .hl [data-active] .print { animation: file-away .8s .15s var(--ease-out) backwards; }
+  .hl [data-active] .arrived { animation: open-prompt .55s .52s var(--ease-out) backwards; }
+  /* Keep the same animation across toolbar resizes, scrolling and tab switches. */
+  .hl[data-offscreen] [data-active] .scene * { animation-play-state: paused; }
   @keyframes open-prompt { from { opacity: 0; translate: 0 1.5em; scale: .96; } }
   @keyframes paste { from { clip-path: inset(0 94% 0 0); } to { clip-path: inset(0); } }
   @keyframes checkpoint { from { opacity: 0; rotate: -32deg; scale: .93; } }

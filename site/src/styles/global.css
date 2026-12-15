@@ -102,13 +102,9 @@ h1, h2, h3, p { margin: 0; }
 /* Entrance: content settles in once, on load. CSS only, so it runs on the compositor. */
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 .rise { animation: rise var(--dur-enter) var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 70ms); }
-@supports (animation-timeline: view()) {
-  .reveal { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
-}
 @media (prefers-reduced-motion: reduce) {
   @keyframes fade { from { opacity: 0; } }
   .rise { animation-name: fade; animation-delay: 0ms; }
-  .reveal { animation: none; }
   .btn { transition: background-color 160ms ease; }
   .btn:active { transform: none; }
 }

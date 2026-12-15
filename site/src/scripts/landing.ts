@@ -102,8 +102,13 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
   });
   const extra = rows.find(row => slot.contains(row.el))!;
   // A centered card would move the button away from the pointer while growing.
-  // Keep its current top edge until the viewport changes.
-  window.addEventListener('resize', () => { demo.style.marginTop = ''; });
+  // Mobile browser controls resize the viewport mid-scroll. Only reset for a new layout.
+  let width = innerWidth;
+  window.addEventListener('resize', () => {
+    if (width === innerWidth) return;
+    width = innerWidth;
+    demo.style.marginTop = '';
+  });
   sample.addEventListener('click', () => {
     const add = slot.inert;
     if (add && !demo.style.marginTop) {
@@ -172,15 +177,24 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
 /* ---------- Scroll motion ---------- */
 (() => {
   if (!reduced()) {
-    $('#demo')!.animate([{ transform: 'translateY(22px)' }, { transform: 'none' }], { duration: 850, easing });
     const reveals = new IntersectionObserver(entries => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
+        if (!entry.isIntersecting || !entry.target.hasAttribute('data-pending')) continue;
         reveals.unobserve(entry.target);
+        entry.target.removeAttribute('data-pending');
         rise(entry.target, 26, 650);
       }
-    }, { rootMargin: '0px 0px -5% 0px' });
-    for (const el of $$('.reveal')) reveals.observe(el);
+    });
+    // Never hide content that has already painted, including restored scroll positions.
+    const upcoming = $$('.reveal').filter(el => el.getBoundingClientRect().top >= innerHeight);
+    for (const el of upcoming) {
+      el.setAttribute('data-pending', '');
+      reveals.observe(el);
+    }
+    reduceQuery.addEventListener('change', () => {
+      reveals.disconnect();
+      for (const el of upcoming) el.removeAttribute('data-pending');
+    }, { once: true });
   }
 
   const hero = $('.hero')!;
@@ -291,7 +305,7 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
 
   // Advance when the indicator has filled.
   section.addEventListener('animationend', (e) => {
-    if (!(e.target as Element).closest('.aap-dot') || section.hasAttribute('data-paused')) return;
+    if (e.animationName !== 'dot-fill' || !dots[active].contains(e.target as Node) || section.hasAttribute('data-paused')) return;
     if (active < cards.length - 1) go(active + 1);
     else pause(true);
   });
@@ -378,6 +392,7 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
 
   function run(btn: HTMLButtonElement) {
     observer.disconnect();
+    dial.removeAttribute('data-waiting');
     cancelAnimationFrame(frame);
     const seconds = Number(btn.dataset.s);
     const n = btn.dataset.n;
@@ -401,10 +416,20 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
     };
     tick(start);
   }
-  const observer = new IntersectionObserver(([e]) => {
-    if (e.intersectionRatio >= .6) run(buttons[buttons.length - 1]);
+  const selected = buttons[buttons.length - 1];
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(e => e.intersectionRatio >= .6) && dial.hasAttribute('data-waiting')) run(selected);
   }, { threshold: .6 });
-  observer.observe(dial);
+  if (!reduced() && dial.getBoundingClientRect().top >= innerHeight) {
+    // Prepare the first frame while offscreen. Leave the static result intact without JS.
+    dial.setAttribute('data-waiting', '');
+    clock.textContent = '0.00';
+    $('.dial-ring.selected', dial)!.style.strokeDasharray = '0 1';
+    observer.observe(dial);
+    reduceQuery.addEventListener('change', () => {
+      if (dial.hasAttribute('data-waiting')) run(selected);
+    }, { once: true });
+  }
   buttons.forEach((btn) => btn.addEventListener('click', () => run(btn)));
 })();
 

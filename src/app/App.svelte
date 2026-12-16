@@ -6,8 +6,8 @@
   import SelectionBar from '$features/downloads/SelectionBar.svelte';
   import { onMount, tick } from 'svelte';
   import { flip } from 'svelte/animate';
-  import { crossfade, fade } from 'svelte/transition';
-  import { cubicInOut, cubicOut } from 'svelte/easing';
+  import { crossfade } from 'svelte/transition';
+  import { collapse, easeInOut, fade, hush, instant, motionSettled, rise, row as rowMotion } from '$lib/ui/motion';
   import { Dialog } from 'bits-ui';
   import { onBackButtonPress } from '@tauri-apps/api/app';
   import type { PluginListener } from '@tauri-apps/api/core';
@@ -144,8 +144,8 @@
     returnAfterPanel = false;
     // Keep the page alive if an Undo timer or a pending transfer still needs it.
     if (removal || pending.length || commandIds.size) return;
-    // Settings commits pending field edits as its controls unmount.
-    void tick().then(returnToQueue).catch(console.warn);
+    // Settings commits pending field edits as its controls unmount, after the panel slides out.
+    void tick().then(motionSettled).then(tick).then(returnToQueue).catch(console.warn);
   });
 
   $effect(() => {
@@ -190,7 +190,8 @@
   });
   let canPauseAll = $derived(bySection.active.length + bySection.queued.length > 0);
   let canResumeAll = $derived(!canPauseAll && bySection.paused.length + bySection.attention.length > 0);
-  let phoneBar = $derived(unfinished.map(item => ({
+  // Bars keep the order downloads were added, so pausing or finishing one never slides the others sideways.
+  let phoneBar = $derived(downloads.filter(item => sectionOf(item.state) !== 'done').map(item => ({
     id: item.id,
     grow: Math.max((item.totalBytes ?? 0) / 1e8, 8),
     done: item.totalBytes ? Math.min(1, item.bytesWritten / item.totalBytes) : 0,
@@ -230,15 +231,36 @@
     return { value: 'Ready', unit: '', label: '' };
   });
 
-  // ───────── Motion: rows glide between sections (crossfade + flip), 280 ms ease-in-out.
-  const [send, receive] = crossfade({
-    duration: () => (prefersReducedMotion() ? 0 : 280),
-    easing: cubicInOut,
-    fallback: (node) => prefersReducedMotion()
-      ? { duration: 150, css: (t) => `opacity: ${t}` }
-      : { duration: 240, easing: cubicOut, css: (t) => `opacity: ${t}; transform: translateY(${(1 - t) * 6}px) scale(${0.98 + t * 0.02})` },
+  // ───────── Motion: rows glide between sections (crossfade + flip), 280 ms ease-in-out, and section
+  // groups move with them instead of jumping. Row transitions are global so a row still glides when
+  // it was the last one in its section. design/README.md › Motion: switching tabs and changes to
+  // more than 3 rows at once never animate, so those updates run `quiet`.
+  let quiet = false;
+  let placed = new Map<string, Section>();
+  let placedView = '';
+  $effect.pre(() => {
+    const next = new Map(shownSections.flatMap(section => section.items.map(item => [item.id, section.key] as const)));
+    // The first data to arrive counts as a new view too: the page fills in place, nothing glides.
+    const view = `${tab} ${mobile} ${loading}`;
+    let changed = view === placedView ? 0 : Infinity;
+    if (placedView && view !== placedView) hush();
+    for (const [id, key] of next) if (placed.get(id) !== key) changed += 1;
+    for (const id of placed.keys()) if (!next.has(id)) changed += 1;
+    placed = next;
+    placedView = view;
+    // Two frames: crossfade starts its transitions a microtask after the DOM update.
+    if (changed > 3) { quiet = true; requestAnimationFrame(() => requestAnimationFrame(() => { quiet = false; })); }
   });
-  const flipTiming = () => ({ duration: prefersReducedMotion() ? 0 : 280, easing: cubicInOut });
+  const [send, receive] = crossfade({ duration: DURATION.row_move, easing: easeInOut, fallback: (node) => rowMotion(node) });
+  // Quiet updates skip crossfade entirely: it measures every row, which cost 100+ ms when 500 rows
+  // paused at once. With reduced motion a moving row fades out and in instead of gliding.
+  const glide = (pair: typeof send) => (node: Element, params: { key: string }) =>
+    quiet ? instant : prefersReducedMotion() ? rowMotion(node) : pair(node, params);
+  const rowIn = glide(receive);
+  const rowOut = glide(send);
+  const flipTiming = () => ({ duration: quiet || prefersReducedMotion() ? 0 : DURATION.row_move, easing: easeInOut });
+  // Opacity only: a leaving section is held in place by a transform that flip sets on it.
+  const sectionMotion = (node: Element) => (quiet ? instant : fade(node, { duration: DURATION.row_enter }));
 
   // ───────── Polling and incoming links (behaviour carried over from the previous shell)
   async function refresh() {
@@ -440,6 +462,7 @@
     viewport?.addEventListener('resize', updateViewport);
     updateViewport();
     function refreshWhenVisible() {
+      holdToast('hidden', document.hidden);
       // Desktop receivers also refresh while their window is covered.
       if (!document.hidden || platform === 'desktop') { void refresh(); void checkIncoming(); }
     }
@@ -462,9 +485,25 @@
 
   // ───────── Actions
   function notify(message: string, kind: 'success' | 'error' = 'success', action?: { label: string; run: () => void }, ms?: number) {
-    clearTimeout(toastTimer);
     toast = { message, kind, action };
-    toastTimer = setTimeout(() => { toast = undefined; }, ms ?? (kind === 'error' ? 6000 : 4000));
+    toastLeft = ms ?? (kind === 'error' ? 6000 : 4000);
+    runToast();
+  }
+  // The toast's time stops while a pointer or focus is on it (reaching for Undo) and while the
+  // window is hidden, then resumes with what was left (Sonner's rule).
+  let toastLeft = 0, toastSince = 0;
+  const toastHolds = new Set<'pointer' | 'hidden'>();
+  function runToast() {
+    clearTimeout(toastTimer);
+    if (!toast || toastHolds.size) return;
+    toastSince = performance.now();
+    toastTimer = setTimeout(() => { toast = undefined; }, toastLeft);
+  }
+  function holdToast(reason: 'pointer' | 'hidden', on: boolean) {
+    if (on === toastHolds.has(reason)) return;
+    if (on && !toastHolds.size && toast) { clearTimeout(toastTimer); toastLeft = Math.max(0, toastLeft - (performance.now() - toastSince)); }
+    if (on) toastHolds.add(reason); else toastHolds.delete(reason);
+    if (!on) { toastLeft = Math.max(toastLeft, 1500); runToast(); }
   }
 
   function cancellable(item: Download) {
@@ -831,12 +870,12 @@
       {/if}
     </div>
     {#if phonePills.length}
-      <div class="pills">
+      <div class="pills" transition:collapse|global>
         {#each phonePills as pill (pill.tip)}<span class="pill num"><pill.icon size={14} /><span class="sr-only">{pill.tip}: </span>{pill.text}</span>{/each}
       </div>
     {/if}
     {#if phoneBar.length}
-      <div class="pbar" aria-hidden="true">
+      <div class="pbar" aria-hidden="true" transition:collapse|global>
         {#each phoneBar as seg (seg.id)}
           <span style:flex-grow={seg.grow}><i class={seg.state} style:--seg={`var(--k-${seg.kind})`} style:clip-path={`inset(0 ${(1 - seg.done) * 100}% 0 0)`}></i></span>
         {/each}
@@ -897,11 +936,11 @@
     <div class="load-error" role="alert"><IconAlert size={18} /><span>{loadError}</span><Button onclick={refresh}>Retry</Button></div>
   {/if}
   {#if sent.length && tab !== 'ready'}
-    <section class="group" aria-label="On your other devices">
+    <section class="group" aria-label="On your other devices" transition:collapse|global>
       <div class="section-head"><h2 class="sh"><span class="sh-icon"><IconLaptop size={16} /></span>On your other devices <em>{sent.length}</em></h2></div>
       <div class="rows">
         {#each sent as item (item.requestId)}
-          <div in:fade={{ duration: 150 }}><SentRow {item} compact={mobile} onDismiss={() => dismissSent(item)} /></div>
+          <div transition:collapse|global><SentRow {item} compact={mobile} onDismiss={() => dismissSent(item)} /></div>
         {/each}
       </div>
     </section>
@@ -915,11 +954,11 @@
     </div>
   {/if}
   {#each shownSections as section (section.key)}
-    <section class="group" aria-label={section.label}>
+    <section class="group" aria-label={section.label} transition:sectionMotion animate:flip={flipTiming()}>
       {@render sectionHead(section)}
       <div class="rows">
         {#each section.items as item (item.id)}
-          <div in:receive={{ key: item.id }} out:send={{ key: item.id }} animate:flip={flipTiming()}>
+          <div in:rowIn|global={{ key: item.id }} out:rowOut|global={{ key: item.id }} animate:flip={flipTiming()}>
             {#if mobile}
               <SwipeRow
                 lead={item.state === 'completed' ? (phoneStorage
@@ -941,7 +980,7 @@
     </section>
   {:else}
     {#if !loading && !pending.length && !(sent.length && tab !== 'ready')}
-      <div class="empty">
+      <div class="empty" in:rowMotion>
         <Octopus size={64} variant="glyph" />
         <h2>Nothing here yet.</h2>
         <p>Paste a link above and it shows up here.</p>
@@ -976,7 +1015,7 @@
   {#if selecting}
     {@render selectionBar()}
   {:else}
-    <nav class="dock" aria-label="Main">
+    <nav class="dock" aria-label="Main" transition:rise|global>
       <button type="button" class="tab" aria-pressed={tab === 'all'} aria-label={'Downloads, ' + downloads.length} onclick={() => (tab = 'all')}><IconList size={19} />{downloads.length}</button>
       <button type="button" class="tab" aria-pressed={tab === 'ready'} aria-label={'Ready, ' + completed.length} onclick={() => (tab = 'ready')}><IconCheck size={19} />{completed.length}</button>
       <button type="button" class="tab icon" aria-label="Settings" onclick={() => (settingsOpen = true)}><IconSettings size={20} /></button>
@@ -1096,6 +1135,6 @@
 </Modal>
 
 {#if toast}
-  <Toast message={toast.message} kind={toast.kind} action={toast.action}
+  <Toast message={toast.message} kind={toast.kind} action={toast.action} onHold={(on) => holdToast('pointer', on)}
     bottom={mobile ? 'calc(92px + env(safe-area-inset-bottom))' : selecting ? '96px' : undefined} />
 {/if}

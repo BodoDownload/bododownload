@@ -102,14 +102,14 @@
       <span class="tname row" class:selecting={selectedIds.size > 0} class:selected={selectedIds.has(item.id)} role="cell"
         style="background: none; box-shadow: none; min-height: 0; padding: 0; border-radius: 0; overflow: visible">
         <KindTile fileName={item.fileName} size={19} checked={selectedIds.has(item.id)} onToggle={(event) => onToggle(item, event)} />
-        <button type="button" style="text-align: left; min-width: 0" title={item.fileName} onclick={(event) => onActivate(item, event)}>
+        <button type="button" style="text-align: left; min-width: 0" data-tip={item.fileName} onclick={(event) => onActivate(item, event)}>
           <b><MidName name={item.fileName} max={56} /></b><small>{isPhone(platform) ? 'App storage' : item.directory}</small>
         </button>
       </span>
       <span class="cell" role="cell">{KIND_LABEL[kind]}</span>
       <span class="cell" role="cell">{units(item.totalBytes ?? item.bytesWritten)}</span>
       <span class="cell" role="cell">{sourceHost(item.url)}</span>
-      <span class="cell" role="cell" title={item.completedAtMs ? new Date(item.completedAtMs).toLocaleString() : undefined}>{finishedText(item.completedAtMs)}</span>
+      <span class="cell" role="cell" data-tip={item.completedAtMs ? new Date(item.completedAtMs).toLocaleString() : undefined}>{finishedText(item.completedAtMs)}</span>
       <span class="actions" role="cell">
         {#if isPhone(platform)}
           <IconButton label={'Save a copy of ' + item.fileName} tip="Save to Files" variant="soft" disabled={busyIds.has(item.id)} onclick={() => onReveal(item)}><IconSave size={18} /></IconButton>

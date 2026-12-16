@@ -41,20 +41,21 @@ svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; s
 .icon { width: 32px; height: 32px; padding: 7px; border-radius: var(--r-sm); background: var(--fill); }
 .missing .icon { color: var(--danger-ink); background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
 
-.switch { position: relative; width: 44px; height: 26px; border-radius: var(--r-full); flex: none; background: var(--fill-2); transition: background-color 160ms ease; }
+.switch { position: relative; width: 44px; height: 26px; border-radius: var(--r-full); flex: none; background: var(--fill-2); transition: background-color var(--dur-toggle) ease; }
 .switch[aria-checked='true'] { background: var(--ink); }
-.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: var(--r-full); background: var(--bg); box-shadow: var(--e-knob); transition: transform 160ms var(--ease-out); }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: var(--r-full); background: var(--bg); box-shadow: var(--e-knob); transition: transform var(--dur-toggle) var(--ease-out); }
 .switch[aria-checked='true']::after { transform: translateX(18px); }
 .switch:disabled { opacity: .45; cursor: default; }
 
 .actions { display: flex; gap: var(--space-2); padding: var(--space-1) 0 var(--space-3); }
-.button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: var(--r-full); background: var(--fill); font-weight: 600; font-size: 13px; color: var(--ink); text-decoration: none; transition: transform 160ms var(--ease-out); }
+.button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: var(--r-full); background: var(--fill); font-weight: 600; font-size: 13px; color: var(--ink); text-decoration: none; transition: transform var(--dur-press) var(--ease-out); }
 .button svg { width: 16px; height: 16px; }
 .button.primary { background: var(--ink); color: var(--bg); }
 .button:active { transform: scale(.97); }
 .button:disabled { opacity: .45; cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
-  .switch, .switch::after, .button { transition: none; }
+  /* Keep the colour change; drop the knob slide and the press shrink. */
+  .switch::after, .button { transition: none; }
   .status[data-state='checking'] .dot { animation: none; }
 }

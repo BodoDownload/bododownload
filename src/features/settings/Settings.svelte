@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button, Segmented, Stepper, Switch } from '$lib/ui';
   import { onDestroy, tick } from 'svelte';
+  import { fromKeyboard } from '$lib/ui/motion';
   import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconFolder, IconGauge, IconInfinity, IconLayers, IconMinus, IconMoon, IconStreams, IconSun } from '$lib/icons';
   import { THEMES, type Appearance } from '$lib/design/theme';
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
@@ -84,9 +85,11 @@
     const from = picker?.offsetHeight;
     resize?.cancel();
     allThemes = next;
-    toggled = true;
+    // Enter or Space on the toggle: the grid just changes, like every keyboard action.
+    const keyed = fromKeyboard();
+    toggled = !keyed;
     await tick();
-    if (!picker || from === undefined || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (keyed || !picker || from === undefined || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const css = getComputedStyle(picker);
     resizing = true;
     resize = picker.animate([{ height: `${from}px` }, { height: `${picker.offsetHeight}px` }], {
@@ -231,11 +234,13 @@
   /* Rings on the chosen theme sit outside the tiles, so clip only while the height moves. */
   .picker.resizing { overflow: clip; }
   /* Only after the person opens or closes the grid: opening Settings already has its own motion.
-     Each tile starts 30 ms after the one before, the first six only, so the cascade stays short. */
+     Tiles cascade with gaps that shrink (18, 13, 9, 6 ms…) and stop growing after the sixth, so
+     the wave settles within 300 ms. Group labels and the note are decoration: they only fade. */
   .picker.animated :is(.swatch, .swatch-group, .swatch-note) {
     animation: swatch-in var(--dur-row-enter) var(--ease-out) backwards;
-    animation-delay: calc(min(var(--i, 0), 6) * 30ms);
+    animation-delay: calc(60ms * (1 - pow(0.7, min(var(--i, 0), 6))));
   }
+  .picker.animated :is(.swatch-group, .swatch-note) { animation-name: swatch-fade; }
   @keyframes swatch-in { from { opacity: 0; transform: scale(0.92); } }
   @media (prefers-reduced-motion: reduce) {
     .picker.animated :is(.swatch, .swatch-group, .swatch-note) { animation-name: swatch-fade; animation-delay: 0ms; }

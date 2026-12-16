@@ -433,7 +433,7 @@
   .scan-frame { width: min(68vw, 280px); aspect-ratio: 1; border-radius: 28px; box-shadow: 0 0 0 100vmax var(--veil-strong); outline: 3px solid var(--on-veil); outline-offset: -3px; }
   .scan-hint { position: absolute; top: calc(50% + min(34vw, 140px) + 24px); left: 24px; right: 24px; margin: 0; text-align: center; color: var(--on-veil); font-size: 15px; line-height: 21px; font-weight: 500; }
   .scan-layer :global(.scan-close) { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px); right: 16px; }
-  @media (prefers-reduced-motion: no-preference) { .scan-frame { transition: opacity 200ms var(--ease-out); @starting-style { opacity: 0; } } }
+  @media (prefers-reduced-motion: no-preference) { .scan-frame { transition: opacity var(--dur-modal) var(--ease-out); @starting-style { opacity: 0; } } }
 
   .dev { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 8px 8px 10px; border-radius: var(--r-l, 16px); background: var(--surface); box-shadow: var(--e1); }
   .dev.off .dtile { opacity: .5; }
@@ -459,5 +459,5 @@
   .code-row { display: flex; gap: 8px; align-items: flex-start; }
   .code { flex: 1; height: auto; min-height: 84px; padding: 12px 14px; resize: none; font: 500 13px/1.4 ui-monospace, Menlo, monospace; word-break: break-all; }
   @keyframes pop { from { transform: scale(.9); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .paired .ok { animation: fade 150ms ease; } }
+  @media (prefers-reduced-motion: reduce) { .paired .ok { animation: fade var(--dur-fade) ease; } }
 </style>

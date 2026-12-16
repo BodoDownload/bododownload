@@ -414,12 +414,12 @@
   .form-fields.folded :global(.fold) { display: none; }
   details.advanced.flat > summary { display: none; }
   .more { align-self: stretch; display: flex; align-items: center; gap: 6px; padding: 6px 0; border: 0; background: none; font: 600 13px var(--font); color: var(--ink-2); cursor: pointer; text-align: left; }
-  .more :global(svg) { flex: none; transition: transform 160ms var(--ease-out); }
+  .more :global(svg) { flex: none; transition: transform var(--dur-toggle) var(--ease-out); }
   .more[aria-expanded='true'] :global(svg) { transform: rotate(90deg); }
   .more .where { margin-left: auto; font-weight: 500; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
   details.advanced summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 6px 0; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
   details.advanced summary::-webkit-details-marker { display: none; }
-  details.advanced summary :global(svg) { transition: transform 160ms var(--ease-out); }
+  details.advanced summary :global(svg) { transition: transform var(--dur-toggle) var(--ease-out); }
   details.advanced[open] summary :global(svg) { transform: rotate(90deg); }
   details.advanced[open] { display: flex; flex-direction: column; gap: 14px; }
 

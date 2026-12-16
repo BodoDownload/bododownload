@@ -595,9 +595,19 @@ export const DEFAULT_THEME = {"light":"lime","dark":"lime-night"} as const;
 /** Light/dark partner used when Appearance is Auto. */
 export const THEME_PAIRS: Readonly<Record<string, string>> = {"lime":"lime-night","lime-night":"lime","mono":"monodark","monodark":"mono"};
 export const GLASS_BLUR = "blur(18px) saturate(1.2)";
+/** Curves as cubic-bezier control points, for transitions run from code (Svelte, WAAPI). */
+export const EASE = {
+  "out": [0.23, 1, 0.32, 1],
+  "in-out": [0.77, 0, 0.175, 1],
+  "drawer": [0.32, 0.72, 0, 1],
+  "toast": [0.25, 0.1, 0.25, 1]
+} as const;
 export const DURATION = {
   "press": 120,
   "tooltip": 125,
+  "fade": 150,
+  "toggle": 160,
+  "modal": 200,
   "tooltip_delay": 500,
   "menu": 140,
   "row_enter": 240,

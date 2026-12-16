@@ -75,6 +75,8 @@ export const DEFAULT_THEME = ${JSON.stringify(source.theme.default)} as const;
 /** Light/dark partner used when Appearance is Auto. */
 export const THEME_PAIRS: Readonly<Record<string, string>> = ${JSON.stringify(source.theme.pairs)};
 export const GLASS_BLUR = ${JSON.stringify(source.glass.blur)};
+/** Curves as cubic-bezier control points, for transitions run from code (Svelte, WAAPI). */
+export const EASE = ${JSON.stringify(Object.fromEntries(Object.entries(source.ease).map(([name, value]) => [name, value.slice(value.indexOf('(') + 1, -1).split(',').map(Number)])), null, 2).replace(/\[\s+([^\]]*?)\s+\]/g, (_, list) => `[${list.split(/,\s+/).join(', ')}]`)} as const;
 export const DURATION = ${JSON.stringify(source.duration, null, 2)} as const;
 export const GESTURE = ${JSON.stringify(source.gesture, null, 2)} as const;
 `;
@@ -90,6 +92,7 @@ ${roles(base)}
 ${source.space.map((value, step) => `  --space-${step}: ${px(value)};`).join('\n')}
 ${Object.entries(source.radius).map(([name, value]) => `  --r-${name}: ${px(value)};`).join('\n')}
 ${Object.entries(source.ease).map(([name, value]) => `  --ease-${name}: ${value};`).join('\n')}
+${Object.entries(source.duration).map(([name, value]) => `  --dur-${name.replaceAll('_', '-')}: ${value}ms;`).join('\n')}
   --e-knob: ${source.elevation.knob};
 }
 @media (prefers-color-scheme: dark) {

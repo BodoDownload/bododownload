@@ -3,6 +3,8 @@
   to show it as a full-screen page with a Back button instead of a centred card.
   `busy` keeps it open and disables its close buttons while work is in flight.
   `dismissOutside={false}` keeps it open on an outside click, for a card that fills its own window.
+  Motion is CSS transitions: bits-ui keeps the dialog mounted while `data-ending-style` plays the
+  exit, and a reopen part-way reverses from where it is.
 -->
 <script lang="ts">
   import { Dialog } from 'bits-ui';
@@ -59,20 +61,33 @@
 </Dialog.Root>
 
 <style>
-  .overlay { position: fixed; inset: 0; z-index: 70; background: var(--scrim); }
-  .modal { position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; overflow-x: hidden; border-radius: 22px; background: var(--sheet); box-shadow: var(--e4); padding: var(--space-6); animation: modal-in 200ms var(--ease-out); }
+  .overlay { position: fixed; inset: 0; z-index: 70; background: var(--scrim); transition: opacity var(--dur-modal) var(--ease-out); }
+  /* While it closes, clicks go through to the page behind (bits-ui sets pointer-events inline). */
+  .overlay[data-ending-style] { opacity: 0; pointer-events: none !important; }
+  @starting-style { .overlay { opacity: 0; } }
+  .modal { position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; overflow-x: hidden; border-radius: 22px; background: var(--sheet); box-shadow: var(--e4); padding: var(--space-6); transition: opacity var(--dur-modal) var(--ease-out), transform var(--dur-modal) var(--ease-out); }
+  /* Centred, so it scales from the centre; never from nothing. */
+  .modal[data-ending-style] { opacity: 0; transform: translate(-50%, -50%) scale(.97); pointer-events: none !important; }
+  @starting-style { .modal { opacity: 0; transform: translate(-50%, -50%) scale(.97); } }
   [data-size='sm'] { width: min(400px, calc(100vw - 32px)); }
   [data-size='lg'] { width: min(520px, calc(100vw - 32px)); }
   .overlay.raised { z-index: 80; }
   .modal.raised { z-index: 81; }
-  @keyframes modal-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.97); } }
   .head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: 6px; }
   .title { flex: 1; font-size: 20px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
 
-  .full-page { inset: 0; left: 0; top: 0; transform: none; width: auto; max-height: none; height: auto; overscroll-behavior: contain; border-radius: 0; padding: calc(env(safe-area-inset-top) + 12px) calc(var(--space-4) + env(safe-area-inset-right)) calc(24px + var(--keyboard-inset, 0px)) calc(var(--space-4) + env(safe-area-inset-left)); background: var(--bg); box-shadow: none; animation: page-in var(--dur-drawer) var(--ease-drawer); }
+  /* A phone page slides in from the right and back out the same way, like the Settings page. */
+  .full-page { inset: 0; left: 0; top: 0; transform: none; width: auto; max-height: none; height: auto; overscroll-behavior: contain; border-radius: 0; padding: calc(env(safe-area-inset-top) + 12px) calc(var(--space-4) + env(safe-area-inset-right)) calc(24px + var(--keyboard-inset, 0px)) calc(var(--space-4) + env(safe-area-inset-left)); background: var(--bg); box-shadow: none; transition: transform var(--dur-drawer) var(--ease-drawer); }
+  .full-page[data-ending-style] { opacity: 1; transform: translateX(100%); }
+  @starting-style { .full-page { opacity: 1; transform: translateX(100%); } }
   .full-page .head { gap: 10px; margin-bottom: 0; }
   .full-page .title { flex: none; font-size: 22px; }
-  @keyframes page-in { from { transform: translateX(100%); } }
-  @media (prefers-reduced-motion: reduce) { .modal, .full-page { animation: fade 150ms ease; } }
-  @keyframes fade { from { opacity: 0; } }
+  /* Opened or closed from the keyboard (⌘N, Escape, Enter): at once. */
+  :global(:root[data-keyed]) .overlay, :global(:root[data-keyed]) .modal { transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .modal, .full-page { transition: opacity var(--dur-fade) ease; }
+    .modal[data-ending-style], .full-page[data-ending-style] { opacity: 0; transform: translate(-50%, -50%); }
+    .full-page[data-ending-style] { transform: none; }
+    @starting-style { .modal { opacity: 0; transform: translate(-50%, -50%); } .full-page { opacity: 0; transform: none; } }
+  }
 </style>

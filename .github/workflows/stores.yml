@@ -235,7 +235,7 @@ jobs:
   apple:
     needs: plan
     if: needs.plan.outputs.apple != '' && needs.plan.outputs.apple != '[]'
-    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-26' || 'montana-mac' }}
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'xcode-27' || 'montana-mac' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false

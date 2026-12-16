@@ -33,7 +33,7 @@
   } from '$lib/icons';
   import {
     DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native, probeLink,
-    getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, runtimeSystem, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units,
+    getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, runtimeSystem, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units, waitForBrowserOfferEnd,
     type Download, type DownloadCommand, type IncomingDownload, isPhone, type RuntimePlatform,
   } from '$lib/api/downloads';
   import { bigTime, finishClock, isActive, kindOf, linkExpired, prefersReducedMotion, sectionOf, totals, type Section } from '$lib/format/flow';
@@ -312,10 +312,12 @@
       if (draft.offerId) void declineBrowserDownload(draft.offerId).catch(console.warn);
       return;
     }
-    if (draft.expiresAtMs) {
-      const timer = setTimeout(() => addDialog?.dismissFromBack(), Math.max(0, draft.expiresAtMs - Date.now()));
-      return () => clearTimeout(timer);
-    }
+    let active = true;
+    const close = () => { if (active && incomingDownload === draft) addDialog?.dismissFromBack(); };
+    // Browser offers stay open until the person decides, or Chrome lets the download go.
+    if (native && draft.offerId) void waitForBrowserOfferEnd(draft.offerId).then(close).catch(console.warn);
+    const timer = draft.expiresAtMs ? setTimeout(close, Math.max(0, draft.expiresAtMs - Date.now())) : undefined;
+    return () => { active = false; clearTimeout(timer); };
   });
 
   $effect(() => { if (!addOpen) addPrefill = ''; });

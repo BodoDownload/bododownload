@@ -66,7 +66,7 @@
 
   $effect(() => {
     const draft = incoming;
-    if (!open || !draft?.expiresAtMs) return;
+    if (!open || !draft) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     function withdraw() {
@@ -77,7 +77,8 @@
       clearTimeout(timer);
       if (open) timer = setTimeout(withdraw, 250);
     }
-    timer = setTimeout(withdraw, Math.max(0, draft.expiresAtMs - Date.now()));
+    // Offers from current extensions have no deadline: they close only when Chrome lets go.
+    if (draft.expiresAtMs) timer = setTimeout(withdraw, Math.max(0, draft.expiresAtMs - Date.now()));
     if (native && draft.offerId) void waitForBrowserOfferEnd(draft.offerId).then(withdraw).catch(console.warn);
     return () => { active = false; clearTimeout(timer); };
   });

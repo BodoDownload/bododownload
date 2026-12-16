@@ -5,11 +5,10 @@ const HOLD_ALARM = 'restoreChromeDownload';
 const HOST = 'com.bybodo.bododownload';
 // Generous: on Windows the first start of the connector can take seconds (antivirus scans).
 const PROBE_TIMEOUT = 10_000;
-// Chromium stops waiting for filename listeners after 15 seconds and can show Save As
-// even for a paused download. Leave a second for the host reply, then one for Chrome.
-// A right-click offer has no underlying Chrome download or filename deadline.
-const CAPTURE_WINDOW = 13_000;
-const REPLY_GRACE = 1_000;
+// Chromium stops waiting for filename listeners after 15 seconds. Hand the name back before
+// then: the download is paused by now, and stays paused until the person decides.
+const FILENAME_WINDOW = 13_000;
+// Only for downloads an older version took out of Chrome to start again later.
 const HOLD_TIMEOUT = 10 * 60_000 + 15_000;
 const terminalStatuses = new Set(['accepted', 'declined', 'unavailable', 'cancelled']);
 const utf8 = new TextEncoder();
@@ -30,8 +29,9 @@ function eligible(item, paused) {
     && publicLink(item.url) && (!item.finalUrl || publicLink(item.finalUrl));
 }
 
-function offerFor(item, expiresAtMs) {
-  const offer = { action: 'offer', url: item.url, captured: true, expiresAtMs };
+// The app keeps the offer open until the person picks Download or Cancel. There's no time limit.
+function offerFor(item) {
+  const offer = { action: 'offer', url: item.url, captured: true, untilDecided: true };
   const fileName = item.filename?.split(/[\\/]/).at(-1);
   if (fileName && utf8.encode(fileName).length <= 220
     && !/[. ]$|\p{Cc}|[<>:"|?*\u202a-\u202e\u2066-\u2069]/u.test(fileName)
@@ -51,9 +51,8 @@ function requestNative(chrome, message, timeout, signal) {
     }
     let port;
     let done = false;
-    const timer = setTimeout(() => finish('unavailable'), timeout);
-    // Node (the tests) only: an unanswered offer must not keep the process alive for its 10 minutes.
-    timer?.unref?.();
+    // Offers wait for the person, however long that takes. Only a probe has a timeout.
+    const timer = timeout === undefined ? undefined : setTimeout(() => finish('unavailable'), timeout);
 
     function finish(status) {
       if (done) return;
@@ -107,7 +106,7 @@ export function registerLinkMenu(chrome) {
     }
     const url = new URL(info.linkUrl);
     url.hash = '';
-    const reply = await requestNative(chrome, { action: 'offer', url: url.href }, HOLD_TIMEOUT);
+    const reply = await requestNative(chrome, { action: 'offer', url: url.href, untilDecided: true });
     if (reply === 'unavailable') await flagProblem(chrome, tab);
   });
 }
@@ -259,10 +258,8 @@ export function registerHandoff(chrome) {
       if (signal.aborted || !eligible(paused, true)) return;
 
       // Sending the offer itself tests the native connection. Launch the host only once.
-      const remaining = run.expiresAtMs - Date.now();
-      if (remaining <= 0) return;
-      const offer = offerFor({ ...paused, filename: run.filename || paused.filename }, run.expiresAtMs);
-      const reply = await requestNative(chrome, offer, remaining + REPLY_GRACE, signal);
+      const offer = offerFor({ ...paused, filename: run.filename || paused.filename });
+      const reply = await requestNative(chrome, offer, undefined, signal);
       if (signal.aborted || (reply !== 'accepted' && reply !== 'cancelled')) return;
       run.committed = true;
       // A worker restarting between acknowledgement and cancel must never resume a second copy.
@@ -291,7 +288,7 @@ export function registerHandoff(chrome) {
     }
     const run = {
       hold: { id: item.id, startTime: item.startTime },
-      expiresAtMs: Date.now() + CAPTURE_WINDOW,
+      startedAt: Date.now(),
       controller: new AbortController(),
       relinquished: false,
       committed: false,
@@ -313,7 +310,12 @@ export function registerHandoff(chrome) {
       return;
     }
     run.filename = item.filename;
-    void run.finished.finally(() => suggest()).catch(() => {});
+    // Release the name when the person decides, or before Chrome's own deadline if they're still
+    // deciding. The download stays paused either way.
+    let released = false;
+    const release = () => { if (!released) { released = true; suggest(); } };
+    const timer = setTimeout(release, Math.max(0, run.startedAt + FILENAME_WINDOW - Date.now()));
+    void run.finished.finally(() => { clearTimeout(timer); release(); }).catch(() => {});
     return true;
   });
 

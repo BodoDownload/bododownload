@@ -45,6 +45,12 @@ def install_identities(work, keychain, credentials):
         finally:
             file.unlink(missing_ok=True)
     security("set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", password, keychain)
+    # On GitHub's Macs codesign only finds identities in keychains on the search list. Each
+    # hosted job has the machine to itself; montana's runners share one list, so leave it alone.
+    if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        listed = subprocess.run(["security", "list-keychains", "-d", "user"],
+                                capture_output=True, text=True, check=True).stdout.split()
+        security("list-keychains", "-d", "user", "-s", keychain, *(item.strip('"') for item in listed))
 
 
 def ios_identity(store, profile):

@@ -1,12 +1,16 @@
 package com.bododownload.client
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import androidx.activity.result.ActivityResult
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.PermissionState
@@ -151,6 +155,21 @@ class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /**
+     * Android 13+ hides the download notification until the person allows notifications. Ask the
+     * first time a download starts in this session; the transfer runs either way.
+     */
+    private fun askToShowProgress() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !askedForNotifications.compareAndSet(false, true)) return
+        val granted = ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            activity.runOnUiThread {
+                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
+            }
+        }
+    }
+
     @Command
     fun takeSharedLink(invoke: Invoke) {
         val result = JSObject()
@@ -162,6 +181,7 @@ class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
     fun beginTransfers(invoke: Invoke) {
         try {
             TransferService.requestStart(activity.applicationContext)
+            askToShowProgress()
             invoke.resolve()
         } catch (_: IllegalStateException) {
             invoke.reject("Open BodoDownload to run transfers in the background.")
@@ -199,6 +219,8 @@ class DownloadStoragePlugin(private val activity: Activity) : Plugin(activity) {
 }
 
 private const val LOCAL_NETWORK = "localNetwork"
+private const val NOTIFICATIONS_REQUEST = 4214
+private val askedForNotifications = AtomicBoolean()
 
 /** Android 17, the first release that asks for local network access. */
 private const val LOCAL_NETWORK_SDK = 37

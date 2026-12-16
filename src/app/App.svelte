@@ -684,6 +684,18 @@
   }
 
   // ───────── Menus
+  // Right-clicking one of several selected rows acts on the whole selection.
+  function bulkMenuItems(): MenuItem[] {
+    const items = selection;
+    const n = items.length;
+    const list: MenuItem[] = [];
+    if (canPauseSel) list.push({ label: `Pause ${n} downloads`, icon: IconPause, kbd: 'Space', run: () => bulk('pause', items) });
+    if (canResumeSel) list.push({ label: `Resume ${n} downloads`, icon: IconPlay, kbd: 'Space', run: () => bulk('resume', items) });
+    list.push({ label: 'Clear selection', icon: IconCircleCheck, kbd: 'Esc', run: clearSelection });
+    list.push('separator', { label: `Delete ${n} downloads…`, icon: IconTrash, danger: true, kbd: '⌫', run: () => askCancel(items) });
+    return list;
+  }
+
   function menuItems(item: Download): MenuItem[] {
     const list: MenuItem[] = [];
     if (pausableStates.has(item.state)) list.push({ label: 'Pause', icon: IconPause, kbd: 'Space', run: () => runCommand('pause', item) });
@@ -999,7 +1011,8 @@
 
 <!-- ───────── Overlays -->
 {#if menu}
-  <Menu title={menu.item.fileName} items={menuItems(menu.item)} x={menu.x} y={menu.y} onClose={() => (menu = undefined)} />
+  {@const several = selection.length > 1 && selectedIds.has(menu.item.id)}
+  <Menu title={several ? `${selection.length} selected` : menu.item.fileName} items={several ? bulkMenuItems() : menuItems(menu.item)} x={menu.x} y={menu.y} onClose={() => (menu = undefined)} />
 {/if}
 
 {#if sheetItem}

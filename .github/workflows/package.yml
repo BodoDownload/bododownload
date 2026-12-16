@@ -132,7 +132,7 @@ jobs:
     name: Package and launch Android ARM64
     # GitHub's Apple Silicon runners can't run the emulator, so pull requests build and check the
     # APK there and montana's runs on `main` also launch it.
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'xcode-27' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-26' }}
     timeout-minutes: 60
     env:
       ANDROID_NDK_VERSION: '28.2.13676358'

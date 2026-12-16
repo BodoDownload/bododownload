@@ -57,7 +57,7 @@
     <div class="row">
       {#each KINDS as kind (kind)}
         {@const Icon = KIND_ICON[kind]}
-        <div class="kind" style:background={`var(--k-${kind})`} title={kind}><Icon size={20} /></div>
+        <div class="kind" style:background={`var(--k-${kind})`} data-tip={kind}><Icon size={20} /></div>
       {/each}
     </div>
   </section>
@@ -78,7 +78,7 @@
 
   <section>
     <h2>Space, radius, elevation</h2>
-    <div class="row">{#each tokens.space as _, index (index)}<div class="space" style:width={`var(--space-${index})`} title={`--space-${index}`}></div>{/each}</div>
+    <div class="row">{#each tokens.space as _, index (index)}<div class="space" style:width={`var(--space-${index})`} data-tip={`--space-${index}`}></div>{/each}</div>
     <div class="row">{#each Object.keys(tokens.radius) as r (r)}<div class="radius" style:border-radius={`var(--r-${r})`}>{r}</div>{/each}</div>
     <div class="row">{#each Object.keys(tokens.elevation) as e (e)}<div class="elev" style:box-shadow={`var(--e${/^\d+$/.test(e) ? e : '-' + e})`}>{e}</div>{/each}</div>
   </section>

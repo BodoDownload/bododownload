@@ -35,7 +35,7 @@
 
 <div class={['seg', className]} role="radiogroup" aria-label={label} aria-labelledby={labelledby} tabindex="-1" {onkeydown}>
   {#each options as option, index (option.value)}
-    <button type="button" role="radio" aria-checked={option.value === value} aria-label={option.ariaLabel} title={option.title}
+    <button type="button" role="radio" aria-checked={option.value === value} aria-label={option.ariaLabel} data-tip={option.title}
       tabindex={index === focusIndex ? 0 : -1} onclick={() => onchange(option.value)}>
       {#if option.icon}<option.icon size={iconSize} />{/if}{#if option.label}<span>{option.label}</span>{/if}
     </button>

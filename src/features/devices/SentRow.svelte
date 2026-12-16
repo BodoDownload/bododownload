@@ -24,7 +24,7 @@
     <span class="fill" style:width={percent + '%'} style:background={`var(--k-${kind})`} style:--k={`var(--k-${kind})`}></span>
   {/if}
   <KindTile fileName={item.fileName} onFill={!done && !failed && percent !== null} />
-  <span class="main" title={item.fileName}>
+  <span class="main" data-tip={item.fileName}>
     <span class="name"><MidName name={item.fileName} /></span>
     <span class="meta">
       {#if failed}

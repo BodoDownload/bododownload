@@ -340,7 +340,7 @@
   {#if receive}
     {#if !phone && receive.enabled}
       <div class="srow">
-        <span class="sl"><IconFolder size={18} /><span>Save received downloads to<small title={receive.destination ?? undefined}>{folderName(receive.destination)}</small></span></span>
+        <span class="sl"><IconFolder size={18} /><span>Save received downloads to<small data-tip={receive.destination ?? undefined}>{folderName(receive.destination)}</small></span></span>
         <IconButton label="Choose folder" variant="soft" onclick={chooseFolder}><IconFolder size={18} /></IconButton>
       </div>
     {/if}

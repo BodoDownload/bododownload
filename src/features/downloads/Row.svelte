@@ -45,7 +45,7 @@
 
   <KindTile fileName={item.fileName} onFill={showFill} checked={selected} onToggle={(event) => onToggle(item, event)} />
 
-  <button type="button" class="main" onclick={(event) => onActivate(item, event)} title={item.fileName}>
+  <button type="button" class="main" onclick={(event) => onActivate(item, event)} data-tip={item.fileName}>
     <span class="name"><MidName name={item.fileName} /></span>
     <span class="meta">
       {#if item.state === 'downloading' && compact}

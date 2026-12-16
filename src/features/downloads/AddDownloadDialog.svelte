@@ -326,7 +326,7 @@
                   {#if probe.result}
                     <KindTile fileName={probe.result.fileName} size={18} />
                     <span class="probe-main">
-                      <b title={probe.result.fileName}><MidName name={probe.result.fileName} /></b>
+                      <b data-tip={probe.result.fileName}><MidName name={probe.result.fileName} /></b>
                       <small>
                         {probe.result.totalBytes ? units(probe.result.totalBytes) : 'Size unknown'}
                         {#if incoming?.captured && incoming.expiresAtMs && !adding}
@@ -382,7 +382,7 @@
           {#if compact}
             <button type="button" class="more" aria-expanded={expanded} onclick={() => { expanded = !expanded; }}>
               <IconChevron size={16} />{expanded ? 'Fewer options' : 'More options'}
-              {#if folded && directory}<span class="where" title={directory}>Saves to {directory.split(/[\\/]/).filter(Boolean).at(-1)}</span>{/if}
+              {#if folded && directory}<span class="where" data-tip={directory}>Saves to {directory.split(/[\\/]/).filter(Boolean).at(-1)}</span>{/if}
             </button>
           {/if}
 

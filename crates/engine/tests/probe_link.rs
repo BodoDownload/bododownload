@@ -119,6 +119,13 @@ async fn read_request(listener: &TcpListener, path: &str) -> (TcpStream, String)
     }
     let request = String::from_utf8(request).unwrap();
     assert!(request.starts_with(&format!("GET {path} HTTP/1.1\r\n")));
+    assert!(
+        request.to_ascii_lowercase().contains(&format!(
+            "\r\nuser-agent: {}\r\n",
+            bododownload_engine::USER_AGENT.to_ascii_lowercase()
+        )),
+        "{request}"
+    );
     (socket, request)
 }
 

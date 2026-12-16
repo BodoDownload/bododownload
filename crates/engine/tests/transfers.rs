@@ -37,6 +37,9 @@ struct Server {
 #[derive(Clone)]
 enum Timing {
     Constant(Duration),
+    /// Serves at most `cap` ranges at once and drops every extra connection before answering,
+    /// like servers that cap connections per client without saying so.
+    CapConnections { cap: usize, delay: Duration },
     UnknownLength,
     BrokenSequential(Arc<AtomicUsize>),
     IgnoreConditionalRanges(Arc<AtomicUsize>),
@@ -154,6 +157,12 @@ impl Server {
             ActiveRequest(self.active.clone())
         });
 
+        if let Timing::CapConnections { cap, .. } = &self.timing {
+            if has_validator && self.active.load(Ordering::Relaxed) > *cap {
+                return Ok(());
+            }
+        }
+
         if let Timing::StallRanges(ranges) = &self.timing {
             if has_validator && range.is_some_and(|span| ranges.contains(&span)) {
                 // Wait for the client to drop the stalled request without sending headers.
@@ -242,7 +251,7 @@ impl Server {
                 }
             }
             let delay = match &self.timing {
-                Timing::Constant(delay) => *delay,
+                Timing::Constant(delay) | Timing::CapConnections { delay, .. } => *delay,
                 Timing::UnknownLength
                 | Timing::BrokenSequential(_)
                 | Timing::IgnoreConditionalRanges(_)
@@ -402,6 +411,36 @@ async fn parallel_download_matches_source_and_preserves_existing_file() {
     assert_eq!(
         reopen(queue.path()).await.list()[0].state,
         DownloadState::Completed
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn server_that_drops_extra_connections_still_completes_the_download() {
+    let fixture = fixture_with_timing(
+        32 * MIB,
+        true,
+        Timing::CapConnections {
+            cap: 2,
+            delay: Duration::from_millis(30),
+        },
+    )
+    .await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+
+    let added = engine
+        .add(request(&fixture, destination.path(), 8))
+        .await
+        .unwrap();
+    let complete = observe(&engine, &added.id, |item| {
+        item.state == DownloadState::Completed
+    })
+    .await;
+
+    assert_eq!(
+        std::fs::read(destination.path().join(complete.file_name)).unwrap(),
+        *fixture.data
     );
 }
 

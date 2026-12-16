@@ -9,7 +9,7 @@ mod draw_queue;
 mod layout;
 pub mod native_view;
 #[cfg(windows)]
-pub use desktop::{run, start, NativeWindow, Panel};
+pub use desktop::{keep_in_tray, run, start, NativeWindow, Panel};
 
 #[cfg(windows)]
 mod win_text;

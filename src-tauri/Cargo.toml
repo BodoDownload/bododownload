@@ -55,6 +55,8 @@ trash = "=5.4.0"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+tauri = { version = "2", features = ["image-png", "tray-icon"] }
+tauri-plugin-clipboard-manager = "2.5"
 bododownload-native = { path = "../crates/windows-native" }
 
 [target.'cfg(target_os = "macos")'.dependencies]

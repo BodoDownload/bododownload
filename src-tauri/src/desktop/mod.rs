@@ -2,7 +2,7 @@ pub(crate) mod browsers;
 mod notifications;
 #[cfg(windows)]
 pub(crate) mod native_queue;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod tray;
 
 use crate::incoming::desktop::Inbox;
@@ -21,6 +21,8 @@ pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
                 finish_offers(app, claimed);
             }
         });
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_clipboard_manager::init());
     #[cfg(target_os = "macos")]
     let builder = builder
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -168,10 +170,16 @@ pub(crate) fn setup(app: &App) -> tauri::Result<()> {
             eprintln!("Could not set up desktop notifications: {error}");
         }
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if native_feature_enabled("BODODOWNLOAD_DEV_TRAY") {
-        if let Err(error) = tray::setup(app.handle()) {
-            eprintln!("Could not set up the menu bar: {error}");
+        match tray::setup(app.handle()) {
+            // With a tray icon to come back to, closing the Windows queue hides it and
+            // downloads keep going; Quit in the tray menu ends the app.
+            #[cfg(windows)]
+            Ok(()) => bododownload_native::keep_in_tray(true),
+            #[cfg(not(windows))]
+            Ok(()) => {}
+            Err(error) => eprintln!("Could not set up the tray icon: {error}"),
         }
     }
     Ok(())

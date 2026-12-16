@@ -266,7 +266,7 @@ fn ensure_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     Ok(main)
 }
 
-fn present(app: &AppHandle, request: Request) {
+pub(crate) fn present(app: &AppHandle, request: Request) {
     let bridge = app.state::<Bridge>();
     // A cold WebView may not have installed the listener yet. The main page
     // drains this slot immediately after listening and again on each event.

@@ -1,10 +1,11 @@
 // One review per Apple platform. Retries only select the matching release upload.
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey, sign } from 'node:crypto';
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { notesSince } from './whats-new.mjs';
 
 const app = '6847893656';
 const bundleId = 'com.bododownload.client';
@@ -126,13 +127,42 @@ async function setNotes(api, version, notes) {
   const path = 'appStoreVersions/' + version.id + '/appStoreVersionLocalizations';
   const { data } = await api('GET', path, { limit: 200 });
   check(data.length, 'The store version has no localizations');
+  check(notes?.trim(), 'Configure APPLE_WHATS_NEW for updates');
   for (const locale of data) {
-    if (locale.attributes.whatsNew?.trim()) continue;
-    check(notes?.trim(), 'Configure APPLE_WHATS_NEW for updates');
+    // A draft renamed for a newer build carries the old text, so replace any that differs.
+    if (locale.attributes.whatsNew?.trim() === notes.trim()) continue;
     await api('PATCH', 'appStoreVersionLocalizations/' + locale.id, {
       type: 'appStoreVersionLocalizations', id: locale.id, attributes: { whatsNew: notes.trim() },
     });
   }
+}
+
+// The reviewer's notes ship from store/review-notes, like the build. The contact stays in
+// App Store Connect: a new version copies it from the version the store shows.
+export function reviewDetail(platform, read = file => readFileSync(new URL('../store/review-notes/' + file, import.meta.url), 'utf8')) {
+  const notes = read(platform === 'IOS' ? 'ios.txt' : 'macos.txt').trim();
+  check(notes && notes.length <= 4000, 'Review notes must be 1 to 4000 characters');
+  return { notes, demoAccountRequired: false };
+}
+
+const contactFields = ['contactFirstName', 'contactLastName', 'contactPhone', 'contactEmail'];
+const reviewDetailOf = (api, version) => api('GET', 'appStoreVersions/' + version.id + '/appStoreReviewDetail')
+  .then(reply => reply?.data ?? null, () => null);
+
+async function setReviewDetail(api, platform, version, previous) {
+  const attributes = reviewDetail(platform);
+  const current = await reviewDetailOf(api, version);
+  if (current) {
+    if (Object.entries(attributes).some(([key, value]) => current.attributes[key] !== value)) {
+      await api('PATCH', 'appStoreReviewDetails/' + current.id,
+        { type: 'appStoreReviewDetails', id: current.id, attributes });
+    }
+    return;
+  }
+  const earlier = previous && await reviewDetailOf(api, previous);
+  for (const key of contactFields) if (earlier?.attributes[key]) attributes[key] = earlier.attributes[key];
+  await api('POST', 'appStoreReviewDetails', { type: 'appStoreReviewDetails', attributes,
+    relationships: { appStoreVersion: resource('appStoreVersions', version.id) } });
 }
 
 async function submit(api, platform, version, build) {
@@ -174,7 +204,7 @@ const submitted = ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'ACCEPTED', 'PENDING_APPLE
   'PENDING_DEVELOPER_RELEASE', 'PROCESSING_FOR_DISTRIBUTION', 'READY_FOR_DISTRIBUTION'];
 const editable = ['PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW'];
 
-async function review(api, platform, version, build, env) {
+async function review(api, platform, version, build, env, notesFor) {
   const states = [...submitted, ...editable, 'DEVELOPER_REJECTED', 'REJECTED', 'INVALID_BINARY',
     'METADATA_REJECTED', 'WAITING_FOR_EXPORT_COMPLIANCE'];
   const { data } = await api('GET', 'apps/' + app + '/appStoreVersions', {
@@ -223,11 +253,24 @@ async function review(api, platform, version, build, env) {
   } else {
     check(target.relationships.build.data?.id === build.id, 'The review draft has no matching build');
   }
-  if (released && target.attributes.appVersionState !== 'READY_FOR_REVIEW') await setNotes(api, target, env.APPLE_WHATS_NEW);
+  if (released && target.attributes.appVersionState !== 'READY_FOR_REVIEW') {
+    await setNotes(api, target, notesFor(platform, version, released.attributes.versionString) || env.APPLE_WHATS_NEW);
+  }
+  await setReviewDetail(api, platform, target, released);
   return submit(api, platform, target, build);
 }
 
-export async function runReview({ api, platform, version, mode, env, deliver = upload, pause = sleep, now = Date.now }) {
+// The App Store skips the releases its review held back, so What's New covers everything since
+// the version it shows now. Without the history (a shallow checkout), use the release's own notes.
+function storeNotes(platform, version, live) {
+  try {
+    return notesSince(platform === 'IOS' ? 'ios' : 'macos', 'v' + version, 'v' + live, 'HEAD');
+  } catch {
+    return '';
+  }
+}
+
+export async function runReview({ api, platform, version, mode, env, deliver = upload, pause = sleep, now = Date.now, notesFor = storeNotes }) {
   check(Object.hasOwn(platforms, platform) && ['upload', 'release', 'retry'].includes(mode), 'Invalid Apple platform or mode');
   check(mode === 'upload' || ['true', 'false'].includes(env.APPLE_USES_NON_EXEMPT_ENCRYPTION),
     'Set APPLE_USES_NON_EXEMPT_ENCRYPTION to the team’s approved true or false answer');
@@ -249,7 +292,7 @@ export async function runReview({ api, platform, version, mode, env, deliver = u
       if (mode === 'upload') {
         return { status: 'uploaded', detail: 'Apple processed build ' + build + '. Review is on hold pending store setup.' };
       }
-      return review(api, os, version, current.record, env);
+      return review(api, os, version, current.record, env, notesFor);
     }
     if (now() - start >= 600000) {
       check(current.state !== 'ABSENT', 'Apple accepted the upload but no matching delivery record appeared');

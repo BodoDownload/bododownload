@@ -52,7 +52,7 @@ function fixture(platform = 'ios') {
   };
   const run = options => runReview({ api, platform, version, mode: 'release',
     env: { APPLE_USES_NON_EXEMPT_ENCRYPTION: 'false', APPLE_WHATS_NEW: 'Approved release notes' },
-    deliver: assert.fail, pause: assert.fail, ...options });
+    deliver: assert.fail, pause: assert.fail, notesFor: () => '', ...options });
   return { run, replies, writes, target, released, draft, build, upload };
 }
 
@@ -100,12 +100,34 @@ for (const platform of ['ios', 'macos']) {
     assert.deepEqual(writes['POST appStoreVersions'].relationships.build, linked);
     assert.equal(writes['POST appStoreVersions'].attributes.releaseType, 'AFTER_APPROVAL');
     assert.equal(writes['PATCH appStoreVersionLocalizations/en'].attributes.whatsNew, 'Approved release notes');
-    assert.ok(!writes['PATCH appStoreVersionLocalizations/fr']);
+    // A draft renamed for a newer build drops its stale text.
+    assert.equal(writes['PATCH appStoreVersionLocalizations/fr'].attributes.whatsNew, 'Approved release notes');
     assert.equal(writes['POST reviewSubmissions'].attributes.platform, platform === 'ios' ? 'IOS' : 'MAC_OS');
     assert.equal(writes['POST reviewSubmissionItems'].relationships.appStoreVersion.data.id, 'target');
     assert.deepEqual(writes['PATCH reviewSubmissions/draft'].attributes, { submitted: true });
   });
 }
+
+test('What\'s New covers every release since the version the App Store shows', async () => {
+  const { run, writes } = fixture('ios');
+  const asked = [];
+  const result = await run({ notesFor: (...args) => { asked.push(args); return '• Since 0.1.1'; } });
+  assert.equal(result.status, 'submitted');
+  assert.deepEqual(asked, [['IOS', '0.1.2', '0.1.1']]);
+  assert.equal(writes['PATCH appStoreVersionLocalizations/en'].attributes.whatsNew, '• Since 0.1.1');
+  assert.match(writes['POST appStoreReviewDetails'].attributes.notes, /download manager/);
+});
+
+test('a new version keeps the review contact of the version the App Store shows', async () => {
+  const { run, replies, writes } = fixture('macos');
+  const contact = { contactFirstName: 'Review', contactLastName: 'Desk', contactPhone: '+10000000000',
+    contactEmail: 'review@example.com' };
+  replies['GET appStoreVersions/old/appStoreReviewDetail'] = { data: { id: 'old-detail', attributes: { ...contact, notes: 'Old' } } };
+  assert.equal((await run()).status, 'submitted');
+  const { attributes } = writes['POST appStoreReviewDetails'];
+  assert.deepEqual({ ...attributes, notes: undefined }, { ...contact, demoAccountRequired: false, notes: undefined });
+  assert.match(attributes.notes, /Downloads folder/);
+});
 
 test('an empty initial listing keeps its metadata and scheduled date', async () => {
   const { run, replies, target, writes } = fixture();
@@ -128,7 +150,7 @@ test('retry resumes just the target draft, then recognizes an already submitted 
   assert.equal((await run({ mode: 'retry' })).status, 'submitted');
   target.attributes.appVersionState = 'IN_REVIEW';
   assert.equal((await run({ mode: 'retry' })).status, 'already-submitted');
-  assert.deepEqual(Object.keys(writes), ['PATCH reviewSubmissions/draft']);
+  assert.deepEqual(Object.keys(writes), ['POST appStoreReviewDetails', 'PATCH reviewSubmissions/draft']);
 });
 
 test('another review and slow processing are deferred without any changes', async () => {

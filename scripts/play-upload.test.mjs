@@ -34,6 +34,7 @@ function fixture(t, {
   const file = join(dir, 'example.aab');
   writeFileSync(file, payload);
   const calls = [];
+  const text = typeof notes === 'function' ? notes('v0.1.1') : notes;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const req = new Request(url, init);
     assert.equal(req.redirect, 'error');
@@ -46,7 +47,7 @@ function fixture(t, {
     if (path === edits + '/456/bundles') return Response.json({ bundles: [committedBundle] });
     if (path === edits + '/456' && req.method === 'DELETE') return new Response(null, { status: 204 });
     if (path === edit + '/bundles') return Response.json({ bundles });
-    if (path === edit + '/details' && notes) return Response.json({ defaultLanguage: 'en-US', title: 'BodoDownload' });
+    if (path === edit + '/details' && text) return Response.json({ defaultLanguage: 'en-US', title: 'BodoDownload' });
     if (path === edit + '/apks') return Response.json({ apks: [{ versionCode: 1300 }] });
     if (path === edit + '/tracks') {
       return Response.json({ tracks: [{ track: 'production', releases: production }, { track: 'beta' }, ...internal.map(track => ({ track, releases: active }))] });
@@ -61,10 +62,13 @@ function fixture(t, {
       assert.deepEqual(Buffer.from(await req.arrayBuffer()), payload);
       return Response.json(uploaded);
     }
+    if (path === edit + '/tracks/' + (internal[0] ?? 'production') && req.method === 'GET') {
+      return Response.json({ releases: [{ name: 'v0.1.1', status: 'completed', versionCodes: ['1001'] }] });
+    }
     if (path === edit + '/tracks/' + (internal[0] ?? 'production')) {
       const data = await req.json();
       const expected = { name: 'v0.1.2', versionCodes: ['1002'], status: 'completed' };
-      if (notes) expected.releaseNotes = [{ language: 'en-US', text: notes.trim() }];
+      if (text) expected.releaseNotes = [{ language: 'en-US', text: text.trim() }];
       assert.deepEqual(data, { track: internal[0] ?? 'production', releases: [expected] });
       return Response.json(data);
     }
@@ -296,4 +300,14 @@ test('rejects notes over Play’s limit before committing', async t => {
   const { run, calls } = fixture(t, { notes: 'x'.repeat(501) });
   await assert.rejects(run(), /exceed 500/);
   assert.ok(!calls.includes('POST ' + commit) && calls.includes('DELETE ' + edit));
+});
+
+test('release notes cover everything since the release the track shows', async t => {
+  const asked = [];
+  const notes = shown => { asked.push(shown); return '• Since ' + shown; };
+  const previous = [release('PUBLISHED', 1001)];
+  const { run, calls } = fixture(t, { states: [previous, previous, [release('IN_REVIEW')]], notes });
+  assert.match(await run(), /IN_REVIEW/);
+  assert.deepEqual(asked, ['v0.1.1', 'v0.1.1']);
+  assert.ok(calls.includes('GET ' + track));
 });

@@ -2,11 +2,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { notesSince } from './whats-new.mjs';
 
 const api = 'https://androidpublisher.googleapis.com';
-const app = '/androidpublisher/v3/applications/com.bododownload.client';
-const edits = app + '/edits';
-const json = { 'Content-Type': 'application/json' };
+export const app = '/androidpublisher/v3/applications/com.bododownload.client';
+export const edits = app + '/edits';
+export const json = { 'Content-Type': 'application/json' };
 
 export class Deferred extends Error {}
 class ReleaseListDenied extends Error {}
@@ -64,7 +65,7 @@ async function request(url, method, headers, body) {
   return data;
 }
 
-function publisher(access_token) {
+export function publisher(access_token) {
   if (typeof access_token !== 'string' || !/^[!-~]+$/.test(access_token)) {
     throw new Error('Google did not issue a Play access token.');
   }
@@ -225,7 +226,13 @@ export async function upload(args, accessToken, pause = sleep, notes = '') {
     if (state) return label + ' already ' + state;
 
     const releases = [{ name: tag, versionCodes: [String(code)], status: 'completed' }];
-    const text = notes.trim();
+    // Play skips the releases in between, so the notes cover everything since the track's live one.
+    let text = typeof notes === 'string' ? notes.trim() : '';
+    if (typeof notes === 'function') {
+      const { releases: live = [] } = await play('GET', edit + '/tracks/' + encodeURIComponent(track));
+      const shown = live.find(r => r.status === 'completed' && !r.versionCodes?.includes(String(code)))?.name;
+      text = (notes(shown) || '').trim();
+    }
     if (text) {
       if (text.length > 500) throw new Error('Google Play release notes exceed 500 characters.');
       const { defaultLanguage } = await play('GET', edit + '/details');
@@ -260,7 +267,13 @@ export async function upload(args, accessToken, pause = sleep, notes = '') {
 
 if (import.meta.main) {
   try {
-    console.log(await upload(process.argv.slice(2), process.env.PLAY_ACCESS_TOKEN, sleep, process.env.PLAY_RELEASE_NOTES ?? ''));
+    const [, tag] = process.argv.slice(2);
+    const fallback = process.env.PLAY_RELEASE_NOTES ?? '';
+    const notes = shown => {
+      if (!/^v\d+\.\d+\.\d+$/.test(shown ?? '')) return fallback;
+      try { return notesSince('play', tag, shown); } catch { return fallback; }
+    };
+    console.log(await upload(process.argv.slice(2), process.env.PLAY_ACCESS_TOKEN, sleep, notes));
   } catch (error) {
     console.error(error.message);
     process.exitCode = error instanceof Deferred ? 75 : 1;

@@ -32,6 +32,8 @@ on:
       - scripts/*-review*
       - scripts/microsoft-store*
       - scripts/play-upload*.mjs
+      - scripts/play-listing*.mjs
+      - store/**
       - src-tauri/gen/android/app/build.gradle.kts
   workflow_dispatch:
     inputs:
@@ -86,7 +88,7 @@ jobs:
           node-version: '26.12.1'
           package-manager-cache: false
       - name: Test version selection and store submissions
-        run: node --test scripts/next-release.test.mjs scripts/whats-new.test.mjs scripts/*-review.test.mjs scripts/play-upload.test.mjs scripts/microsoft-store.test.mjs
+        run: node --test scripts/next-release.test.mjs scripts/whats-new.test.mjs scripts/*-review.test.mjs scripts/play-upload.test.mjs scripts/play-listing.test.mjs scripts/microsoft-store.test.mjs
       - name: Name the release
         id: name
         env:

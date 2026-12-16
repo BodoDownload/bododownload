@@ -91,11 +91,16 @@ the commits since the previous stable tag that touch the app (`crates`, `src`, `
 A release without app changes says “Performance and reliability improvements.”
 
 To write a release's notes by hand, add bullet lines to [`store/whats-new.md`](../store/whats-new.md)
-in the same push. They replace the commit subjects for that release only. The same notes go to:
+in the same push. Only the lines that push adds count, so a line left in the file never ships
+twice, and they replace the commit subjects. The notes go to:
 
 - the GitHub release, above the install instructions, with a link to the full comparison
 - Google Play, in the listing's default language, trimmed to Play's 500 characters
 - App Store What's New for iPhone, iPad and Mac
+
+A store skips the releases that reach it while it's reviewing an earlier one. So Google Play's
+notes cover everything since the release its track shows, and the App Store's since the version
+it shows, not just the newest push. A draft version renamed for a newer build gets the new text.
 
 Each store drops lines that name another platform, which App Review rejects. The Release run
 summary previews the notes before anything is published. Run `node scripts/whats-new.mjs
@@ -181,6 +186,28 @@ An older waiting build can be superseded. For a repair, run `gh workflow run sto
   Scheduled checks resume review for existing uploads. A new build needs a release or repair run.
 - **[Microsoft Store](microsoft-store.md)** uses a separate signed installer containing
   the offline WebView2 runtime. The direct update stays small.
+
+### Store listings and pictures
+
+Like the builds, the store pages ship from the repository:
+
+- [`store/screenshots/`](../store/screenshots) holds one folder per device, `01.png`, `02.png`, …
+  in the order the store shows them: `iphone` (1320 × 2868), `ipad` (2752 × 2064), `mac`
+  (2880 × 1800), `play-phone` (1080 × 1920), `play-tablet` (2752 × 2064) and `chrome`
+  (1280 × 800). Every image is an 8-bit RGB PNG with no alpha.
+- [`store/play/listing.json`](../store/play/listing.json) is the Google Play listing: title, short and
+  full description, contact details, the 512 × 512 icon, the 1024 × 500 feature graphic and which
+  screenshot folders fill each image type. Every Stores run that reaches Play runs
+  [`scripts/play-listing.mjs`](../scripts/play-listing.mjs) first. It changes only what differs,
+  and an image type that differs is uploaded again in order, since Play can't reorder.
+- [`store/review-notes/`](../store/review-notes) holds App Review's notes for each Apple platform.
+  Each submission sends them. The reviewer contact stays in App Store Connect, out of the
+  repository, and a new version copies it from the version the store shows.
+- `store/chrome/` keeps the Chrome Web Store's 440 × 280 tile and 1400 × 560 marquee. The Web
+  Store API has no image upload, so those and `store/screenshots/chrome` go up in the dashboard.
+
+Committing to `store/` publishes: the next Stores run uploads it. The App Store screenshots
+in the folders are the ones App Store Connect shows today, uploaded once by hand.
 
 ### Google authorization
 

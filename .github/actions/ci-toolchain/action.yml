@@ -36,6 +36,19 @@ runs:
           apt install -y -q --no-install-recommends "${packages[@]}"
         fi
 
+    # GitHub's Mac images default to an older Xcode than montana's. Apple warns on uploads built
+    # with an old SDK and refuses them once the next one is required, so use the newest stable one.
+    - name: Use the newest stable Xcode
+      if: runner.os == 'macOS' && runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        xcode="$(ls -d /Applications/Xcode_[0-9]*.app | grep -E '/Xcode_[0-9]+(\.[0-9]+)*\.app$' | sort -V | tail -1)"
+        [[ -n "$xcode" ]] || { echo "::error::No stable Xcode on this runner image."; exit 1; }
+        echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+        DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
+        major="$(basename "$xcode" .app | sed -E 's/Xcode_([0-9]+).*/\1/')"
+        (( major >= 27 )) || echo "::warning::Newest Xcode here is $(basename "$xcode"). App Store uploads need Xcode 27 from April 2027."
+
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: '26.12.1'

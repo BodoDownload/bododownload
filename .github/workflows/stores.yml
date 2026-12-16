@@ -188,6 +188,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0 # What's New covers every release since the one the track shows
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -213,6 +214,10 @@ jobs:
           export_environment_variables: false
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Match the Play listing to store/play
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/play-listing.mjs
       - name: Deliver the bundle to the selected Play track
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
@@ -240,6 +245,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0 # What's New covers every release since the one the App Store shows
           persist-credentials: false
       - uses: ./.github/actions/ci-toolchain
         if: github.event_name != 'schedule'

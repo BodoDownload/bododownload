@@ -48,4 +48,15 @@ test('collects app commits since the previous stable tag, or curated lines', t =
   git('tag', 'v0.1.10');
   commit('src/b.ts', 'Show transfer speed in the tray');
   assert.deepEqual(collect('v0.1.11', 'HEAD', git), { previous: 'v0.1.10', items: ['Show transfer speed in the tray'] });
+
+  // A later edit ships only the lines it adds.
+  commit('store/whats-new.md', '# What\'s new\n\n- Pause and resume from the lock screen\n- Faster queue\n- Share links from any app\n');
+  assert.deepEqual(collect('v0.1.11', 'HEAD', git).items, ['- Share links from any app']);
+  git('tag', 'v0.1.11');
+  commit('src/c.ts', 'Retry stalled parts sooner');
+  // A store still on v0.1.9 hears about everything since then.
+  assert.deepEqual(collect('v0.1.12', 'HEAD', git, 'v0.1.9').items,
+    ['- Pause and resume from the lock screen', '- Faster queue', '- Share links from any app']);
+  assert.equal(collect('v0.1.12', 'HEAD', git, 'v0.1.11').previous, 'v0.1.11');
+  assert.equal(collect('v0.1.12', 'HEAD', git, 'v0.2.0').previous, 'v0.1.11');
 });

@@ -1,0 +1,8 @@
+BodoDownload is a download manager. It needs no account and has no purchases.
+
+To try it:
+1. Tap the link field ("Paste a link"), paste https://proof.ovh.net/files/100Mb.dat (a 100 MB test file from OVHcloud) and tap the download arrow.
+2. The file appears under Downloading with its speed and time left. Tap pause, then resume.
+3. When it finishes, open it under Recently done and tap Save to Files… to save a copy to a folder you choose.
+
+Pairing with a computer is optional. It needs the free BodoDownload desktop app (https://bododownload.com/#download) on the same local network. The camera is used only to scan the pairing QR code, and you can type the code instead. Local network access is used only to reach the paired computer.

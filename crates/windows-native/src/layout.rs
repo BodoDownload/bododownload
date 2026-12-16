@@ -1071,14 +1071,26 @@ pub fn draw(
     screen.result
 }
 
-/// Each row on screen and its box in list coordinates (screen y plus `scroll`). A row binds its
-/// whole body (and its select box) to Details or Select, so those hits outline the rows.
+/// Each selectable row on screen and its box in list coordinates (screen y plus `scroll`). A row
+/// binds its whole body to Details or Select, so those hits outline it. Only rows with a select
+/// box count: finished and history rows can't be selected by clicking, so a box skips them too.
 pub(crate) fn row_rects(layout: &Layout, scroll: f32) -> Vec<(String, Rect)> {
+    let selectable: Vec<&String> = layout
+        .hits
+        .iter()
+        .filter_map(|hit| match &hit.command {
+            Command::Select(id) => Some(id),
+            _ => None,
+        })
+        .collect();
     let mut rows: Vec<(String, Rect)> = Vec::new();
     for hit in &layout.hits {
         let (Command::Details(id) | Command::Select(id)) = &hit.command else {
             continue;
         };
+        if !selectable.contains(&id) {
+            continue;
+        }
         let [x, y, w, h] = hit.rect;
         let rect = [x, y + scroll, w, h];
         match rows.iter_mut().find(|(other, _)| other == id) {

@@ -744,6 +744,55 @@ impl View {
         }
     }
 
+    /// The selection bar's actions, for a right-click on any selected row.
+    unsafe fn bulk_menu(&mut self) {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
+        }
+        let count = self.ui.selected.len();
+        let states: Vec<State> = self
+            .items
+            .iter()
+            .filter(|i| self.ui.selected.contains(&i.id))
+            .map(|i| i.state)
+            .collect();
+        let running = states
+            .iter()
+            .any(|s| matches!(s, State::Downloading | State::Queued | State::Preparing));
+        let paused = states.iter().any(|s| matches!(s, State::Paused | State::Failed));
+        let label = |text: String| wide(&text);
+        let pause = label(format!("Pause {count} downloads"));
+        let resume = label(format!("Resume {count} downloads"));
+        let cancel = label(format!("Cancel {count} downloads…"));
+        AppendMenuW(menu, MF_STRING | if running { 0 } else { MF_GRAYED }, 1, pause.as_ptr());
+        AppendMenuW(menu, MF_STRING | if paused { 0 } else { MF_GRAYED }, 2, resume.as_ptr());
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, 3, cancel.as_ptr());
+        AppendMenuW(menu, MF_STRING, 4, w!("Clear selection"));
+        let mut p = POINT::default();
+        GetCursorPos(&mut p);
+        let choice = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            p.x,
+            p.y,
+            0,
+            self.hwnd,
+            null(),
+        );
+        DestroyMenu(menu);
+        let command = match choice {
+            1 => Command::PauseSelected,
+            2 => Command::ResumeSelected,
+            3 => Command::CancelSelected,
+            4 => Command::Deselect,
+            _ => return,
+        };
+        self.activate(command);
+        self.refresh();
+    }
+
     fn hit(&self, point: Option<(f32, f32)>) -> Option<Command> {
         let (x, y) = point?;
         self.layout
@@ -765,6 +814,17 @@ impl View {
         self.ui.mouse = pos;
         match m.message {
             WM_MOUSEMOVE => {
+                // Windows can take the mouse away mid-drag (Alt+Tab, a menu, a release it never
+                // reported). With no button held, the box is over.
+                const MK_LBUTTON: usize = 0x0001;
+                if self.drag.is_some() && m.wParam & MK_LBUTTON == 0 {
+                    self.drag = None;
+                    self.down = None;
+                    ReleaseCapture();
+                    if self.ui.marquee.take().is_some() {
+                        self.render();
+                    }
+                }
                 if let (Some(drag), Some((x, y))) = (self.drag.as_mut(), pos) {
                     if !drag.active {
                         let (sx, sy) = drag.start;
@@ -794,8 +854,10 @@ impl View {
             }
             WM_LBUTTONDOWN => {
                 self.ui.keyboard = None;
-                // Pressing a row body or empty space may grow into a drag-select box.
-                let row_or_space = matches!(
+                // Pressing a row body or empty space may grow into a drag-select box. History
+                // rows can't be selected, so it only starts in the queue.
+                let row_or_space = self.ready.is_none()
+                    && matches!(
                     command,
                     None | Some(Command::Details(_)) | Some(Command::Select(_))
                 );
@@ -856,7 +918,12 @@ impl View {
                     }
                 }
                 if let Some(id) = command.as_ref().and_then(row_id) {
-                    self.menu(id.to_owned());
+                    // Right-clicking one of several selected rows acts on all of them.
+                    if self.ui.selected.len() > 1 && self.ui.selected.iter().any(|s| s == id) {
+                        self.bulk_menu();
+                    } else {
+                        self.menu(id.to_owned());
+                    }
                 }
             }
             _ => {}

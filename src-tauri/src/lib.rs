@@ -500,5 +500,48 @@ pub fn run_desktop() {
     if let Some(status) = browser_host::run_native_host_from_args() {
         std::process::exit(status);
     }
+    log_panics();
     run();
+}
+
+/// Appends every panic, with where it happened and a backtrace, to crash.log in the app's data
+/// folder (on Windows, %LOCALAPPDATA%\com.bododownload.client), so a crash or a blank window
+/// leaves something to read.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn log_panics() {
+    use std::io::Write;
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join("Library/Application Support"));
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")));
+    let Some(dir) = base.map(|b| b.join("com.bododownload.client")) else {
+        return;
+    };
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut log) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("crash.log"))
+        {
+            let thread = std::thread::current();
+            let _ = writeln!(
+                log,
+                "{} v{} thread {:?}: {info}\n{}\n",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+                env!("CARGO_PKG_VERSION"),
+                thread.name().unwrap_or("unnamed"),
+                std::backtrace::Backtrace::force_capture(),
+            );
+        }
+        default(info);
+    }));
 }

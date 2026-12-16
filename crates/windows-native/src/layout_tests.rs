@@ -233,6 +233,49 @@ fn drag_box_selects_the_rows_it_touches() {
 }
 
 #[test]
+fn drag_box_skips_rows_that_cannot_be_selected() {
+    use crate::layout::row_rects;
+    let mut c = Canvas::new(1200, 780, 1.);
+    let mut done = sample(DownloadState::Completed);
+    done.id = "done-id".into();
+    let q = project(&[sample(DownloadState::Downloading), done], 0, false);
+    let ui = Ui {
+        limit: 3,
+        ..Ui::default()
+    };
+    let layout = draw(&mut c, 1200., 780., &q, None, &ui);
+    let ids: Vec<_> = row_rects(&layout, 0.).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, ["keep-id"]);
+}
+
+#[test]
+fn drag_box_draws_anywhere_the_pointer_goes() {
+    // The pointer is captured during a drag, so the box can reach past every edge.
+    let q = project(&[sample(DownloadState::Downloading)], 0, false);
+    for scale in [1., 1.25, 1.5, 2.] {
+        let (w, h) = (900., 640.);
+        let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32, scale);
+        for rect in [
+            [-500., -500., 2000., 2000.],
+            [-80.5, 300.25, 40.75, 900.],
+            [880.3, 60., 400., 10.],
+            [450., 639.9, 0.4, 0.2],
+            [10., 100., 0., 0.],
+            [w - 1., h - 1., 1., 1.],
+            [-1e6, -1e6, 2e6, 2e6],
+        ] {
+            let ui = Ui {
+                limit: 3,
+                marquee: Some(rect),
+                selected: vec!["keep-id".into()],
+                ..Ui::default()
+            };
+            draw(&mut c, w, h, &q, None, &ui);
+        }
+    }
+}
+
+#[test]
 fn drag_box_is_drawn_over_the_rows() {
     let mut c = Canvas::new(1200, 780, 1.);
     let q = project(&[sample(DownloadState::Downloading)], 0, false);

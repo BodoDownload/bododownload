@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     ptr::{null, null_mut},
     sync::{
-        atomic::{AtomicIsize, Ordering},
+        atomic::{AtomicBool, AtomicIsize, Ordering},
         mpsc, Arc,
     },
     time::Instant,
@@ -84,6 +84,13 @@ pub struct NativeWindow {
     hwnd: Arc<AtomicIsize>,
     inbox: mpsc::Sender<HostMessage>,
 }
+/// Set once the app has a tray icon: closing the window then hides it instead of quitting.
+static IN_TRAY: AtomicBool = AtomicBool::new(false);
+
+pub fn keep_in_tray(on: bool) {
+    IN_TRAY.store(on, Ordering::Release);
+}
+
 impl NativeWindow {
     fn post(&self, message: u32) {
         let hwnd = self.hwnd.load(Ordering::Acquire) as HWND;
@@ -284,7 +291,17 @@ struct View {
     ui: Ui,
     layout: Layout,
     down: Option<Command>,
+    drag: Option<Drag>,
     notice: Option<(String, Instant)>,
+}
+
+/// A drag-select box in progress. Its corner and the rows it has seen are in list coordinates
+/// (screen y plus scroll), so the box keeps its rows while the list scrolls under it.
+struct Drag {
+    start: (f32, f32),
+    base: Vec<String>,
+    seen: Vec<(String, [f32; 4])>,
+    active: bool,
 }
 
 impl View {
@@ -748,6 +765,19 @@ impl View {
         self.ui.mouse = pos;
         match m.message {
             WM_MOUSEMOVE => {
+                if let (Some(drag), Some((x, y))) = (self.drag.as_mut(), pos) {
+                    if !drag.active {
+                        let (sx, sy) = drag.start;
+                        if (x - sx).hypot(y + self.ui.scroll - sy) >= 4. {
+                            drag.active = true;
+                            self.down = None;
+                        }
+                    }
+                    if drag.active {
+                        self.drag_to(x, y);
+                        return;
+                    }
+                }
                 if HAND.replace(command.is_some()) != command.is_some() {
                     SetCursor(LoadCursorW(
                         null_mut(),
@@ -764,12 +794,41 @@ impl View {
             }
             WM_LBUTTONDOWN => {
                 self.ui.keyboard = None;
+                // Pressing a row body or empty space may grow into a drag-select box.
+                let row_or_space = matches!(
+                    command,
+                    None | Some(Command::Details(_)) | Some(Command::Select(_))
+                );
+                // Ctrl or Shift adds to the selection instead of replacing it.
+                let additive =
+                    GetKeyState(VK_CONTROL as i32) < 0 || GetKeyState(VK_SHIFT as i32) < 0;
+                let base = if additive {
+                    self.ui.selected.clone()
+                } else {
+                    Vec::new()
+                };
+                let scroll = self.ui.scroll;
+                self.drag = pos
+                    .filter(|&(_, y)| row_or_space && y > layout::TOP)
+                    .map(|(x, y)| Drag {
+                        start: (x, y + scroll),
+                        base,
+                        seen: Vec::new(),
+                        active: false,
+                    });
                 self.down = command;
                 SetFocus(self.hwnd);
                 SetCapture(self.hwnd);
             }
             WM_LBUTTONUP => {
                 ReleaseCapture();
+                if self.drag.take().is_some_and(|drag| drag.active) {
+                    // The box chose the selection; the press under it is not a click.
+                    self.down = None;
+                    self.ui.marquee = None;
+                    self.render();
+                    return;
+                }
                 let down = self.down.take();
                 if let Some(command) = command.filter(|c| Some(c) == down.as_ref()) {
                     self.activate(command);
@@ -802,6 +861,39 @@ impl View {
             }
             _ => {}
         }
+    }
+
+    unsafe fn drag_to(&mut self, x: f32, y: f32) {
+        let Some(drag) = self.drag.as_mut() else {
+            return;
+        };
+        // Rows on screen now, measured against the scroll the last frame was drawn with.
+        layout::remember_rows(&mut drag.seen, layout::row_rects(&self.layout, self.ui.scroll));
+        // Above the list or near the bottom, the list scrolls toward the pointer.
+        let mut bounds = RECT::default();
+        GetClientRect(self.hwnd, &mut bounds);
+        let height = bounds.bottom as f32 * 96. / self.dpi.max(1) as f32;
+        let edge = if y < layout::TOP + 24. {
+            -(layout::TOP + 24. - y).min(40.)
+        } else if y > height - 24. {
+            (y - height + 24.).min(40.)
+        } else {
+            0.
+        };
+        self.ui.scroll = (self.ui.scroll + edge * 0.5).clamp(0., self.layout.max_scroll);
+        let scroll = self.ui.scroll;
+        let (sx, sy) = drag.start;
+        let (cx, cy) = (x, y + scroll);
+        let area = [sx.min(cx), sy.min(cy), (sx - cx).abs(), (sy - cy).abs()];
+        let mut selected = drag.base.clone();
+        for id in layout::marquee_hits(&drag.seen, area) {
+            if !selected.contains(&id) {
+                selected.push(id);
+            }
+        }
+        self.ui.selected = selected;
+        self.ui.marquee = Some([area[0], area[1] - scroll, area[2], area[3]]);
+        self.render();
     }
 
     unsafe fn scroll(&mut self, delta: f32) {
@@ -976,6 +1068,13 @@ impl View {
             }
             if m.hwnd == hwnd {
                 match m.message {
+                    CLOSE if IN_TRAY.load(Ordering::Acquire) => {
+                        // Downloads keep running; the tray icon brings the window back.
+                        ShowWindow(hwnd, SW_HIDE);
+                        KillTimer(hwnd, CLOCK);
+                        FRAME.take();
+                        continue;
+                    }
                     QUIT | CLOSE => {
                         if m.message == CLOSE {
                             if let Err(error) = self.controller.try_shutdown() {
@@ -1189,6 +1288,7 @@ unsafe fn create(
         layout: Layout::default(),
         ui: Ui::default(),
         down: None,
+        drag: None,
         notice: None,
     })
 }

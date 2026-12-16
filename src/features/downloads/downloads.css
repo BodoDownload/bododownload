@@ -62,6 +62,8 @@
 .phone .row .name { font-size: 15px; }
 .phone .row .pct { font-size: 22px; line-height: 26px; }
 .phone .row .tile { width: 40px; height: 40px; }
+/* While selecting, sliding from a select box selects rows instead of scrolling the list. */
+.phone .row.selecting .tile { touch-action: none; }
 .swipe { position: relative; border-radius: 18px; overflow: hidden; }
 .swipe .under { position: absolute; inset: 0; display: flex; align-items: stretch; justify-content: space-between; border-radius: 18px; }
 .swipe .under .act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 0 22px; min-width: 84px; }

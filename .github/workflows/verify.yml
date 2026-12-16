@@ -22,7 +22,7 @@ concurrency:
 jobs:
   verify:
     name: Verify (${{ matrix.platform }})
-    runs-on: ${{ github.ref == 'refs/heads/main' && matrix.montana || matrix.hosted }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && matrix.montana || matrix.hosted }}
     timeout-minutes: 45
     strategy:
       fail-fast: false

@@ -36,7 +36,7 @@ jobs:
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
         github.event.workflow_run.head_branch == 'main'))
-    runs-on: montana-mac
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-15' || 'montana-mac' }}
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
@@ -133,7 +133,7 @@ jobs:
   chrome:
     needs: plan
     if: needs.plan.outputs.chrome == 'true'
-    runs-on: montana-linux
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'ubuntu-24.04-arm' || 'montana-linux' }}
     timeout-minutes: 10
     environment: chrome
     permissions:
@@ -177,7 +177,7 @@ jobs:
   play:
     needs: plan
     if: needs.plan.outputs.play == 'true'
-    runs-on: montana-mac
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-15' || 'montana-mac' }}
     timeout-minutes: 15
     environment: play
     permissions:
@@ -230,7 +230,7 @@ jobs:
   apple:
     needs: plan
     if: needs.plan.outputs.apple != '' && needs.plan.outputs.apple != '[]'
-    runs-on: montana-mac
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-26' || 'montana-mac' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -272,7 +272,7 @@ jobs:
   microsoft:
     needs: plan
     if: needs.plan.outputs.microsoft == 'true'
-    runs-on: montana-linux
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'ubuntu-24.04-arm' || 'montana-linux' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

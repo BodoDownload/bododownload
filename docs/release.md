@@ -39,6 +39,19 @@ the website or docs. Windows, macOS and Linux run the app checks in their build 
 extension job tests handoff. All four app platforms and the extension must succeed before
 publication. The previous release remains available if a check fails.
 
+### Where `main` runs
+
+The repository variable `CI_RUNNERS` picks the runners for `main`. Unset or `montana` uses
+Montana. `github` moves every Release, Stores, Package, Verify and Site job to GitHub's
+hosted runners, with the same signing and store steps. Pull requests always use hosted runners.
+
+```bash
+gh variable set CI_RUNNERS -R BodoDownload/bododownload --body github   # hosted runners
+gh variable set CI_RUNNERS -R BodoDownload/bododownload --body montana  # back to Montana
+```
+
+A run picks its runners when it starts, so switch before pushing or re-running.
+
 The next version comes from the highest stable Git tag. The workflow increments the patch
 and carries 999 into the next minor, matching Android's version code. It embeds the version
 at build time and tags the exact commit without another push to the branch. Development

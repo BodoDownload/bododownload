@@ -31,6 +31,21 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-toast: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --dur-press: 120ms;
+  --dur-tooltip: 125ms;
+  --dur-fade: 150ms;
+  --dur-toggle: 160ms;
+  --dur-modal: 200ms;
+  --dur-tooltip-delay: 500ms;
+  --dur-menu: 140ms;
+  --dur-row-enter: 240ms;
+  --dur-row-move: 280ms;
+  --dur-row-cascade: 320ms;
+  --dur-drawer: 320ms;
+  --dur-sheet: 380ms;
+  --dur-toast: 400ms;
+  --dur-finished-flash: 1400ms;
   --e-knob: 0 1px 3px rgba(0, 0, 0, .25);
 }
 @media (prefers-color-scheme: dark) {

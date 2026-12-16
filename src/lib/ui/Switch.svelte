@@ -13,8 +13,10 @@
   {disabled} onclick={() => onchange(!checked)}></button>
 
 <style>
-  .switch { position: relative; width: 44px; height: 26px; border-radius: var(--r-full); flex: none; background: var(--fill-2); transition: background-color 160ms ease; }
+  .switch { position: relative; width: 44px; height: 26px; border-radius: var(--r-full); flex: none; background: var(--fill-2); transition: background-color var(--dur-toggle) ease; }
   .switch[aria-checked='true'] { background: var(--ink); }
-  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: var(--r-full); background: var(--bg); box-shadow: var(--e-knob); transition: transform 160ms var(--ease-out); }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: var(--r-full); background: var(--bg); box-shadow: var(--e-knob); transition: transform var(--dur-toggle) var(--ease-out); }
   .switch[aria-checked='true']::after { transform: translateX(18px); }
+  /* Reduced motion keeps the colour change and drops the slide. */
+  @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
 </style>

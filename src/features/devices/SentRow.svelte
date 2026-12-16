@@ -21,7 +21,7 @@
 
 <div class="row" class:failed role="group" aria-label={item.fileName + ' on ' + item.deviceName}>
   {#if !done && !failed && percent !== null}
-    <span class="fill" style:width={percent + '%'} style:background={`var(--k-${kind})`} style:--k={`var(--k-${kind})`}></span>
+    <span class="fill" style:clip-path={`inset(0 ${100 - percent}% 0 0)`} style:background={`var(--k-${kind})`} style:--k={`var(--k-${kind})`}></span>
   {/if}
   <KindTile fileName={item.fileName} onFill={!done && !failed && percent !== null} />
   <span class="main" data-tip={item.fileName}>

@@ -47,10 +47,15 @@ function rows(root: HTMLElement): { id: string; el: HTMLElement }[] {
     .map(el => ({ id: el.dataset.downloadId!, el }));
 }
 
-function swallowNextClick() {
+/**
+ * Drops the click the browser sends after a drag, swipe or long-press. That click can come a task or
+ * two after the pointer is released (touch especially), and by then a sheet or scrim may be under the
+ * finger, so it waits for it a little while instead of a single tick.
+ */
+export function swallowNextClick(waitMs = 350) {
   const swallow = (event: Event) => { event.stopPropagation(); event.preventDefault(); };
   addEventListener('click', swallow, { capture: true, once: true });
-  setTimeout(() => removeEventListener('click', swallow, { capture: true }), 0);
+  setTimeout(() => removeEventListener('click', swallow, { capture: true }), waitMs);
 }
 
 // Scrolls while `speed()` is non-zero and calls `tick` after each step.

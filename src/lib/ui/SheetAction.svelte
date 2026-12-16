@@ -15,4 +15,6 @@
 
 <style>
   button { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  /* Press anywhere on the action, label included, and the disc answers. */
+  button:active :global(.ib) { transform: scale(0.95); }
 </style>

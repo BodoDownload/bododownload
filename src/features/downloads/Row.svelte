@@ -40,7 +40,7 @@
   role="group" aria-label={item.fileName + ', ' + stateLabels[item.state]}
   oncontextmenu={(event) => { event.preventDefault(); onMenu(item, event); }}>
   {#if showFill}
-    <span class="fill" class:stripe={stopped} style:width={percent + '%'} style:background={`var(--k-${kind})`} style:--k={`var(--k-${kind})`}></span>
+    <span class="fill" class:stripe={stopped} style:clip-path={`inset(0 ${100 - (percent ?? 0)}% 0 0)`} style:background={`var(--k-${kind})`} style:--k={`var(--k-${kind})`}></span>
   {/if}
 
   <KindTile fileName={item.fileName} onFill={showFill} checked={selected} onToggle={(event) => onToggle(item, event)} />

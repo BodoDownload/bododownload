@@ -3,9 +3,13 @@
   export type MenuItem = { label: string; icon: Component<any>; run: () => void; danger?: boolean; kbd?: string } | 'separator';
 </script>
 
-<!-- Context menu at the pointer: flips to stay on screen, arrow keys move, Escape or a click away closes. -->
+<!--
+  Context menu at the pointer: flips to stay on screen, arrow keys move, Escape or a click away closes.
+  It grows from the click point and fades out; while it fades it is inert and ignores keys.
+-->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { pop } from './motion';
 
   let { title, items, x, y, onClose }: { title: string; items: MenuItem[]; x: number; y: number; onClose: () => void } = $props();
   let menu = $state<HTMLDivElement>();
@@ -13,19 +17,27 @@
   let top = $state(0);
   let origin = $state('top left');
 
-  onMount(() => {
+  // Placed again whenever the point changes: a right-click while the menu fades out reopens it there.
+  $effect(() => {
+    const at = { x, y };
     void tick().then(() => {
       if (!menu) return;
       const rect = menu.getBoundingClientRect();
-      const flipX = x + rect.width > innerWidth - 8;
-      const flipY = y + rect.height > innerHeight - 8;
-      left = flipX ? Math.max(8, x - rect.width) : x;
-      top = flipY ? Math.max(8, y - rect.height) : y;
+      const flipX = at.x + rect.width > innerWidth - 8;
+      const flipY = at.y + rect.height > innerHeight - 8;
+      left = flipX ? Math.max(8, at.x - rect.width) : at.x;
+      top = flipY ? Math.max(8, at.y - rect.height) : at.y;
       origin = (flipY ? 'bottom' : 'top') + ' ' + (flipX ? 'right' : 'left');
       menu.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     });
-    const away = (event: PointerEvent) => { if (!menu?.contains(event.target as Node)) onClose(); };
+  });
+
+  onMount(() => {
+    // An outgoing menu is inert: it must not swallow the next Escape or arrow key.
+    const live = () => !!menu && !menu.inert;
+    const away = (event: PointerEvent) => { if (live() && !menu?.contains(event.target as Node)) onClose(); };
     const key = (event: KeyboardEvent) => {
+      if (!live()) return;
       if (event.key === 'Escape') { event.preventDefault(); onClose(); }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -36,18 +48,19 @@
     };
     addEventListener('pointerdown', away, true);
     addEventListener('keydown', key, true);
-    addEventListener('blur', onClose);
-    addEventListener('resize', onClose);
+    const leave = () => { if (live()) onClose(); };
+    addEventListener('blur', leave);
+    addEventListener('resize', leave);
     return () => {
       removeEventListener('pointerdown', away, true);
       removeEventListener('keydown', key, true);
-      removeEventListener('blur', onClose);
-      removeEventListener('resize', onClose);
+      removeEventListener('blur', leave);
+      removeEventListener('resize', leave);
     };
   });
 </script>
 
-<div class="menu" role="menu" aria-label={title} bind:this={menu} style:left={left + 'px'} style:top={top + 'px'} style:--origin={origin}>
+<div class="menu" role="menu" aria-label={title} bind:this={menu} style:left={left + 'px'} style:top={top + 'px'} style:--origin={origin} transition:pop|global>
   <div class="title">{title}</div>
   {#each items as item}
     {#if item === 'separator'}<hr>{:else}
@@ -59,14 +72,11 @@
 </div>
 
 <style>
-  .menu { position: fixed; z-index: 80; width: 252px; padding: 6px; border-radius: var(--r-lg); background: var(--sheet); box-shadow: var(--e2); transform-origin: var(--origin, top left); animation: menu-in var(--dur-menu) var(--ease-out); }
-  @keyframes menu-in { from { opacity: 0; transform: scale(.96); } }
+  .menu { position: fixed; z-index: 80; width: 252px; padding: 6px; border-radius: var(--r-lg); background: var(--sheet); box-shadow: var(--e2); transform-origin: var(--origin, top left); }
   .title { font-size: 12px; font-weight: 600; color: var(--mute); height: 28px; padding: 0 10px; display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .menu button { width: 100%; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 8px; font-size: 14px; text-align: left; }
   .menu button:hover, .menu button:focus-visible { background: var(--fill); outline: none; }
   .menu button.danger { color: var(--danger-ink); }
   .menu kbd { margin-left: auto; font: 500 12px var(--font); color: var(--mute); }
   .menu hr { border: 0; height: 1px; background: var(--line); margin: 5px 8px; }
-  @media (prefers-reduced-motion: reduce) { .menu { animation: fade 150ms ease; } }
-  @keyframes fade { from { opacity: 0; } }
 </style>

@@ -10,7 +10,36 @@ pub(crate) fn state_directory(app: &App) -> tauri::Result<PathBuf> {
         return Ok(path.into());
     }
 
-    app.path().app_local_data_dir()
+    let directory = app.path().app_local_data_dir()?;
+    #[cfg(desktop)]
+    adopt_previous_directory(&directory);
+    Ok(directory)
+}
+
+/// Builds before 0.1.8 used the app ID `com.bybodo.bododownload`, so their queue and
+/// paired devices live in a sibling folder. Move each entry over before the engine opens the
+/// folder. The webview may already have created its own data here, so merge, never replace.
+#[cfg(desktop)]
+fn adopt_previous_directory(directory: &std::path::Path) {
+    let Some(previous) = directory.parent().map(|parent| parent.join("com.bybodo.bododownload")) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(&previous) else {
+        return;
+    };
+    if let Err(error) = std::fs::create_dir_all(directory) {
+        eprintln!("Could not move the previous app data: {error}");
+        return;
+    }
+    for entry in entries.flatten() {
+        let target = directory.join(entry.file_name());
+        if !target.exists() {
+            if let Err(error) = std::fs::rename(entry.path(), &target) {
+                eprintln!("Could not move the previous app data: {error}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir(&previous);
 }
 
 #[cfg(mobile)]

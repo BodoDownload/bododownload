@@ -1,7 +1,7 @@
 # Google Play releases
 
 The [release workflow](release.md) uses the signed Android App Bundle
-for `com.bybodo.bododownload`. A production submission requests a full rollout after approval.
+for `com.bododownload.client`. A production submission requests a full rollout after approval.
 Google controls review timing. With [managed publishing](https://support.google.com/googleplay/android-developer/answer/9859654?hl=en)
 enabled, an approved release still needs someone to publish it in Play Console.
 

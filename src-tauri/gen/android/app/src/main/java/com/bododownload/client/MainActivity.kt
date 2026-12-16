@@ -1,4 +1,4 @@
-package com.bybodo.bododownload
+package com.bododownload.client
 
 import android.app.Activity
 import android.content.Intent

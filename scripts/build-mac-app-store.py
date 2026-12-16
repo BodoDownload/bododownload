@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = "J4S8Q93R7C"
-APP_ID = "com.bybodo.bododownload"
+APP_ID = "com.bododownload.client"
 TARGET = "aarch64-apple-darwin"
 CONFIG = "src-tauri/tauri.macos-store.conf.json"
 KEYCHAIN = os.environ.get("KEYCHAIN_PATH")

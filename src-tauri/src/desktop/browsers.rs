@@ -6,6 +6,7 @@ use serde::Serialize;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// The extension asks for this name, so it stays fixed when the app ID changes.
 pub(crate) const HOST_NAME: &str = "com.bybodo.bododownload";
 
 #[derive(Clone, Serialize)]

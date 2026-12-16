@@ -1,6 +1,6 @@
 name: bododownload
 options:
-  bundleIdPrefix: com.bybodo.bododownload
+  bundleIdPrefix: com.bododownload.client
   deploymentTarget:
     iOS: 15.0
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: BodoDownload
-      PRODUCT_BUNDLE_IDENTIFIER: com.bybodo.bododownload
+      PRODUCT_BUNDLE_IDENTIFIER: com.bododownload.client
       DEVELOPMENT_TEAM: J4S8Q93R7C
 targetTemplates:
   app:

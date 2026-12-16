@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-const app = '6846893668';
-const bundleId = 'com.bybodo.bododownload';
+const app = '6847893656';
+const bundleId = 'com.bododownload.client';
 const platforms = { ios: 'IOS', macos: 'MAC_OS' };
 const resource = (type, id) => ({ data: { type, id } });
 const appLink = resource('apps', app);

@@ -213,7 +213,7 @@ async fn store_url(_app: &AppHandle) -> Result<Option<&'static str>> {
     #[cfg(target_os = "android")]
     if crate::android::installed_from_play(_app).await? {
         return Ok(Some(
-            "https://play.google.com/store/apps/details?id=com.bybodo.bododownload",
+            "https://play.google.com/store/apps/details?id=com.bododownload.client",
         ));
     }
     Ok(None)

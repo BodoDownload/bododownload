@@ -55,7 +55,7 @@ pub(super) fn setup(app: &AppHandle) -> tauri::Result<()> {
             "../../icons/tray-template.png"
         ))?)
         .tooltip("BodoDownload")
-        .autosave_name("com.bybodo.bododownload.tray")
+        .autosave_name("com.bododownload.client.tray")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             PAUSE_ALL => run_pause_all(app),

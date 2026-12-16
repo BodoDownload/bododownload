@@ -21,7 +21,7 @@ impl Lookup {
         let listing = self
             .results
             .iter()
-            .find(|item| item.track_id == id && item.bundle_id == "com.bybodo.bododownload")?;
+            .find(|item| item.track_id == id && item.bundle_id == "com.bododownload.client")?;
         let mut version = listing.version.clone();
         if version.matches('.').count() == 1 {
             version.push_str(".0");
@@ -48,7 +48,7 @@ pub(super) async fn check(
     key: Option<&str>,
 ) -> Result<Option<Offer>> {
     #[cfg(target_os = "ios")]
-    let id: u64 = 6846893668;
+    let id: u64 = 6847893656;
     #[cfg(target_os = "macos")]
     let id: u64 = option_env!("MAC_APP_STORE_ID")
         .ok_or("Missing Mac App Store ID")?
@@ -97,7 +97,7 @@ mod tests {
         let mut lookup = Lookup {
             results: vec![Listing {
                 track_id: 12,
-                bundle_id: "com.bybodo.bododownload".into(),
+                bundle_id: "com.bododownload.client".into(),
                 version: "1.3".into(),
             }],
         };

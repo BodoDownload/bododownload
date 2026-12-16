@@ -10,7 +10,7 @@ apk=${1:-}
 [[ -f $apk && -s $apk ]] || fail 'The Android smoke APK is missing or empty.'
 [[ ${ANDROID_SERIAL:-} =~ ^emulator-[0-9]+$ ]] || fail 'An Android emulator serial is required.'
 
-package=com.bybodo.bododownload
+package=com.bododownload.client
 launcher="$package/.MainActivity"
 launcher_full="$package/$package.MainActivity"
 
@@ -36,10 +36,10 @@ diagnostics() {
   fi
   echo '::group::BodoDownload Android launch diagnostics'
   device shell dumpsys activity activities |
-    awk '/topResumedActivity|mResumedActivity|com[.]bybodo[.]bododownload/' || true
+    awk '/topResumedActivity|mResumedActivity|com[.]bododownload[.]client/' || true
   device logcat -b crash -d -t 100 || true
   device logcat -b main -b system -d -t 300 |
-    awk '/com[.]bybodo[.]bododownload|AndroidRuntime|RustStdoutStderr|Tauri|tauri/' || true
+    awk '/com[.]bododownload[.]client|AndroidRuntime|RustStdoutStderr|Tauri|tauri/' || true
   echo '::endgroup::'
   return "$status"
 }

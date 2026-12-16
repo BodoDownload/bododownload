@@ -3,7 +3,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { test } from 'node:test';
 import { buildNumber, connect, runReview } from './apple-review.mjs';
 
-const app = '6846893668';
+const app = '6847893656';
 const version = '0.1.2';
 const number = '1.10.2';
 const linked = { data: { type: 'builds', id: 'build' } };
@@ -20,7 +20,7 @@ function fixture(platform = 'ios') {
   const upload = { attributes: { platform: os, cfBundleShortVersionString: version, cfBundleVersion: number,
     state: { state: 'PROCESSING' } } };
   const replies = {
-    ['GET apps/' + app]: { data: { id: app, attributes: { bundleId: 'com.bybodo.bododownload' } } },
+    ['GET apps/' + app]: { data: { id: app, attributes: { bundleId: 'com.bododownload.client' } } },
     'GET builds': { data: [build], included: [{ id: 'release', attributes: { platform: os, version } }] },
     ['GET apps/' + app + '/buildUploads']: { data: [] },
     ['GET apps/' + app + '/appStoreVersions']: { data: [released] },

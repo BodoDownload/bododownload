@@ -20,5 +20,5 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 # The native bridge looks up these types and their annotated methods by name.
--keep class com.bybodo.bododownload.DownloadStoragePlugin { *; }
--keep class com.bybodo.bododownload.SaveCopyArgs { *; }
+-keep class com.bododownload.client.DownloadStoragePlugin { *; }
+-keep class com.bododownload.client.SaveCopyArgs { *; }

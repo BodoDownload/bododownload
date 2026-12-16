@@ -56,7 +56,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
     PluginBuilder::new("bododownload-storage")
         .setup(|app, api| {
             let handle =
-                api.register_android_plugin("com.bybodo.bododownload", "DownloadStoragePlugin")?;
+                api.register_android_plugin("com.bododownload.client", "DownloadStoragePlugin")?;
             app.manage(AndroidIntegration {
                 handle,
                 monitoring: Mutex::new(false),

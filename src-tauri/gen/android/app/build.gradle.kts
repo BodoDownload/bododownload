@@ -49,10 +49,10 @@ android {
             }
         }
     }
-    namespace = "com.bybodo.bododownload"
+    namespace = "com.bododownload.client"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.bybodo.bododownload"
+        applicationId = "com.bododownload.client"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

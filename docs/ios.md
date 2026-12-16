@@ -25,7 +25,7 @@ Select a simulator when prompted. The Xcode project is checked in. To change its
 
 ## Device archive
 
-The App Store bundle uses `com.bybodo.bododownload`. Increment `bundle.iOS.bundleVersion` in `src-tauri/tauri.ios.conf.json` for each upload of the same version and keep the Xcode project values in sync. Provide the repository's public `TAURI_UPDATER_PUBLIC_KEY` when building to enable signed minimum-version policies. The iOS app opens Apple's App Store for updates and only offers versions already visible on its iOS listing.
+The App Store bundle uses `com.bododownload.client`. Increment `bundle.iOS.bundleVersion` in `src-tauri/tauri.ios.conf.json` for each upload of the same version and keep the Xcode project values in sync. Provide the repository's public `TAURI_UPDATER_PUBLIC_KEY` when building to enable signed minimum-version policies. The iOS app opens Apple's App Store for updates and only offers versions already visible on its iOS listing.
 
 ```sh
 pnpm exec tauri ios build --target aarch64 --ci --no-sign --archive-only

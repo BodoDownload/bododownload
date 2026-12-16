@@ -1,6 +1,6 @@
 # Mac App Store package
 
-The Apple silicon App Store build requires macOS 12 or later and uses the same application ID as the direct macOS build, `com.bybodo.bododownload`. It runs inside the App Sandbox. Its data container and queue can differ from a direct installation. Test the two channels separately.
+The Apple silicon App Store build requires macOS 12 or later and uses the same application ID as the direct macOS build, `com.bododownload.client`. It runs inside the App Sandbox. Its data container and queue can differ from a direct installation. Test the two channels separately.
 
 ## Prepare the Mac
 
@@ -12,7 +12,7 @@ If more than one keychain holds a copy of the signing identity, set `KEYCHAIN_PA
 
 ```sh
 export MAC_APP_STORE_PROFILE="$HOME/.appstoreconnect/BodoDownload.provisionprofile"
-export MAC_APP_STORE_ID=6846893668
+export MAC_APP_STORE_ID=6847893656
 export TAURI_UPDATER_PUBLIC_KEY="$(gh variable get TAURI_UPDATER_PUBLIC_KEY --repo BodoDownload/bododownload)"
 python3 scripts/build-mac-app-store.py --version 0.1.0 --build 1 --output /tmp/BodoDownload-0.1.0.pkg
 ```

@@ -1239,8 +1239,13 @@ fn launch(
 
 pub fn run() {
     let result = (|| {
-        let state =
-            unsafe { folder(&FOLDERID_LocalAppData)? }.join("com.bybodo.bododownload.native");
+        let local = unsafe { folder(&FOLDERID_LocalAppData)? };
+        let state = local.join("com.bododownload.client.native");
+        // Builds before 0.1.8 kept their state under the previous app ID.
+        let previous = local.join("com.bybodo.bododownload.native");
+        if !state.exists() && previous.is_dir() {
+            let _ = std::fs::rename(&previous, &state);
+        }
         let prefs = state.join("native-queue.json");
         let controller = Controller::open(state, unsafe { folder(&FOLDERID_Downloads)? })?;
         launch(controller, Some(prefs), true, None, None)

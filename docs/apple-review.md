@@ -1,10 +1,10 @@
 # Automated App Review
 
-The [Apple review action](../.github/actions/apple-review/action.yml) uses one iOS build for iPhone and iPad and a separate sandboxed Apple silicon package for the Mac App Store. Both target BodoDownload `6846893668`, bundle `com.bybodo.bododownload`, team `J4S8Q93R7C`. The [direct macOS release](release.md) still uses Developer ID and notarization.
+The [Apple review action](../.github/actions/apple-review/action.yml) uses one iOS build for iPhone and iPad and a separate sandboxed Apple silicon package for the Mac App Store. Both target BodoDownload `6847893656`, bundle `com.bybodo.bododownload`, team `J4S8Q93R7C`. The [direct macOS release](release.md) still uses Developer ID and notarization.
 
 ## Set up once
 
-In [App Store Connect](https://appstoreconnect.apple.com/apps/6846893668), prepare the iOS and macOS platform records. Complete the agreements, pricing, territories, age rating, privacy information, descriptions, screenshots, copyright and review contact information. Leave the first version in Prepare for Submission without a build, or use an already distributed version. The action can align an empty first draft with the release tag. It preserves the listing metadata and scheduled release dates. It selects automatic release after approval on new and unscheduled editable versions.
+In [App Store Connect](https://appstoreconnect.apple.com/apps/6847893656), prepare the iOS and macOS platform records. Complete the agreements, pricing, territories, age rating, privacy information, descriptions, screenshots, copyright and review contact information. Leave the first version in Prepare for Submission without a build, or use an already distributed version. The action can align an empty first draft with the release tag. It preserves the listing metadata and scheduled release dates. It selects automatic release after approval on new and unscheduled editable versions.
 
 Create a dedicated [team API key](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api) with the App Manager role. Keep all credentials in GitHub Actions secrets. Encode files as single-line base64, including the complete PEM for the API key. Never place these files in the repository.
 

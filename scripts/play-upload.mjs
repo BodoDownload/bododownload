@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const api = 'https://androidpublisher.googleapis.com';
-const app = '/androidpublisher/v3/applications/com.bybodo.bododownload';
+const app = '/androidpublisher/v3/applications/com.bododownload.client';
 const edits = app + '/edits';
 const json = { 'Content-Type': 'application/json' };
 

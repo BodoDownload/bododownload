@@ -125,7 +125,8 @@ jobs:
   android:
     needs: version
     if: ${{ contains(needs.version.outputs.platforms, 'android') }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-26' }}
+    # GitHub's Linux runners build Android without waiting for scarce hosted Macs.
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
       TAG: ${{ needs.version.outputs.tag }}
@@ -146,7 +147,7 @@ jobs:
           HOSTED: ${{ runner.environment == 'github-hosted' }}
         run: |
           if [ "$HOSTED" = true ]; then
-            [ -x "${JAVA_HOME:-}/bin/javac" ] || JAVA_HOME="${JAVA_HOME_21_arm64:-${JAVA_HOME_17_arm64:-}}"
+            [ -x "${JAVA_HOME:-}/bin/javac" ] || JAVA_HOME="${JAVA_HOME_21_X64:-${JAVA_HOME_21_arm64:-${JAVA_HOME_17_X64:-${JAVA_HOME_17_arm64:-}}}}"
             { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ANDROID_NDK_VERSION" \
               "platforms;android-36" "build-tools;$ANDROID_BUILD_TOOLS" > "$RUNNER_TEMP/sdkmanager.log" \
               || { tail -40 "$RUNNER_TEMP/sdkmanager.log"; exit 1; }

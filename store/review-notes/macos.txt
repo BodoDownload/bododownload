@@ -1,8 +1,12 @@
-BodoDownload is a download manager. It needs no account and has no purchases.
+BodoDownload is a free download manager for anyone who downloads large files: paste a link, watch it download, pause and resume it, and find the finished file in Downloads. It needs no account, has no sign-in and has no In-App Purchases or other paid content.
 
 To try it:
-1. Click the link field ("Paste a link"), paste https://proof.ovh.net/files/100Mb.dat (a 100 MB test file from OVHcloud) and click the download arrow.
+1. Click the link field ("Paste a link"), paste https://cachefly.cachefly.net/200mb.test (a 200 MB test file from CacheFly's public speed test) and click the download arrow.
 2. The file appears under Downloading with its speed and time left. Click pause, then resume.
 3. When it finishes, the file is saved to the Downloads folder. Click Show in folder under Recently done to reveal it.
 
+External services: the app only connects to the links the user pastes into it, and to a paired phone on the same local network. It has no servers, accounts, analytics, ads or tracking of its own.
+
 The app can also receive links from a paired phone on the same local network. Pairing is optional, and every feature above works without it.
+
+The app works the same in every country and region. It is not in a regulated industry and needs no special documentation.

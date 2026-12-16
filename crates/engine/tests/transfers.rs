@@ -741,12 +741,20 @@ async fn slow_stream_refresh_resumes_only_its_unwritten_bytes_before_peers_finis
     // The slow range is retried from its first unwritten byte. Whether that tail goes back as one
     // request or is split across connections that already finished depends on timing (a slow
     // Windows runner splits it), so check what matters: the pieces cover the unwritten tail
-    // exactly once and skip the written prefix.
-    let mut retries: Vec<(usize, usize)> = requests
+    // exactly once and skip the written prefix. A slow runner may also refresh the tail of
+    // another range; those retries must stay inside their own range (the file check above
+    // already proves every byte arrived exactly right).
+    let (mut retries, others): (Vec<(usize, usize)>, Vec<(usize, usize)>) = requests
         .iter()
         .copied()
         .filter(|&(start, end)| end % RANGE_SIZE != 0 || start % RANGE_SIZE != 0)
-        .collect();
+        .partition(|&(start, _)| start < RANGE_SIZE);
+    for &(start, end) in &others {
+        assert!(
+            start / RANGE_SIZE == (end - 1) / RANGE_SIZE,
+            "a retry must not cross into another range: {requests:?}"
+        );
+    }
     retries.sort_unstable();
     assert!(
         !retries.is_empty(),

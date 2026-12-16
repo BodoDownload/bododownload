@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { collect, fallback, render } from './whats-new.mjs';
 
 test('each store drops lines about other platforms', () => {
-  const items = ['Pair phones and computers (#27)', 'Integrate a native Windows queue', 'Ship the Android widget',
+  const items = ['Pair phones and computers (#27)', 'Reopen downloads from the Windows tray', 'Ship the Android widget',
     'Sign the iPhone build', 'Add a Mac menu bar item'];
   assert.equal(render('github', items), items.map(i => '- ' + i.replace(' (#27)', '')).join('\n'));
   assert.equal(render('ios', items), '• Pair phones and computers\n• Sign the iPhone build\n• Add a Mac menu bar item');

@@ -1,12 +1,11 @@
 pub(crate) mod browsers;
 mod notifications;
-#[cfg(windows)]
-pub(crate) mod native_queue;
 #[cfg(any(target_os = "macos", windows))]
 mod tray;
 
 use crate::incoming::desktop::Inbox;
 use bododownload_engine::{DownloadState, Engine};
+use std::sync::Mutex;
 use tauri::{App, AppHandle, Builder, Emitter, Manager, Wry};
 
 pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
@@ -21,9 +20,7 @@ pub(crate) fn install(builder: Builder<Wry>) -> Builder<Wry> {
                 finish_offers(app, claimed);
             }
         });
-    #[cfg(windows)]
-    let builder = builder.plugin(tauri_plugin_clipboard_manager::init());
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     let builder = builder
         .plugin(tauri_plugin_clipboard_manager::init())
         .on_window_event(|window, event| {
@@ -68,10 +65,6 @@ fn open_offer_window(app: &AppHandle) {
     if let Err(error) = built {
         eprintln!("Could not open the download window: {error}");
         app.state::<Inbox>().close_window();
-        #[cfg(windows)]
-        if native_queue::finish_offers(app) {
-            return;
-        }
         open_main_window(app);
     }
 }
@@ -97,10 +90,6 @@ fn second_launch(app: &AppHandle, args: &[String]) {
         }
         open_offer_window(app);
     } else {
-        #[cfg(windows)]
-        if args.iter().any(|arg| arg == "--full-app") && native_queue::show(app, true) {
-            return;
-        }
         open_main_window(app);
     }
     let _ = app.emit("browser-download-offer", ());
@@ -121,22 +110,69 @@ pub(crate) fn offer_window_done(app: AppHandle, accepted: bool) {
     finish_offers(&app, accepted);
 }
 
-fn finish_offers(app: &AppHandle, accepted: bool) {
-    #[cfg(windows)]
-    if native_queue::finish_offers(app) {
-        return;
+// An earlier receipt may already have finished by the time the last offer
+// closes. Remember the Rust acknowledgement even if Chrome's window exits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Launch {
+    OfferOnly,
+    Accepted,
+    Interactive,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum AfterOffer {
+    KeepWindow,
+    Minimize,
+    ExitIfIdle,
+}
+
+impl Launch {
+    fn accept(&mut self) {
+        if *self == Self::OfferOnly {
+            *self = Self::Accepted;
+        }
     }
+
+    fn finish(&mut self, work: bool) -> AfterOffer {
+        match self {
+            Self::Interactive => AfterOffer::KeepWindow,
+            Self::OfferOnly if !work => AfterOffer::ExitIfIdle,
+            _ => {
+                *self = Self::Interactive;
+                AfterOffer::Minimize
+            }
+        }
+    }
+}
+
+pub(crate) fn accepted_offer(app: &AppHandle) {
+    app.state::<Mutex<Launch>>()
+        .lock()
+        .expect("queue launch")
+        .accept();
+}
+
+fn finish_offers(app: &AppHandle, accepted: bool) {
     let Some(main) = app.get_webview_window("main") else {
         return;
     };
-    if main.is_visible().unwrap_or(true) {
-        return;
-    }
-    if accepted || has_queue_work(app) {
-        let _ = main.show();
-        let _ = main.minimize();
-    } else if cfg!(not(target_os = "macos")) && app.state::<Inbox>().idle(true) {
-        app.exit(0);
+    let work = accepted || has_queue_work(app);
+    let action = app.state::<Mutex<Launch>>()
+        .lock()
+        .expect("queue launch")
+        .finish(work);
+    match action {
+        // A hidden tray window is still an interactive session.
+        AfterOffer::KeepWindow => {}
+        AfterOffer::Minimize => {
+            let _ = main.show();
+            let _ = main.minimize();
+        }
+        AfterOffer::ExitIfIdle => {
+            if cfg!(not(target_os = "macos")) && app.state::<Inbox>().idle(true) {
+                app.exit(0);
+            }
+        }
     }
 }
 
@@ -149,11 +185,38 @@ fn has_queue_work(app: &AppHandle) -> bool {
             && engine.list().iter().any(|job| job.state == DownloadState::Queued))
 }
 
-pub(crate) fn setup(app: &App) -> tauri::Result<()> {
-    let offer_only = std::env::args().any(|arg| arg == "--browser-offer");
+// Tauri centers the hidden window on the primary display by default. If a
+// Windows launcher supplied a position, honor it before the first show.
+#[cfg(windows)]
+fn position_at_launch(app: &App) -> tauri::Result<()> {
+    use windows_sys::Win32::System::Threading::{GetStartupInfoW, STARTF_USEPOSITION, STARTUPINFOW};
+
+    let mut startup = STARTUPINFOW::default();
+    // SAFETY: GetStartupInfoW writes into the provided STARTUPINFOW for this process.
+    unsafe { GetStartupInfoW(&mut startup) };
+    if startup.dwFlags & STARTF_USEPOSITION != 0 {
+        let position = tauri::PhysicalPosition::new(startup.dwX as i32, startup.dwY as i32);
+        if let Some(window) = app.get_webview_window("main") {
+            if window.monitor_from_point(position.x.into(), position.y.into())?.is_some() {
+                window.set_position(position)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn setup(app: &App) {
     #[cfg(windows)]
-    native_queue::setup(app.handle(), offer_only)?;
-    // Both queue implementations start hidden when Chrome opens only an offer.
+    if let Err(error) = position_at_launch(app) {
+        eprintln!("Could not position the main window: {error}");
+    }
+    let offer_only = std::env::args().any(|arg| arg == "--browser-offer");
+    app.manage(Mutex::new(if offer_only {
+        Launch::OfferOnly
+    } else {
+        Launch::Interactive
+    }));
+    // The main window starts hidden so a browser launch shows only the offer.
     if offer_only {
         open_offer_window(app.handle());
     } else {
@@ -172,17 +235,10 @@ pub(crate) fn setup(app: &App) -> tauri::Result<()> {
     }
     #[cfg(any(target_os = "macos", windows))]
     if native_feature_enabled("BODODOWNLOAD_DEV_TRAY") {
-        match tray::setup(app.handle()) {
-            // With a tray icon to come back to, closing the Windows queue hides it and
-            // downloads keep going; Quit in the tray menu ends the app.
-            #[cfg(windows)]
-            Ok(()) => bododownload_native::keep_in_tray(true),
-            #[cfg(not(windows))]
-            Ok(()) => {}
-            Err(error) => eprintln!("Could not set up the tray icon: {error}"),
+        if let Err(error) = tray::setup(app.handle()) {
+            eprintln!("Could not set up the tray icon: {error}");
         }
     }
-    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -203,10 +259,7 @@ fn native_feature_enabled(debug_override: &str) -> bool {
 }
 
 fn open_main_window(app: &AppHandle) {
-    #[cfg(windows)]
-    if native_queue::show(app, false) {
-        return;
-    }
+    *app.state::<Mutex<Launch>>().lock().expect("queue launch") = Launch::Interactive;
     #[cfg(target_os = "macos")]
     let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
@@ -305,5 +358,35 @@ mod extension_tests {
             None
         );
         assert_eq!(extension_store(&published.replace("https:", "http:")), None);
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::{AfterOffer, Launch};
+
+    #[test]
+    fn cold_decline_exits_only_without_existing_work() {
+        let mut launch = Launch::OfferOnly;
+        assert_eq!(launch.finish(false), AfterOffer::ExitIfIdle);
+        assert_eq!(launch.finish(true), AfterOffer::Minimize);
+        assert_eq!(launch.finish(false), AfterOffer::KeepWindow);
+    }
+
+    #[test]
+    fn successful_receipt_survives_later_decline_or_immediate_completion() {
+        let mut launch = Launch::OfferOnly;
+        launch.accept();
+        assert_eq!(launch.finish(false), AfterOffer::Minimize);
+        launch.accept();
+        assert_eq!(launch.finish(true), AfterOffer::KeepWindow);
+    }
+
+    #[test]
+    fn closing_an_offer_leaves_an_existing_tray_session_alone() {
+        let mut launch = Launch::Interactive;
+        assert_eq!(launch.finish(false), AfterOffer::KeepWindow);
+        launch.accept();
+        assert_eq!(launch.finish(true), AfterOffer::KeepWindow);
     }
 }

@@ -150,41 +150,6 @@ pub(crate) struct Offer {
     url: String,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Surface {
-    WebView,
-    Native,
-}
-
-impl Offer {
-    fn surface(&self, native_live: bool) -> Surface {
-        if native_live && !self.required {
-            Surface::Native
-        } else {
-            Surface::WebView
-        }
-    }
-
-    fn matches(&self, version: &str, surface: Surface, native_live: bool) -> bool {
-        self.version.to_string() == version && self.surface(native_live) == surface
-    }
-}
-
-fn native_live(_app: &AppHandle) -> bool {
-    #[cfg(windows)]
-    return crate::desktop::native_queue::live(_app);
-    #[cfg(not(windows))]
-    false
-}
-
-// Use this for cached and staged offers too. Opening Settings must never
-// duplicate an optional prompt that already belongs to the queue.
-fn webview_offer(app: &AppHandle, current: Option<&Offer>) -> Option<Offer> {
-    current
-        .filter(|offer| offer.surface(native_live(app)) == Surface::WebView)
-        .cloned()
-}
-
 #[derive(Default)]
 pub(crate) struct Updates {
     current: Mutex<Option<Offer>>,
@@ -290,38 +255,19 @@ pub(crate) async fn check_for_update(
     let Some(target) = target(std::env::consts::OS, std::env::consts::ARCH) else {
         return Ok(None);
     };
-    // Native startup and the first WebView can ask concurrently. Let the
-    // prompt see the verified offer instead of losing the race to the checker.
-    #[cfg(windows)]
-    let mut current = state.current.lock().await;
-    #[cfg(windows)]
-    if crate::desktop::native_queue::recently_checked(&app) {
-        return Ok(webview_offer(&app, current.as_ref()));
-    }
-    #[cfg(not(windows))]
     let mut current = state.current.try_lock().map_err(|_| ())?;
     if current
         .as_ref()
         .is_some_and(|offer| offer.action == Action::Restart)
     {
-        return Ok(webview_offer(&app, current.as_ref()));
+        return Ok(current.clone());
     }
     *current = check(&app, &state, target, KEY.filter(|s| !s.is_empty()))
         .await
         .map_err(|error| {
             eprintln!("Update check unavailable: {error}");
         })?;
-    #[cfg(windows)]
-    {
-        let offer = current.as_ref();
-        crate::desktop::native_queue::checked(
-            &app,
-            offer.map(|item| item.version.to_string()),
-            offer.is_some_and(|item| item.action == Action::Restart),
-            offer.is_some_and(|item| item.required),
-        );
-    }
-    Ok(webview_offer(&app, current.as_ref()))
+    Ok(current.clone())
 }
 
 #[tauri::command]
@@ -330,46 +276,14 @@ pub(crate) async fn accept_update(
     state: State<'_, Updates>,
     version: String,
 ) -> std::result::Result<(), String> {
-    accept(&app, &state, &version, Surface::WebView)
-}
-
-#[cfg(windows)]
-pub(crate) fn accept_native_update(
-    app: &AppHandle,
-    state: &Updates,
-    version: &str,
-) -> std::result::Result<(), String> {
-    accept(app, state, version, Surface::Native)
-}
-
-fn accept(
-    app: &AppHandle,
-    state: &Updates,
-    version: &str,
-    surface: Surface,
-) -> std::result::Result<(), String> {
-    // A queued click may now refer to a different release, or to a release
-    // promoted to mandatory. Check both under the same lock as acceptance.
     let current = state
         .current
         .try_lock()
         .map_err(|_| "Checking for updates. Try again in a moment.")?;
     let offer = current
         .as_ref()
-        .filter(|item| item.matches(version, surface, native_live(app)))
+        .filter(|item| item.version.to_string() == version)
         .ok_or("This update has changed. Reopen the app to check again.")?;
-    apply(app, offer)?;
-    #[cfg(windows)]
-    if surface == Surface::Native {
-        // Consume only after success, while a newer check cannot replace it.
-        let mut current = current;
-        *current = None;
-        crate::desktop::native_queue::checked(app, None, false, false);
-    }
-    Ok(())
-}
-
-fn apply(app: &AppHandle, offer: &Offer) -> std::result::Result<(), String> {
     #[cfg(desktop_updater)]
     if offer.action == Action::Restart {
         use tauri::Manager;

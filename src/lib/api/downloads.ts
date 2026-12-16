@@ -71,14 +71,9 @@ export function isPhone(platform: RuntimePlatform | undefined): boolean {
   return platform === 'android' || platform === 'ios';
 }
 
-let system: Promise<string> | undefined;
-export function runtimeSystem(): Promise<string> {
-  return system ??= native ? invoke<string>('runtime_platform') : Promise.resolve('preview');
-}
-
 export async function runtimePlatform(): Promise<RuntimePlatform> {
   if (!native) return 'preview';
-  const platform = await runtimeSystem();
+  const platform = await invoke<string>('runtime_platform');
   return platform === 'android' || platform === 'ios' ? platform : 'desktop';
 }
 

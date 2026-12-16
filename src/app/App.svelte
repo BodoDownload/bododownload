@@ -4,10 +4,10 @@
   import '$features/downloads/downloads.css';
   import { ActionSheet, Button, Checkbox, IconButton, Menu, type MenuItem, Modal, ModalFooter, ModalText, Panel, SheetAction, Stat, Stepper, Switch, Toast } from '$lib/ui';
   import SelectionBar from '$features/downloads/SelectionBar.svelte';
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { flip } from 'svelte/animate';
   import { crossfade } from 'svelte/transition';
-  import { collapse, easeInOut, fade, hush, instant, motionSettled, rise, row as rowMotion } from '$lib/ui/motion';
+  import { collapse, easeInOut, fade, hush, instant, rise, row as rowMotion } from '$lib/ui/motion';
   import { Dialog } from 'bits-ui';
   import { onBackButtonPress } from '@tauri-apps/api/app';
   import type { PluginListener } from '@tauri-apps/api/core';
@@ -33,12 +33,11 @@
   } from '$lib/icons';
   import {
     DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native, probeLink,
-    getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, runtimeSystem, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units, waitForBrowserOfferEnd,
+    getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units, waitForBrowserOfferEnd,
     type Download, type DownloadCommand, type IncomingDownload, isPhone, type RuntimePlatform,
   } from '$lib/api/downloads';
   import { bigTime, finishClock, isActive, kindOf, linkExpired, prefersReducedMotion, sectionOf, totals, type Section } from '$lib/format/flow';
   import { pausableStates, rateLabel, readError } from '$lib/format/transfer';
-  import { listenForPanels, nativeQueuePreferences, returnToQueue, type NativePanel } from '$lib/api/nativeQueue';
   import { applyTheme, resolveTheme, type Appearance } from '$lib/design/theme';
 
   type Tab = 'all' | 'ready';
@@ -105,48 +104,6 @@
   let systemDark = $state(matchMedia('(prefers-color-scheme: dark)').matches);
   let shownTheme = $derived(resolveTheme(themeId, appearance, systemDark));
   let prefsReady = false;
-  let nativeQueue = $state<boolean>();
-  let queuePanel = $state.raw<NativePanel>();
-  let savedQueue = false;
-  let returnAfterPanel = $state(false);
-
-  $effect(() => {
-    if (nativeQueue === undefined) return;
-    const enabled = nativeQueue;
-    void nativeQueuePreferences({ enabled, themeId, appearance, resolved: shownTheme.id, connections })
-      .then(saved => { savedQueue = saved; }, error => {
-        if (nativeQueue === enabled && savedQueue !== enabled) {
-          nativeQueue = savedQueue;
-          notify('Could not save the Windows queue setting.', 'error');
-        }
-        console.warn('Could not save Windows queue preferences', error);
-      });
-  });
-
-  $effect(() => {
-    const panel = queuePanel;
-    if (!panel || loading || updateOpen || addOpen || freshOpen || cancelOpen) return;
-    queuePanel = undefined;
-    returnAfterPanel = panel.kind === 'settings' || panel.kind === 'details' || panel.kind === 'add';
-    if (panel.kind === 'fullApp') return;
-    settingsOpen = panel.kind === 'settings';
-    detailsId = panel.kind === 'details' ? panel.value : '';
-    if (panel.kind === 'ready') tab = 'ready';
-    if (panel.kind === 'add') openAdd(panel.value);
-    if (panel.kind === 'select') {
-      tab = 'all';
-      selectedIds = new Set(ordered.map(item => item.id));
-    }
-  });
-
-  $effect(() => {
-    if (!returnAfterPanel || settingsOpen || detailsId || updateOpen || addOpen || cancelOpen || freshOpen) return;
-    returnAfterPanel = false;
-    // Keep the page alive if an Undo timer or a pending transfer still needs it.
-    if (removal || pending.length || commandIds.size) return;
-    // Settings commits pending field edits as its controls unmount, after the panel slides out.
-    void tick().then(motionSettled).then(tick).then(returnToQueue).catch(console.warn);
-  });
 
   $effect(() => {
     applyTheme(shownTheme);
@@ -411,7 +368,7 @@
   onMount(() => {
     let unlistenIncoming: (() => void) | undefined;
     let unlistenDevices: (() => void) | undefined;
-    let unlistenPanels: (() => void) | undefined;
+    let unlistenTray: (() => void) | undefined;
     let mounted = true;
     try {
       const storedTheme = localStorage.getItem('bododownload.themeId');
@@ -431,14 +388,10 @@
     media.addEventListener('change', onScheme);
     if (native) {
       void runtimePlatform().then(target => { platform = target; }, error => notify(readError(error), 'error'));
-      void runtimeSystem().then(os => {
-        if (!mounted || os !== 'windows') return;
-        void nativeQueuePreferences().then(enabled => {
-          if (mounted) nativeQueue = savedQueue = enabled;
-        }, console.warn);
-        void listenForPanels(panel => { if (mounted) queuePanel = panel; }).then(unlisten => {
-          if (mounted) unlistenPanels = unlisten; else unlisten();
-        }, console.warn);
+      void listen<{ url: string | null }>('open-add-download', ({ payload }) => {
+        if (!overlayOpen()) openAdd(payload.url ?? '');
+      }).then(unlisten => {
+        if (mounted) unlistenTray = unlisten; else unlisten();
       }, console.warn);
       void listen<string>('lan-devices-changed', ({ payload }) => {
         if (devicesPanel) void devicesPanel.pairedHere(payload);
@@ -474,7 +427,7 @@
       mounted = false;
       unlistenIncoming?.();
       unlistenDevices?.();
-      unlistenPanels?.();
+      unlistenTray?.();
       clearInterval(timer);
       clearTimeout(toastTimer);
       media.removeEventListener('change', onScheme);
@@ -1084,7 +1037,7 @@
 
 {#if settingsOpen}
   <Panel title="Settings" page={mobile} onClose={() => (settingsOpen = false)}>
-    <Settings bind:nativeQueue bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} desktop={platform === 'desktop' || platform === 'preview'} onError={message => notify(message, 'error')} engine={engineSettings}
+    <Settings bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} desktop={platform === 'desktop' || platform === 'preview'} onError={message => notify(message, 'error')} engine={engineSettings}
       onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} />
     <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
   </Panel>

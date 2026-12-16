@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Segmented, Stepper, Switch } from '$lib/ui';
+  import { Button, Segmented, Stepper } from '$lib/ui';
   import { onDestroy, tick } from 'svelte';
   import { fromKeyboard } from '$lib/ui/motion';
   import { IconBrowser, IconCheck, IconDesktop, IconExternal, IconFolder, IconGauge, IconInfinity, IconLayers, IconMinus, IconMoon, IconStreams, IconSun } from '$lib/icons';
@@ -7,13 +7,11 @@
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
   import { browserConnector, openExtensionPage, type BrowserConnector } from '$lib/api/browser';
 
-  let { nativeQueue = $bindable(), themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, desktop, engine, onMaxActive, onSpeedLimit, onError }: {
-    nativeQueue?: boolean;
+  let { themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, desktop, engine, onMaxActive, onSpeedLimit, onError }: {
     themeId: string;
     appearance: Appearance;
     connections: number;
     shownThemeId: string;
-    native: boolean;
     /** Show what only the desktop app has, such as the browser extension. */
     desktop: boolean;
     engine?: EngineSettings;
@@ -106,12 +104,6 @@
 
 <section class="set" aria-labelledby="set-appearance">
   <h3 id="set-appearance">Appearance</h3>
-  {#if nativeQueue !== undefined}
-    <div class="srow">
-      <span class="sl" id="native-queue-label"><IconDesktop size={18} /><span>Use the native Windows queue<small>Opens on your next launch. Settings and details open in the full app.</small></span></span>
-      <Switch checked={nativeQueue} labelledby="native-queue-label" onchange={(value) => (nativeQueue = value)} />
-    </div>
-  {/if}
   <Segmented label="Light or dark" value={appearance} onchange={(next) => (appearance = next)}
     options={MODES.map(([value, label, icon]) => ({ value, label, icon }))} />
   <div class="srow"><span class="sl">Theme</span><span class="swatch-name">{shown?.name}</span></div>

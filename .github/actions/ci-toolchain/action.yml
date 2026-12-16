@@ -10,6 +10,9 @@ inputs:
   targets:
     description: Extra Rust targets, space separated.
     default: ''
+  apple-upload:
+    description: The job uploads to App Store Connect, so it must build with Xcode 27 or newer.
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -46,9 +49,13 @@ runs:
         echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
         DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
         major="$(basename "$xcode" .app | sed -E 's/Xcode_([0-9]+).*/\1/')"
-        # Apple emails a warning for every upload built with an older SDK, then refuses it. Stop here
-        # instead: move the Mac jobs to GitHub's newest Xcode runner label (xcode-27 today).
-        (( major >= 27 )) || { echo "::error::Newest Xcode here is $(basename "$xcode"); App Store builds need Xcode 27. Use the xcode-27 runner."; exit 1; }
+        # Apple emails a warning for every upload built with an older SDK, then refuses it. Jobs
+        # that upload stop here instead; they run on GitHub's newest Xcode label (xcode-27 today).
+        if (( major < 27 )); then
+          [[ "${{ inputs.apple-upload }}" == true ]] || { echo "::notice::Building with $(basename "$xcode")."; exit 0; }
+          echo "::error::Newest Xcode here is $(basename "$xcode"); App Store builds need Xcode 27. Use the xcode-27 runner."
+          exit 1
+        fi
 
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:

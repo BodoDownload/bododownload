@@ -251,6 +251,7 @@ jobs:
         if: github.event_name != 'schedule'
         with:
           targets: ${{ matrix.platform == 'ios' && 'aarch64-apple-ios' || 'aarch64-apple-darwin' }}
+          apple-upload: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: github.event_name == 'schedule'
         with:

@@ -125,7 +125,7 @@ jobs:
   android:
     needs: version
     if: ${{ contains(needs.version.outputs.platforms, 'android') }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'xcode-27' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-26' }}
     timeout-minutes: 60
     env:
       TAG: ${{ needs.version.outputs.tag }}
@@ -244,6 +244,7 @@ jobs:
       - uses: ./.github/actions/ci-toolchain
         with:
           targets: aarch64-apple-darwin
+          apple-upload: true
 
       - uses: ./.github/actions/verify-app
         if: github.event_name == 'push'

@@ -33,7 +33,8 @@ jobs:
             hosted: ubuntu-24.04-arm
           - platform: macOS
             montana: montana-mac
-            hosted: xcode-27
+            # Nothing here uploads to the App Store, so it skips the scarce Xcode 27 Macs.
+            hosted: macos-26
           - platform: Windows
             montana: montana-windows
             hosted: windows-2025

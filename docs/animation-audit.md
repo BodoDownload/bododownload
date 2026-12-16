@@ -39,7 +39,6 @@ tracing the closing element every animation frame after the close action.
 | Theme picker | `Settings.svelte` | WAAPI height + 30 ms cascade | reverse height, no tile exit | yes | fade |
 | Pairing success | `Devices.svelte` `.paired .ok` | keyframe pop 320 ms | – | – | fade |
 | QR scan frame | `Devices.svelte` | `@starting-style` 200 ms | none | – | off |
-| Windows native queue | `crates/windows-native` | no motion at all: hover, selection, notices snap | – | – | – |
 | Extension popup | `browser/chrome/popup.css` | switch 160 ms, press .97, status pulse | – | yes | handled |
 | Website | `site/src/styles` | its own system (`--ease-ui`, reveal on scroll, scenes) | – | – | handled |
 
@@ -442,16 +441,6 @@ The site has its own motion system and the latitude a marketing page gets: hero 
 | Explore menu: keyframe rise on open, gone in one frame on close | `::details-content` opacity with `content-visibility … allow-discrete`, and a translate on the menu itself, both as transitions with `@starting-style`. The same pattern as the FAQ (`landing.css`) | It had no exit and couldn't be interrupted. A transform on `::details-content` would re-anchor the absolutely positioned menu, so the movement sits on the menu |
 
 Verified on the built site in headless Chrome: on close the menu sinks 70 → 78 px while fading 1 → 0, and only then hides. Reduced motion turns it off through `.lnav *` and the new `.explore::details-content` rule.
-
-### Windows native queue (`crates/windows-native`)
-
-It has no animation at all:
-
-- The status clock ticks at 180 ms and 500 ms.
-- The notice stays up for 5 s.
-- Hover changes immediately.
-
-Matching the Svelte UI would need a frame-timed tween loop in the Win32 paint path, along with the native layout tests. That can't be written responsibly without a Windows machine to watch it on: there's no cargo here, and the brief says not to use Farhan's PC. **Not changed and not verified**; it's left as a follow-up for a session with Windows access.
 
 ## Note: view changes are instant (fixed during review)
 

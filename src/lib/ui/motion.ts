@@ -131,12 +131,3 @@ export function collapse(node: HTMLElement, { duration = DURATION.row_enter }: {
     tick: outer && list ? (_t, u) => { list.style.marginTop = u ? `${-u * outer}px` : ''; } : undefined,
   };
 }
-
-/** Resolves once every finite animation on the page has finished, so a layer is really gone. */
-export async function motionSettled(): Promise<void> {
-  const running = document.getAnimations().filter(animation => {
-    const end = animation.effect?.getComputedTiming().endTime;
-    return typeof end === 'number' && Number.isFinite(end) && animation.playState === 'running';
-  });
-  await Promise.allSettled(running.map(animation => animation.finished));
-}

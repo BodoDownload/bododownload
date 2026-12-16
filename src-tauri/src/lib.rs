@@ -182,9 +182,8 @@ async fn accept_browser_download(
         }
     };
     let accepted = incoming::desktop::acknowledge_transfer(&engine, &download.id, &offer).await;
-    #[cfg(windows)]
     if accepted.is_some() {
-        desktop::native_queue::accepted_offer(&app);
+        desktop::accepted_offer(&app);
     }
     Ok(accepted)
 }
@@ -344,9 +343,6 @@ async fn save_download_copy(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let context = tauri::generate_context!();
-    #[cfg(windows)]
-    let context = desktop::native_queue::configure(context);
     let builder = tauri::Builder::default();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = {
@@ -401,8 +397,8 @@ pub fn run() {
                 });
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            desktop::setup(app)?;
-            #[cfg(any(target_os = "android", windows))]
+            desktop::setup(app);
+            #[cfg(target_os = "android")]
             let startup_app = app.handle().clone();
             #[cfg(target_os = "android")]
             android_notifications::setup(&startup_app);
@@ -410,8 +406,6 @@ pub fn run() {
                 if let Err(error) = engine.start_queued() {
                     eprintln!("Could not start queued downloads: {error}");
                 }
-                #[cfg(windows)]
-                desktop::native_queue::refresh(&startup_app);
                 #[cfg(target_os = "android")]
                 android::keep_transfers_active(&startup_app);
             });
@@ -419,12 +413,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             runtime_platform,
-            #[cfg(windows)]
-            desktop::native_queue::take_native_panel,
-            #[cfg(windows)]
-            desktop::native_queue::return_to_queue,
-            #[cfg(windows)]
-            desktop::native_queue::native_queue_preferences,
             updates::check_for_update,
             updates::accept_update,
             list_downloads,
@@ -483,13 +471,11 @@ pub fn run() {
             lan::lan_find_peer_copy,
             lan::lan_save_peer_copy,
         ])
-        .build(context)
+        .build(tauri::generate_context!())
         .expect("could not start BodoDownload")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             desktop::run_event(_app, _event);
-            #[cfg(windows)]
-            desktop::native_queue::run_event(_app, _event);
             #[cfg(target_os = "android")]
             android::run_event(_app, _event);
         });

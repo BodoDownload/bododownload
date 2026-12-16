@@ -174,12 +174,6 @@ fn paste_link(app: &AppHandle) {
         .read_text()
         .ok()
         .and_then(|text| clipboard_url(&text));
-    // On Windows the queue is a native window; its Add panel lives in the full app.
-    #[cfg(windows)]
-    if let Some(url) = url.clone() {
-        super::native_queue::present(app, super::native_queue::Request::Add(url));
-        return;
-    }
     super::open_main_window(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.emit("open-add-download", OpenAddDownload { url });

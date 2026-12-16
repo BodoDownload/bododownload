@@ -143,8 +143,6 @@ impl Devices {
         .await
         .map_err(ipc_error)?;
         let address = host.local_addr();
-        #[cfg(windows)]
-        crate::desktop::native_queue::observe_receiver(app.clone(), host.accepted_downloads());
         #[cfg(target_os = "android")]
         {
             let mut accepted = host.accepted_downloads();
@@ -273,8 +271,6 @@ pub(crate) async fn lan_start_host(
     .await
     .map_err(ipc_error)?;
     let address = host.local_addr();
-    #[cfg(windows)]
-    crate::desktop::native_queue::observe_receiver(app.clone(), host.accepted_downloads());
     *receiver = Some(host);
     Ok(address)
 }

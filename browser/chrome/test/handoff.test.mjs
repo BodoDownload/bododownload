@@ -25,9 +25,7 @@ function held(run, id = item.id) {
 }
 
 function assertCaptured(offer, metadata = { fileName: 'release.zip', totalBytes: item.totalBytes }) {
-  const { expiresAtMs, ...message } = offer;
-  assert.ok(Number.isSafeInteger(expiresAtMs));
-  assert.deepEqual(message, { action: 'offer', url: item.url, captured: true, ...metadata });
+  assert.deepEqual(offer, { action: 'offer', url: item.url, captured: true, untilDecided: true, ...metadata });
 }
 
 // Stall a specific persistence step while other Chrome events are dispatched.
@@ -329,57 +327,49 @@ test('honors explicit cancellation without restarting the file', async () => {
   assert.equal(held(run), undefined);
 });
 
-test('releases the original before Chrome’s 15 second filename timeout and ignores late acceptance', async t => {
+test('hands the name back before Chrome’s 15 second deadline but keeps the download paused', async t => {
   const started = Date.parse(item.startTime);
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: started });
   const run = fixture();
-  const release = delayHoldWrite(run, holds => holds[item.id]);
   const suggestions = [];
   run.create();
   run.chrome.downloads.onDeterminingFilename.emit(item, () => suggestions.push(Date.now() - started));
   await flush();
-  // Slow storage uses part of the original budget. The native port cannot restart the clock.
-  t.mock.timers.tick(2_000);
-  release();
+  t.mock.timers.tick(12_999);
   await flush();
-  assert.equal(run.calls.at(-1).expiresAtMs, started + 13_000);
-  t.mock.timers.tick(11_999);
-  await flush();
-  assert.equal(run.current.paused, true);
   assert.deepEqual(suggestions, []);
   t.mock.timers.tick(1);
   await flush();
-  assert.deepEqual(suggestions, [14_000]);
-  assert.equal(run.current.paused, false);
-  t.mock.timers.tick(1_000);
-  run.reply('accepted');
-  await flush();
-  assert.deepEqual(suggestions, [14_000]);
-  assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id], ['resume', item.id]]);
-  assert.equal(held(run), undefined);
-  assert.equal(run.chrome.alarms.pending, undefined);
+  assert.deepEqual(suggestions, [13_000]);
+  assert.equal(run.current.paused, true);
+  assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id]]);
 });
 
-test('honors an acceptance in transit during the one second reply allowance', async t => {
+test('waits as long as the person takes, then hands the download over', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse(item.startTime) });
+  const run = fixture();
+  run.create();
+  run.chrome.downloads.onDeterminingFilename.emit(item, () => {});
+  await flush();
+  t.mock.timers.tick(60 * 60_000);
+  await flush();
+  assert.equal(run.current.paused, true);
+  assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id]]);
+  run.reply('accepted');
+  await flush();
+  assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id], ['cancel', item.id], ['erase', item.id]]);
+  assert.equal(held(run), undefined);
+});
+
+test('gives Chrome its download back when the person declines after a long wait', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse(item.startTime) });
   const run = fixture();
   run.create();
   await flush();
-  t.mock.timers.tick(13_500);
-  run.reply('accepted');
+  t.mock.timers.tick(30 * 60_000);
+  run.reply('declined');
   await flush();
-  t.mock.timers.tick(1_500);
-  await flush();
-  assert.deepEqual(run.calls.slice(2), [['cancel', item.id], ['erase', item.id]]);
-  assert.equal(held(run), undefined);
-});
-
-test('never opens an expired offer when pausing used up the capture window', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse(item.startTime) });
-  const run = fixture({ onPause() { t.mock.timers.tick(13_000); } });
-  run.create();
-  await flush();
-  assert.deepEqual(run.calls, [['pause', item.id], ['resume', item.id]]);
+  assert.deepEqual(run.calls.filter(Array.isArray), [['pause', item.id], ['resume', item.id]]);
   assert.equal(held(run), undefined);
 });
 
@@ -620,19 +610,16 @@ test('offers a right-clicked link without its fragment', async () => {
   const { calls, clicked } = menuFixture();
   clicked.emit({ menuItemId: 'bododownload-link', linkUrl: 'https://example.com/file.zip#part' }, { id: 4, incognito: false });
   await flush();
-  assert.deepEqual(calls, [{ action: 'offer', url: 'https://example.com/file.zip' }]);
+  assert.deepEqual(calls, [{ action: 'offer', url: 'https://example.com/file.zip', untilDecided: true }]);
 });
 
-test('right-click offers keep their longer timeout because Chrome has no pending download', async t => {
+test('right-click offers have no time limit either', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { calls, clicked } = menuFixture({ reply: null });
   clicked.emit({ menuItemId: 'bododownload-link', linkUrl: item.url }, { id: 4 });
-  t.mock.timers.tick(10 * 60_000 + 14_999);
+  t.mock.timers.tick(24 * 60 * 60_000);
   await flush();
-  assert.deepEqual(calls, [{ action: 'offer', url: item.url }]);
-  t.mock.timers.tick(1);
-  await flush();
-  assert.deepEqual(calls.at(-1), ['badge', '!', 4]);
+  assert.deepEqual(calls, [{ action: 'offer', url: item.url, untilDecided: true }]);
 });
 
 test('flags the button when the app is missing or the link cannot be handed off', async () => {

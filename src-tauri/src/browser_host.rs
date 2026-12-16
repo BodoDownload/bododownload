@@ -39,6 +39,9 @@ enum Request {
         captured: bool,
         #[serde(rename = "expiresAtMs")]
         expires_at_ms: Option<u64>,
+        // Newer extensions keep Chrome's request paused for as long as the person takes.
+        #[serde(default, rename = "untilDecided")]
+        until_decided: bool,
     },
 }
 
@@ -51,7 +54,7 @@ struct Manifest {
     total_bytes: Option<u64>,
     #[serde(default)]
     captured: bool,
-    expires_at_ms: u64,
+    expires_at_ms: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -61,13 +64,27 @@ pub(crate) struct Offer {
     pub(crate) file_name: Option<String>,
     pub(crate) total_bytes: Option<u64>,
     pub(crate) captured: bool,
-    pub(crate) expires_at_ms: u64,
+    /// None: the offer stays open until the person decides or the browser goes away.
+    pub(crate) expires_at_ms: Option<u64>,
     result_path: PathBuf,
     #[cfg(test)]
     fixture_host: Option<std::sync::Arc<File>>,
 }
 
-fn offer_expiry(now: u64, captured: bool, requested: Option<u64>) -> u64 {
+fn offer_expiry(
+    now: u64,
+    captured: bool,
+    requested: Option<u64>,
+    until_decided: bool,
+) -> Option<u64> {
+    if until_decided {
+        return None;
+    }
+    Some(offer_limit(now, captured, requested))
+}
+
+// Older extensions give up on their own, so their offers must close first.
+fn offer_limit(now: u64, captured: bool, requested: Option<u64>) -> u64 {
     if captured {
         let limit = now.saturating_add(CAPTURE_LIFETIME.as_millis() as u64);
         requested.unwrap_or(limit).min(limit)
@@ -110,14 +127,16 @@ impl Offer {
             file_name: Some("file.bin".into()),
             total_bytes: Some(512),
             captured: true,
-            expires_at_ms: clock_ms() + 60_000,
+            expires_at_ms: Some(clock_ms() + 60_000),
             result_path: directory.join(RESULT_NAME),
             fixture_host: Some(std::sync::Arc::new(lock_host(directory).unwrap())),
         }
     }
 
     pub(crate) fn remaining(&self) -> Duration {
-        Duration::from_millis(self.expires_at_ms.saturating_sub(clock_ms()))
+        self.expires_at_ms.map_or(Duration::MAX, |expires| {
+            Duration::from_millis(expires.saturating_sub(clock_ms()))
+        })
     }
 
     pub(crate) fn is_live(&self) -> bool {
@@ -219,7 +238,9 @@ fn read_offer(path: &Path, root: &Path) -> Option<Offer> {
     }
     let manifest: Manifest = serde_json::from_slice(&data).ok()?;
     if manifest.id != directory_name
-        || manifest.expires_at_ms > offer_expiry(clock_ms(), manifest.captured, None)
+        || manifest
+            .expires_at_ms
+            .is_some_and(|expires| expires > offer_limit(clock_ms(), manifest.captured, None))
         || checked_url(&manifest.url).is_none()
     {
         return None;
@@ -253,13 +274,14 @@ fn serve(input: &BrowserInput, mut output: impl Write) -> io::Result<()> {
             total_bytes,
             captured,
             expires_at_ms,
+            until_decided,
         }) => match checked_url(&url) {
             Some(url) => launch_offer(
                 url.as_str(),
                 file_name,
                 total_bytes,
                 captured,
-                expires_at_ms,
+                offer_expiry(clock_ms(), captured, expires_at_ms, until_decided),
                 input,
             )
             .unwrap_or("unavailable"),
@@ -314,15 +336,22 @@ fn launch_offer(
     file_name: Option<String>,
     total_bytes: Option<u64>,
     captured: bool,
-    requested_expiry: Option<u64>,
+    expires_at_ms: Option<u64>,
     input: &BrowserInput,
 ) -> io::Result<&'static str> {
     let now = clock_ms();
-    let expires_at_ms = offer_expiry(now, captured, requested_expiry);
-    if expires_at_ms <= now || matches!(input.try_recv(), Err(TryRecvError::Disconnected)) {
+    if expires_at_ms.is_some_and(|expires| expires <= now)
+        || matches!(input.try_recv(), Err(TryRecvError::Disconnected))
+    {
         return Ok("declined");
     }
-    let deadline = Instant::now() + Duration::from_millis(expires_at_ms - now);
+    let deadline =
+        expires_at_ms.map(|expires| Instant::now() + Duration::from_millis(expires - now));
+    let left = || {
+        deadline.map_or(Duration::MAX, |deadline| {
+            deadline.saturating_duration_since(Instant::now())
+        })
+    };
     let root = offer_root()?;
     remove_expired(&root);
     let directory = create_offer_directory(&root)?;
@@ -344,8 +373,8 @@ fn launch_offer(
         expires_at_ms,
     };
     serde_json::to_writer(File::create_new(&path)?, &manifest)?;
-    if clock_ms() >= expires_at_ms
-        || Instant::now() >= deadline
+    if expires_at_ms.is_some_and(|expires| clock_ms() >= expires)
+        || left().is_zero()
         || matches!(input.try_recv(), Err(TryRecvError::Disconnected))
     {
         return Ok("declined");
@@ -359,12 +388,9 @@ fn launch_offer(
         .spawn()?;
     let result_path = directory.path().join(RESULT_NAME);
     loop {
-        let remaining =
-            deadline
-                .saturating_duration_since(Instant::now())
-                .min(Duration::from_millis(
-                    expires_at_ms.saturating_sub(clock_ms()),
-                ));
+        let remaining = left().min(expires_at_ms.map_or(Duration::MAX, |expires| {
+            Duration::from_millis(expires.saturating_sub(clock_ms()))
+        }));
         if let Some(status) = poll_result(&result_path, remaining.is_zero())? {
             return Ok(status);
         }
@@ -550,13 +576,43 @@ mod tests {
     }
 
     #[test]
-    fn captures_obey_the_earlier_deadline_but_manual_offers_keep_ten_minutes() {
+    fn older_extensions_keep_their_deadlines_and_newer_ones_wait_for_the_person() {
         let now = 1_000;
-        assert_eq!(offer_expiry(now, true, None), 14_000);
-        assert_eq!(offer_expiry(now, true, Some(u64::MAX)), 14_000);
-        assert_eq!(offer_expiry(now, true, Some(3_000)), 3_000);
-        assert_eq!(offer_expiry(now, false, Some(1)), 601_000);
-        assert_eq!(offer_expiry(now, false, None), 601_000);
+        assert_eq!(offer_expiry(now, true, None, false), Some(14_000));
+        assert_eq!(offer_expiry(now, true, Some(u64::MAX), false), Some(14_000));
+        assert_eq!(offer_expiry(now, true, Some(3_000), false), Some(3_000));
+        assert_eq!(offer_expiry(now, false, Some(1), false), Some(601_000));
+        assert_eq!(offer_expiry(now, false, None, false), Some(601_000));
+        assert_eq!(offer_expiry(now, true, None, true), None);
+        assert_eq!(offer_expiry(now, true, Some(3_000), true), None);
+        assert_eq!(offer_expiry(now, false, None, true), None);
+    }
+
+    #[test]
+    fn an_offer_without_a_deadline_stays_live_and_reads_back() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = create_offer_directory(root.path()).unwrap();
+        let _host_lock = lock_host(directory.path()).unwrap();
+        let manifest = Manifest {
+            id: directory
+                .path()
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned(),
+            url: "https://example.com/archive.zip".into(),
+            file_name: None,
+            total_bytes: None,
+            captured: true,
+            expires_at_ms: None,
+        };
+        let path = directory.path().join(MANIFEST_NAME);
+        serde_json::to_writer(File::create_new(&path).unwrap(), &manifest).unwrap();
+        let offer = read_offer(&path, root.path()).unwrap();
+        assert_eq!(offer.expires_at_ms, None);
+        assert_eq!(offer.remaining(), Duration::MAX);
+        assert!(offer.is_live());
     }
 
     #[test]
@@ -602,7 +658,7 @@ mod tests {
                 None,
                 None,
                 true,
-                None,
+                Some(clock_ms() + 60_000),
                 &browser
             )
             .unwrap(),
@@ -627,7 +683,7 @@ mod tests {
             file_name: Some("archive.zip".into()),
             total_bytes: Some(1234),
             captured: true,
-            expires_at_ms: clock_ms() + 5_000,
+            expires_at_ms: Some(clock_ms() + 5_000),
         };
         let path = directory.path().join(MANIFEST_NAME);
         serde_json::to_writer(File::create_new(&path).unwrap(), &manifest).unwrap();

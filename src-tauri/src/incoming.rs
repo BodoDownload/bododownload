@@ -76,7 +76,7 @@ pub(crate) mod desktop {
                 file_name: offer.file_name.clone(),
                 total_bytes: offer.total_bytes,
                 offer_id: Some(offer.id.clone()),
-                expires_at_ms: Some(offer.expires_at_ms),
+                expires_at_ms: offer.expires_at_ms,
                 captured: offer.captured,
             })
         }

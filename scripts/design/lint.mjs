@@ -12,6 +12,7 @@ const RULES = [
   [/#[0-9a-fA-F]{3,8}\b(?![\w-])/, 'raw colour: use a colour role (var(--ink), var(--on-veil)…)'],
   [/\brgba?\(/, 'raw colour: use a colour role'],
   [/cubic-bezier\(/, 'raw curve: use var(--ease-out), var(--ease-drawer)…'],
+  [/content:\s*attr\(|\[data-tip\][^{]*::(after|before)/, 'pseudo-element tooltip: any parent that clips would cut it off; use data-tip, which src/lib/ui/tooltip.ts draws above everything'],
 ];
 
 function* files(dir) {

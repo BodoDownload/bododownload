@@ -45,12 +45,15 @@ button:disabled { cursor: default; opacity: .45; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
 h1, h2, h3, p { margin: 0; }
 
-/* ───────── Tooltip (title replacement on Mac) */
-[data-tip] { position: relative; }
-@media (hover: hover) and (pointer: fine) {
-  [data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%) scale(.97); opacity: 0; pointer-events: none; white-space: nowrap; padding: 5px 9px; border-radius: 8px; background: var(--chrome); color: var(--on-chrome); font: 600 12px var(--font); z-index: 90; transition: opacity 125ms var(--ease-out), transform 125ms var(--ease-out); transition-delay: 0ms; }
-  [data-tip]:hover::after { opacity: 1; transform: translateX(-50%) scale(1); transition-delay: 500ms; }
-}
+/* ───────── Tooltip (title replacement on Mac and Windows)
+   Drawn by src/lib/ui/tooltip.ts in the top layer, never as a pseudo-element: a parent that
+   clips its contents (a row, a card, a scrolling panel) would cut it off. */
+.tip { position: fixed; inset: auto; left: 0; top: 0; margin: 0; border: 0; display: none; pointer-events: none; white-space: nowrap; padding: 5px 9px; border-radius: 8px; background: var(--chrome); color: var(--on-chrome); font: 600 12px var(--font); z-index: 2147483647; overflow: visible; opacity: 0; transform: scale(.97); transition: opacity var(--dur-tooltip) var(--ease-out), transform var(--dur-tooltip) var(--ease-out); }
+.tip[data-side='below'] { transform-origin: 50% 0; }
+.tip[data-side='above'] { transform-origin: 50% 100%; }
+.tip[data-open] { display: block; }
+.tip.on { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .tip { transform: none; } }
 
 /* Skeleton */
 .shim { background: linear-gradient(90deg, var(--fill) 0, var(--fill-2) 50%, var(--fill) 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border-radius: 6px; }

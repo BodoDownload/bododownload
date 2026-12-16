@@ -97,7 +97,7 @@
   {#each rows as item (item.id)}
     {@const kind = kindOf(item.fileName)}
     <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div class="trow" class:selected={selectedIds.has(item.id)} role="row"
+    <div class="trow" class:selected={selectedIds.has(item.id)} role="row" data-download-id={item.id}
       oncontextmenu={(event) => { event.preventDefault(); onMenu(item, event); }}>
       <span class="tname row" class:selecting={selectedIds.size > 0} class:selected={selectedIds.has(item.id)} role="cell"
         style="background: none; box-shadow: none; min-height: 0; padding: 0; border-radius: 0; overflow: visible">

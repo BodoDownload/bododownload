@@ -45,6 +45,8 @@ pub struct Ui {
     pub keyboard: Option<Command>,
     pub update: Option<(String, bool)>,
     pub dismissed: Option<String>,
+    /// The drag-select box on screen while the mouse draws one.
+    pub marquee: Option<Rect>,
 }
 
 impl Ui {
@@ -157,7 +159,7 @@ impl Palette {
 
 const PAUSE: &str = "player-pause-filled";
 const PLAY: &str = "player-play-filled";
-const TOP: f32 = 72.;
+pub(crate) const TOP: f32 = 72.;
 struct Screen<'a> {
     c: &'a mut Canvas,
     ui: &'a Ui,
@@ -1046,6 +1048,14 @@ pub fn draw(
         hit.rect[3] = (y + h).min(height) - hit.rect[1];
         hit.rect[3] > 0.
     });
+    if let Some([x, y, w, h]) = ui.marquee {
+        // Under the top bar, over the rows, like a file manager's selection box.
+        let (top, bottom) = (y.max(TOP), (y + h).min(height));
+        if w > 0. && bottom > top {
+            screen.c.translucent(x, top, w, bottom - top, 6., p.accent, 0.14);
+            screen.c.outline(x, top, w, bottom - top, 6., 1., p.accent);
+        }
+    }
     screen.nav(queue, ready.is_some());
     if max > 0. {
         let area = (height - TOP - 8.).max(0.);
@@ -1059,4 +1069,48 @@ pub fn draw(
     }
     screen.overlay(ready.is_some());
     screen.result
+}
+
+/// Each row on screen and its box in list coordinates (screen y plus `scroll`). A row binds its
+/// whole body (and its select box) to Details or Select, so those hits outline the rows.
+pub(crate) fn row_rects(layout: &Layout, scroll: f32) -> Vec<(String, Rect)> {
+    let mut rows: Vec<(String, Rect)> = Vec::new();
+    for hit in &layout.hits {
+        let (Command::Details(id) | Command::Select(id)) = &hit.command else {
+            continue;
+        };
+        let [x, y, w, h] = hit.rect;
+        let rect = [x, y + scroll, w, h];
+        match rows.iter_mut().find(|(other, _)| other == id) {
+            Some((_, seen)) => *seen = union(*seen, rect),
+            None => rows.push((id.clone(), rect)),
+        }
+    }
+    rows
+}
+
+/// Merges what a drag has seen so far with the rows on screen now, so rows that scrolled away
+/// while the box grew stay in it.
+pub(crate) fn remember_rows(seen: &mut Vec<(String, Rect)>, now: Vec<(String, Rect)>) {
+    for (id, rect) in now {
+        match seen.iter_mut().find(|(other, _)| *other == id) {
+            Some((_, old)) => *old = union(*old, rect),
+            None => seen.push((id, rect)),
+        }
+    }
+}
+
+/// The ids of the rows that the drag box touches, in list order.
+pub(crate) fn marquee_hits(rows: &[(String, Rect)], [bx, by, bw, bh]: Rect) -> Vec<String> {
+    let mut hit: Vec<&(String, Rect)> = rows
+        .iter()
+        .filter(|(_, [x, y, w, h])| *x < bx + bw && x + w > bx && *y < by + bh && y + h > by)
+        .collect();
+    hit.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
+    hit.into_iter().map(|(id, _)| id.clone()).collect()
+}
+
+fn union([ax, ay, aw, ah]: Rect, [bx, by, bw, bh]: Rect) -> Rect {
+    let (left, top) = (ax.min(bx), ay.min(by));
+    [left, top, (ax + aw).max(bx + bw) - left, (ay + ah).max(by + bh) - top]
 }

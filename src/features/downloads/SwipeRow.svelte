@@ -50,7 +50,8 @@
     const row = content();
     if (!row) return;
     // A swipe may start on the row's buttons (that's where a thumb lands); a long-press there may not.
-    const onControl = !!(event.target as HTMLElement).closest('.actions, .cb');
+    // Holding the select box drag-selects rows instead (src/lib/ui/dragSelect.ts).
+    const onControl = !!(event.target as HTMLElement).closest('.actions, .cb, .tile');
     const width = row.offsetWidth;
     const start = { x: event.clientX, y: event.clientY, base: dx };
     let mode: 'pending' | 'swipe' | 'scroll' = 'pending';

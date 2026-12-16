@@ -25,6 +25,7 @@
   import SentRow from '$features/devices/SentRow.svelte';
   import { listDevices, loadSent, remoteDownload, saveSent, lanError, type Device, type Sent } from '$lib/api/lan';
   import SwipeRow from '$features/downloads/SwipeRow.svelte';
+  import { dragSelect } from '$lib/ui/dragSelect';
   import {
     IconAlert, IconCancel, IconCheck, IconCircleCheck, IconClock, IconCopy, IconDots, IconDown, IconFolder,
     IconGauge, IconInfo, IconLink, IconList, IconPause, IconPlay, IconRetry, IconSave,
@@ -946,7 +947,7 @@
 
 <!-- ───────── Layouts -->
 {#if mobile}
-  <main class="phone">
+  <main class="phone" use:dragSelect={{ selected: () => selectedIds, apply: (ids) => (selectedIds = ids), touch: true }}>
     {#if tab === 'ready'}
       <ReadyTable items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
         onToggle={toggle} onActivate={activate} onReveal={reveal} onMenu={openMenu} />
@@ -968,7 +969,7 @@
     </nav>
   {/if}
 {:else}
-  <div class="app">
+  <div class="app" use:dragSelect={{ selected: () => selectedIds, apply: (ids) => (selectedIds = ids), touch: false }}>
     <header class="topbar">
       <nav class="tabs" aria-label="Show">
         <button type="button" aria-pressed={tab === 'all'} onclick={() => (tab = 'all')} data-tip="Downloads"><IconList size={17} />{downloads.length}</button>

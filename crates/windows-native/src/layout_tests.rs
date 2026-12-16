@@ -198,3 +198,65 @@ fn optional_update_respects_dismissal_and_keeps_the_queue_controls() {
     ui.offer_update(Some("0.1.2".into()), true);
     assert_eq!(ui.update, Some(("0.1.2".into(), true)));
 }
+
+#[test]
+fn drag_box_selects_the_rows_it_touches() {
+    use crate::layout::{marquee_hits, remember_rows, row_rects};
+    let mut c = Canvas::new(1200, 780, 1.);
+    let mut second = sample(DownloadState::Paused);
+    second.id = "other-id".into();
+    let q = project(&[sample(DownloadState::Downloading), second], 0, false);
+    let ui = Ui {
+        limit: 3,
+        ..Ui::default()
+    };
+    let layout = draw(&mut c, 1200., 780., &q, None, &ui);
+    let rows = row_rects(&layout, 0.);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let first = rows.iter().find(|(id, _)| id == "keep-id").unwrap().1;
+    let other = rows.iter().find(|(id, _)| id == "other-id").unwrap().1;
+    assert_eq!(first[3], 72.);
+    // From the margin above the first row down into the second: both, in list order.
+    let from_margin = [first[0] - 20., first[1] - 8., 60., other[1] + 10. - (first[1] - 8.)];
+    assert_eq!(marquee_hits(&rows, from_margin), ["keep-id", "other-id"]);
+    // Inside the first row only.
+    assert_eq!(marquee_hits(&rows, [first[0] + 40., first[1] + 10., 30., 20.]), ["keep-id"]);
+    // Beside the rows, never touching them.
+    assert!(marquee_hits(&rows, [first[0] - 30., first[1], 20., 200.]).is_empty());
+    // A row that scrolled away keeps its place in list coordinates.
+    let mut seen = Vec::new();
+    remember_rows(&mut seen, rows.clone());
+    remember_rows(&mut seen, row_rects(&layout, 0.));
+    assert_eq!(seen.len(), 2);
+    let scrolled = row_rects(&layout, 100.);
+    assert_eq!(scrolled[0].1[1], rows[0].1[1] + 100.);
+}
+
+#[test]
+fn drag_box_is_drawn_over_the_rows() {
+    let mut c = Canvas::new(1200, 780, 1.);
+    let q = project(&[sample(DownloadState::Downloading)], 0, false);
+    let plain = Ui {
+        limit: 3,
+        ..Ui::default()
+    };
+    draw(&mut c, 1200., 780., &q, None, &plain);
+    let before = pixel(&c, 1200, 600, 600);
+    let boxed = Ui {
+        limit: 3,
+        marquee: Some([500., 500., 200., 200.]),
+        ..Ui::default()
+    };
+    draw(&mut c, 1200., 780., &q, None, &boxed);
+    assert_ne!(pixel(&c, 1200, 600, 600), before);
+    // Nothing is drawn above the top bar.
+    let mut top = Ui {
+        limit: 3,
+        ..Ui::default()
+    };
+    draw(&mut c, 1200., 780., &q, None, &top);
+    let bar = pixel(&c, 1200, 600, 20);
+    top.marquee = Some([500., 0., 200., 300.]);
+    draw(&mut c, 1200., 780., &q, None, &top);
+    assert_eq!(pixel(&c, 1200, 600, 20), bar);
+}

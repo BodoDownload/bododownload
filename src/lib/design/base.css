@@ -55,6 +55,11 @@ h1, h2, h3, p { margin: 0; }
 .tip.on { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .tip { transform: none; } }
 
+/* ───────── Drag-select box (src/lib/ui/dragSelect.ts), fixed to the window so nothing clips it */
+.drag-box { position: fixed; z-index: 2147483646; pointer-events: none; border-radius: 6px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); opacity: 0; transition: opacity var(--dur-press) var(--ease-out); }
+.drag-box.on { opacity: 1; }
+.drag-selecting, .drag-selecting * { user-select: none !important; -webkit-user-select: none !important; cursor: default; }
+
 /* Skeleton */
 .shim { background: linear-gradient(90deg, var(--fill) 0, var(--fill-2) 50%, var(--fill) 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border-radius: 6px; }
 @keyframes shimmer { to { background-position: -200% 0; } }

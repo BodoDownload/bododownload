@@ -1,7 +1,7 @@
 BodoDownload is a free download manager for anyone who downloads large files: paste a link, watch it download, pause and resume it, and find the finished file in Downloads. It needs no account, has no sign-in and has no In-App Purchases or other paid content.
 
 To try it:
-1. Click the link field ("Paste a link"), paste https://cachefly.cachefly.net/200mb.test (a 200 MB test file from CacheFly's public speed test) and click the download arrow.
+1. Click the link field ("Paste a link"), paste any direct download link (for example https://cachefly.cachefly.net/200mb.test, a public 200 MB test file) and click the download arrow.
 2. The file appears under Downloading with its speed and time left. Click pause, then resume.
 3. When it finishes, the file is saved to the Downloads folder. Click Show in folder under Recently done to reveal it.
 

@@ -82,7 +82,13 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
 }
 .explore-menu a { padding: 10px 14px; font-size: 15px; text-decoration: none; border-radius: 11px; }
 .explore-menu a:hover { background: #ffffff12; }
-.explore[open] .explore-menu { animation: rise .24s var(--ease-ui); }
+/* Opens and closes the same way: a fade on the details content (kept rendered until it ends) and
+   a short rise on the menu itself. A transform on ::details-content would re-anchor the menu. */
+.explore::details-content { opacity: 0; transition: opacity 180ms var(--ease-out), content-visibility 180ms allow-discrete; }
+.explore[open]::details-content { opacity: 1; }
+.explore-menu { translate: 0 8px; transition: translate 220ms var(--ease-out); }
+.explore[open] .explore-menu { translate: none; }
+@starting-style { .explore[open]::details-content { opacity: 0; } .explore[open] .explore-menu { translate: 0 8px; } }
 
 /* Hero and the interactive queue */
 .hero {
@@ -594,7 +600,7 @@ body:has(.lnav) .site-header { position: relative; backdrop-filter: none; backgr
   .receiver { min-width: 8.9em; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lnav *, .faq *, .faq details::details-content, .scene > div, .aap *, .bars i, .file-row::before, .dial-ring { transition: none !important; }
+  .lnav *, .explore::details-content, .faq *, .faq details::details-content, .scene > div, .aap *, .bars i, .file-row::before, .dial-ring { transition: none !important; }
 }
 
 /* Each close-up demonstrates one step when brought into view. */

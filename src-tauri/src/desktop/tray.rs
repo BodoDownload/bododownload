@@ -50,11 +50,25 @@ pub(super) fn setup(app: &AppHandle) -> tauri::Result<()> {
             &quit,
         ],
     )?;
-    TrayIconBuilder::with_id(ID)
-        .icon_templated(Image::from_bytes(include_bytes!(
-            "../../icons/tray-template.png"
-        ))?)
-        .tooltip("BodoDownload")
+    let mut light = light_taskbar();
+    let builder = TrayIconBuilder::with_id(ID)
+        .icon_templated(tray_icon(light)?)
+        .tooltip("BodoDownload");
+    // Windows convention: left click opens the app, right click shows the menu.
+    #[cfg(windows)]
+    let builder = builder
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                super::open_main_window(tray.app_handle());
+            }
+        });
+    builder
         .autosave_name("com.bododownload.client.tray")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -84,8 +98,20 @@ pub(super) fn setup(app: &AppHandle) -> tauri::Result<()> {
         let mut last = TrayStatus::default();
         let mut ticks = tokio::time::interval(Duration::from_secs(1));
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut tick = 0u32;
         loop {
             ticks.tick().await;
+            tick = tick.wrapping_add(1);
+            // Follow the taskbar when Windows switches between light and dark.
+            if tick % 5 == 0 && light_taskbar() != light {
+                light = !light;
+                if let Some(tray) = app.tray_by_id(ID) {
+                    let icon = tray_icon(light);
+                    if let Err(error) = icon.and_then(|icon| tray.set_icon_templated(Some(icon))) {
+                        eprintln!("Could not update the tray icon: {error}");
+                    }
+                }
+            }
             let status = TrayStatus::from_downloads(app.state::<Engine>().active_transfers());
             if let Err(error) = items.update(&app, &last, &status) {
                 eprintln!("Could not refresh the menu bar: {error}");
@@ -95,6 +121,32 @@ pub(super) fn setup(app: &AppHandle) -> tauri::Result<()> {
         }
     });
     Ok(())
+}
+
+/// macOS recolours the black template for its menu bar. Windows draws the icon as it is, so a
+/// dark taskbar gets the white octopus.
+fn tray_icon(light_taskbar: bool) -> tauri::Result<Image<'static>> {
+    Image::from_bytes(if light_taskbar {
+        include_bytes!("../../icons/tray-template.png")
+    } else {
+        include_bytes!("../../icons/tray-white.png")
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn light_taskbar() -> bool {
+    true
+}
+
+#[cfg(windows)]
+fn light_taskbar() -> bool {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    // The taskbar follows the system theme, not the apps theme. Windows 11 starts dark.
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("SystemUsesLightTheme"))
+        .is_ok_and(|value| value == 1)
 }
 
 fn install_graceful_quit(app: &AppHandle) -> tauri::Result<()> {
@@ -122,6 +174,12 @@ fn paste_link(app: &AppHandle) {
         .read_text()
         .ok()
         .and_then(|text| clipboard_url(&text));
+    // On Windows the queue is a native window; its Add panel lives in the full app.
+    #[cfg(windows)]
+    if let Some(url) = url.clone() {
+        super::native_queue::present(app, super::native_queue::Request::Add(url));
+        return;
+    }
     super::open_main_window(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.emit("open-add-download", OpenAddDownload { url });

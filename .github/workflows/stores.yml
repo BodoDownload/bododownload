@@ -36,7 +36,7 @@ jobs:
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
         github.event.workflow_run.head_branch == 'main'))
-    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-15' || 'montana-mac' }}
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-26' || 'montana-mac' }}
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
@@ -177,7 +177,7 @@ jobs:
   play:
     needs: plan
     if: needs.plan.outputs.play == 'true'
-    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-15' || 'montana-mac' }}
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-26' || 'montana-mac' }}
     timeout-minutes: 15
     environment: play
     permissions:

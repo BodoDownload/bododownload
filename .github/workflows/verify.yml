@@ -33,7 +33,7 @@ jobs:
             hosted: ubuntu-24.04-arm
           - platform: macOS
             montana: montana-mac
-            hosted: macos-15
+            hosted: macos-26
           - platform: Windows
             montana: montana-windows
             hosted: windows-2025

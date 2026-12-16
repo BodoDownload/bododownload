@@ -123,7 +123,7 @@ jobs:
   android:
     needs: version
     if: ${{ contains(needs.version.outputs.platforms, 'android') }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-15' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-26' }}
     timeout-minutes: 60
     env:
       TAG: ${{ needs.version.outputs.tag }}
@@ -229,7 +229,7 @@ jobs:
   macos:
     needs: version
     if: ${{ contains(needs.version.outputs.platforms, 'macos') }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-15' }}
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-26' }}
     timeout-minutes: 60
     env:
       TAG: ${{ needs.version.outputs.tag }}
@@ -599,7 +599,7 @@ jobs:
   publish:
     if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && needs.version.result == 'success' }}
     needs: [version, android, macos, windows, linux, extension]
-    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-15' || 'montana-mac' }}
+    runs-on: ${{ vars.CI_RUNNERS == 'github' && 'macos-26' || 'montana-mac' }}
     timeout-minutes: 10
     permissions:
       contents: write

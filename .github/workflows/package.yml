@@ -58,7 +58,8 @@ jobs:
         include:
           - package: macOS Apple Silicon DMG
             montana: montana-mac
-            hosted: xcode-27
+            # Nothing here uploads to the App Store, so it skips the scarce Xcode 27 Macs.
+            hosted: macos-26
             target: aarch64-apple-darwin
             bundle: dmg
             extension: dmg

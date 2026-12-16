@@ -1052,16 +1052,23 @@ async fn transfer_range(
         tokio::pin!(freed);
         freed.as_mut().enable();
         let ended = peers.ended();
+        let written = progress.written;
         let result = receive_range(engine, &url, segment, stop, &file, progress, peers).await;
         if let Err(error) = &result {
             peers.fallback(error);
         }
         // The server is refusing this range. If it is sending our others, it caps connections per
         // client: take the next slot one of ours frees instead of spending a retry, so the
-        // download settles at whatever the server allows.
-        if let Err(error @ Error::RetryStatus(429 | 503, delay)) = &result {
-            if retryable(error) && connection_capped(peers, ended, stop).await? {
-                if delay.is_some() {
+        // download settles at whatever the server allows. Some servers refuse with 429 or 503;
+        // others leave the extra connection unanswered or drop it before sending a byte.
+        let refused = match &result {
+            Err(error @ Error::RetryStatus(429 | 503, _)) => retryable(error),
+            Err(Error::Timeout | Error::Network) => progress.written == written,
+            _ => false,
+        };
+        if let Err(error) = &result {
+            if refused && connection_capped(peers, ended, stop).await? {
+                if matches!(error, Error::RetryStatus(_, Some(_))) {
                     // A free slot cannot shorten the server's explicit delay.
                     // Waiting for a slot still doesn't consume the retry budget.
                     wait_to_retry(0, error, stop).await?;

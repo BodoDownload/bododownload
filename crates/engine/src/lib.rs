@@ -33,6 +33,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const DEFAULT_CONNECTIONS: usize = 8;
+/// Some servers answer a request without a User-Agent with a short placeholder body
+/// (CacheFly sends 7 bytes instead of the file), so every request names the app.
+pub const USER_AGENT: &str = "BodoDownload (+https://bododownload.com)";
 /// The most connections one download may open. A server that refuses ranges still gets one.
 pub const MAX_CONNECTIONS: usize = 64;
 /// One download can use its full cap against a single server, with room left over for others.
@@ -186,6 +189,7 @@ impl Engine {
 
     fn http_client(h2_only: bool) -> Result<Client> {
         let builder = Client::builder()
+            .user_agent(USER_AGENT)
             .connect_timeout(Duration::from_secs(12))
             .read_timeout(Duration::from_secs(25))
             .pool_idle_timeout(Duration::from_secs(30))

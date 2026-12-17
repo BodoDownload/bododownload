@@ -1,18 +1,15 @@
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("rust")
 }
 
-val tauriProperties = Properties().apply {
-    val propFile = file("tauri.properties")
-    if (propFile.exists()) {
-        propFile.inputStream().use { load(it) }
-    }
-}
+val nativeRoot = file("../../../../crates/slint-app")
+val config = JsonSlurper().parse(file("../../../tauri.conf.json")) as Map<*, *>
+val releaseName = providers.gradleProperty("bodoVersion").getOrElse(config["version"] as String)
+val (major, minor, patch) = releaseName.split(".").map(String::toInt)
+require(major in 0..2100 && minor in 0..999 && patch in 0..999 && major * 1_000_000L + minor * 1000 + patch <= 2_100_000_000L)
 
 // The release (upload) key, from key.properties beside this file (gitignored; the release workflow
 // writes it from secrets and deletes it afterwards). Without the file the release build stays
@@ -26,6 +23,12 @@ val keyProperties = Properties().apply {
 
 android {
     compileSdk = 36
+    sourceSets.getByName("main") {
+        java.setSrcDirs(listOf(nativeRoot.resolve("mobile/android")))
+        jniLibs.setSrcDirs(listOf(layout.buildDirectory.dir("slint/jniLibs")))
+    }
+    flavorDimensions += "abi"
+    productFlavors { create("universal") { dimension = "abi" } }
     // CI signs every test build with the same debug key, so a new test APK installs over the
     // last one and keeps its data. Without it, Gradle's own debug key is new on each runner.
     val testKeystore = System.getenv("BODODOWNLOAD_DEBUG_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
@@ -55,8 +58,8 @@ android {
         applicationId = "com.bododownload.client"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = major * 1_000_000 + minor * 1000 + patch
+        versionName = releaseName
     }
     buildTypes {
         getByName("debug") {
@@ -89,30 +92,4 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
-    buildFeatures {
-        buildConfig = true
-    }
 }
-
-kotlin {
-    compilerOptions {
-        jvmTarget = JvmTarget.JVM_1_8
-    }
-}
-
-rust {
-    rootDirRel = "../../../"
-}
-
-dependencies {
-    implementation("androidx.webkit:webkit:1.14.0")
-    implementation("androidx.appcompat:appcompat:1.7.1")
-    implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.lifecycle:lifecycle-process:2.10.0")
-    testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.1.4")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
-}
-
-apply(from = file("tauri.build.gradle.kts"))

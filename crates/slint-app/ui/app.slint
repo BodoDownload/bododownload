@@ -1,0 +1,222 @@
+import { Flow, Icons, Curves } from "flow.slint";
+import { Session, Transfer, Section, Filter, Pending, Peer, Sent, Command } from "state.slint";
+import { Label, Action, Glyph, Pill } from "controls.slint";
+import { Tabs, TopBar, Hero, Paste } from "header.slint";
+import { Queue } from "queue.slint";
+import { Ready } from "ready.slint";
+import { SentJobs } from "devices.slint";
+import { Panels } from "panels.slint";
+import { BrowserOffer } from "offer.slint";
+import { UpdatePrompt } from "update.slint";
+import { Commands } from "commands.slint";
+export { Flow, Session, Transfer, Section, Filter, Pending, Peer, Sent, Command }
+
+export component App inherits Window {
+    title: "BodoDownload";
+    icon: @image-url("../../../design/brand/app-icon.svg");
+    background: Flow.t.wall;
+    default-font-family: "Geist";
+    default-font-size: 15px;
+    preferred-width: 1240px; preferred-height: 820px;
+    min-width: 300px; min-height: 320px;
+    private property <bool> phone: !Session.compact && self.width < 840px;
+    changed phone => { root.swap-layout(); Flow.phone = root.phone; }
+    private property <int> last-key: Session.key-press;
+    changed last-key => { key-timeout.restart(); }
+    key-timeout := Timer { running: Session.keyed; interval: 120ms; triggered => { Session.keyed = false; } }
+    function swap-layout() { Session.swapping = true; restore-motion.restart(); }
+    restore-motion := Timer { running: Session.swapping; interval: 34ms; triggered => { Session.swapping = false; } }
+    init => { Flow.phone = root.phone; keys.focus(); }
+    Timer { running: Session.browser-pending; interval: 300ms; triggered => { Session.browser("poll"); } }
+    Timer { running: Session.shared-link != "" && !Session.opened && !Session.busy;
+        interval: 100ms; triggered => { Session.open-shared(); } }
+    private property <bool> panel-open: Session.opened;
+    changed panel-open => { if (!panel-open) { keys.focus(); } }
+    private property <bool> ready-tab: Session.ready;
+    changed ready-tab => { root.swap-layout(); scroll.content-y = 0px; }
+    public function focus-queue() { keys.focus(); }
+
+    public function copy-link(value: string) {
+        copy.text = value;
+        copy.select-all();
+        copy.copy();
+        copy.text = "";
+    }
+    public function paste-link() {
+        clipboard.text = "";
+        clipboard.paste();
+        Session.link = clipboard.text;
+        clipboard.text = "";
+    }
+    clipboard := TextInput { width: 0; height: 0; single-line: true; }
+    copy := TextInput { width: 0; height: 0; read-only: true; }
+    if Session.compact: FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { Session.browser("cancel"); return accept; }
+            if (event.text == Key.Return) { Session.browser("accept"); return accept; }
+            return reject;
+        }
+        BrowserOffer {}
+    }
+    keys := FocusScope {
+        visible: !Session.compact;
+        key-pressed(event) => {
+            Session.keyboard-action();
+            if (Session.release-modal) {
+                if (event.text == Key.Escape && !Session.release-required) { Session.release-version = ""; }
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                if (Session.tracking) { Session.end-drag(true); }
+                else if (Session.opened) { Session.dismiss(); }
+                else { Session.act("clear",""); }
+                return accept;
+            }
+            if (Session.opened) { return reject; }
+            if (event.modifiers.control) {
+                if (event.text == "a") { Session.act("select-all",""); return accept; }
+                if (event.text == "n") { Session.options(); return accept; }
+                if (event.text == ",") { Session.show("Settings"); return accept; }
+                if (event.text == "l") { Session.tab(false); paste.focus(); return accept; }
+                if (event.text == "f") { Session.tab(true); ready.search(); return accept; }
+            }
+            if (Session.chosen > 0 && (event.text == Key.Delete || event.text == Key.Backspace)) {
+                Session.act("delete",""); return accept;
+            }
+            if (Session.chosen > 0 && event.text == " ") { Session.act("toggle-bulk",""); return accept; }
+            return reject;
+        }
+        Rectangle {
+            x: root.safe-area-insets.left; y: root.safe-area-insets.top;
+            width: parent.width - root.safe-area-insets.left - root.safe-area-insets.right;
+            height: parent.height - root.safe-area-insets.top - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
+            property <length> bar-height: Flow.phone ? 0px : 72px;
+            property <length> list-top: Session.ready ? ready.absolute-position.y + ready.rows-top :
+                queue.absolute-position.y + queue.pending-height;
+            property <length> list-left: page.absolute-position.x;
+            property <length> list-right: page.absolute-position.x + page.width;
+            changed list-top => { Session.row-origin = self.list-top; }
+            changed list-left => { Session.row-left = self.list-left; }
+            changed list-right => { Session.row-right = self.list-right; }
+            init => {
+                Session.row-origin = self.list-top;
+                Session.row-left = self.list-left;
+                Session.row-right = self.list-right;
+            }
+            Timer {
+                running: Session.dragging;
+                interval: 16ms;
+                triggered => {
+                    if (Session.drag-y < scroll.absolute-position.y + scroll.top-edge + 56px) {
+                        scroll.content-y = min(0px,scroll.content-y + 18px * min(1,(scroll.absolute-position.y + scroll.top-edge + 56px - Session.drag-y) / 56px));
+                    } else if (Session.drag-y > scroll.absolute-position.y + scroll.height - 56px) {
+                        scroll.content-y = max(scroll.height - scroll.content-height,scroll.content-y -
+                            18px * min(1,(Session.drag-y - scroll.absolute-position.y - scroll.height + 56px) / 56px));
+                    } else { return; }
+                    Session.drag-to(Session.drag-x,Session.drag-y);
+                }
+            }
+            scroll := Flickable {
+                interactive: !Session.dragging;
+                property <length> top-edge: parent.bar-height;
+                y: 0px; height: parent.height;
+                width: parent.width; content-width: self.width;
+                content-height: max(self.height, page.y + page.height + (Flow.phone ? 120px : 140px));
+                if !Flow.phone: TouchArea {
+                    width: scroll.width; height: scroll.content-height; y: 0;
+                    pointer-event(e) => { Session.mouse(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                }
+                page := Rectangle {
+                    x: (scroll.width - self.width) / 2; y: scroll.top-edge + (Flow.phone ? 14px : 10px);
+                    width: Flow.phone ? scroll.width - 32px : min(scroll.width, Session.ready ? 1180px : 880px) - 48px;
+                    height: Session.ready ? ready.height : queue.y + queue.height;
+                    private property <length> gap: Flow.phone ? 22px : 28px;
+                    hero-size := Hero { y: 0; visible: !Session.ready; }
+                    paste := Paste { y: hero-size.height + page.gap; visible: !Session.ready; }
+                    remote := SentJobs { y: paste.y + paste.height + page.gap; visible: !Session.ready; }
+                    queue := Queue { y: remote.y + remote.height; visible: !Session.ready; }
+                    ready := Ready { y: 0; visible: Session.ready; }
+                }
+            }
+            if !Flow.phone: TopBar { y: 0; scrolled: scroll.content-y < 0px; }
+            if Flow.phone: Rectangle {
+                y: parent.height - 120px; height: 120px;
+                if Flow.t.glass == 0px: Rectangle {
+                    background: @linear-gradient(0deg, Flow.t.bg 35%, Flow.t.bg.with-alpha(0) 100%);
+                }
+                Tabs {
+                    private property <float> rise: Session.chosen == 0 ? 1 : 0;
+                    animate rise { duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.toast; easing: Curves.ease-toast; }
+                    y: 44px + (Flow.reduced ? 0px : (1 - rise) * 1.4 * self.height);
+                    opacity: rise; visible: rise > 0; width: parent.width - 28px;
+                    drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047; }
+            }
+            selection := Rectangle {
+                private property <float> progress: Session.chosen > 0 ? 1 : 0;
+                animate progress { duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.toast; easing: Curves.ease-toast; }
+                visible: progress > 0; opacity: progress;
+                width: min(400px, parent.width - 28px, 230px + (Session.selected-pause ? 44px : 0px) + (Session.selected-resume ? 44px : 0px));
+                height: 62px;
+                y: parent.height - self.height - (Flow.phone ? 14px : 28px) + (Flow.reduced ? 0px : (1 - progress) * 1.4 * self.height);
+                border-radius: 31px; background: Flow.t.chrome;
+                drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047;
+                Action { x: 7px; tint: Flow.t.on-chrome; height: 44px; label: "Clear selection"; icon: Icons.close;
+                    clicked => { Session.act("clear",""); } }
+                Action { x: 53px; width: pause.x - 55px; height: 44px; icon: Icons.select-all; tint: Flow.t.on-chrome;
+                    tabular: true; caption: Session.chosen + " selected"; label: "Select all"; clicked => { Session.act("select-all",""); } }
+                pause := Action { x: resume.x - self.width; width: Session.selected-pause ? 44px : 0px; visible: Session.selected-pause;
+                    height: 44px; label: "Pause selected"; icon: Icons.pause; tint: Flow.t.on-chrome;
+                    clicked => { Session.act("pause-selected",""); } }
+                resume := Action { x: remove.x - self.width; width: Session.selected-resume ? 44px : 0px; visible: Session.selected-resume;
+                    height: 44px; label: "Resume selected"; icon: Icons.play; tint: Flow.t.on-chrome;
+                    clicked => { Session.act("resume-selected",""); } }
+                remove := Action { x: parent.width - 51px; height: 44px; label: "Delete selected"; icon: Icons.trash;
+                    tint: Flow.t.on-chrome; clicked => { Session.act("delete",""); } }
+            }
+            Rectangle {
+                private property <float> active: Session.dragging && Session.paint-id == "" ? 1 : 0;
+                animate active { duration: Flow.reduced ? 0ms : Flow.press; easing: Curves.ease-out; }
+                visible: active > 0; opacity: active;
+                x: min(Session.start-x,Session.drag-x) - parent.absolute-position.x;
+                y: min(Session.start-y + Session.row-origin,Session.drag-y) - parent.absolute-position.y;
+                width: abs(Session.start-x - Session.drag-x); height: abs(Session.start-y + Session.row-origin - Session.drag-y);
+                border-radius: 6px; border-width: 1px; border-color: Flow.t.accent; background: Flow.t.accent.with-alpha(0.14);
+            }
+            Panels {}
+            Commands {}
+            toast := Rectangle {
+                private property <string> content;
+                private property <string> message: Session.message;
+                changed message => { if (self.message != "") { self.content = self.message; } }
+                private property <float> showing: Session.message != "" ? 1 : 0;
+                animate showing { duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.toast; easing: Curves.ease-toast; }
+                opacity: showing; visible: showing > 0;
+                width: min(parent.width * 0.92, 480px, measure.preferred-width + (Session.undo ? 136px : 64px));
+                height: 52px; border-radius: 26px; background: Flow.t.chrome;
+                y: parent.height - self.height - (Flow.phone ? 90px : 28px) + (Flow.reduced ? 0px : (1 - showing) * 1.4 * self.height);
+                Glyph { x: 16px; source: Icons.info; colorize: Flow.t.accent; }
+                measure := Label { visible: false; text: toast.content; font-size: 14px; }
+                notice := Label { x: 46px; width: parent.width - (Session.undo ? 124px : 60px); height: parent.height;
+                    color: Flow.t.on-chrome; font-size: 14px; text: toast.content; wrap: word-wrap; }
+                if Session.undo: Pill { x: parent.width - 76px; width: 68px; caption: "Undo"; tint: Flow.t.on-chrome;
+                    clicked => { Session.act("undo",""); } }
+            }
+            UpdatePrompt { }
+            if !Flow.phone: Rectangle {
+                private property <string> message: Session.tooltip;
+                private property <string> content;
+                changed message => { if (self.message != "") { self.content = self.message; } }
+                private property <float> shown: message == "" ? 0 : 1;
+                animate shown { duration: Flow.tooltip; easing: Curves.ease-out; }
+                visible: shown > 0; opacity: shown;
+                transform-scale: Flow.reduced ? 1 : 0.97 + 0.03 * shown;
+                width: min(parent.width - 16px, tip.preferred-width + 18px); height: 26px;
+                x: clamp(Session.tip-x - self.width / 2, 8px, parent.width - self.width - 8px);
+                y: Session.tip-y + self.height > parent.height ? Session.tip-y - 78px : Session.tip-y;
+                background: Flow.t.chrome; border-radius: 8px;
+                tip := Label { width: parent.width - 18px; text: parent.content; color: Flow.t.on-chrome; font-weight: 600; font-size: 12px; }
+            }
+        }
+    }
+}

@@ -12,7 +12,7 @@ apk=${1:-}
 
 package=com.bododownload.client
 launcher="$package/.MainActivity"
-launcher_full="$package/$package.MainActivity"
+launcher_full="$package/com.bododownload.client.slint.DownloadActivity"
 
 device() {
   adb -s "$ANDROID_SERIAL" "$@"
@@ -50,13 +50,13 @@ foreground_pid() {
   pid="$(device shell pidof "$package" | tr -d '\r')" || return 1
   [[ $pid =~ ^[0-9]+$ ]] || return 1
   activities="$(device shell dumpsys activity activities)" || return 1
-  awk -v short="$launcher" -v full="$launcher_full" '
+  awk -v short="$launcher" -v full="$launcher_full" -v relative="$package/.slint.DownloadActivity" '
     /topResumedActivity=/ {
       has_top = 1
-      if (index($0, " " short " ") || index($0, " " full " ")) top = 1
+      if (index($0, " " short " ") || index($0, " " full " ") || index($0, " " relative " ")) top = 1
     }
     /mResumedActivity[:=]/ {
-      if (index($0, " " short " ") || index($0, " " full " ")) resumed = 1
+      if (index($0, " " short " ") || index($0, " " full " ") || index($0, " " relative " ")) resumed = 1
     }
     END { exit !(has_top ? top : resumed) }
   ' <<< "$activities" || return 1

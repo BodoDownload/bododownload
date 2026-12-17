@@ -1,0 +1,176 @@
+import { Flow, Icons, Curves } from "flow.slint";
+import { Session } from "state.slint";
+import { Label, Glyph, Action, Field } from "controls.slint";
+
+export component Tabs inherits Rectangle {
+    in property <color> fill: Flow.fill;
+    height: Flow.phone ? 62px : 44px;
+    background: Flow.phone ? Flow.t.chrome : root.fill;
+    border-radius: self.height / 2;
+    width: 134px + (Session.total >= 100 ? 2 : Session.total >= 10 ? 1 : 0) * 8px;
+    property <length> extra: !Flow.phone && Session.total >= 10 && Session.complete < 10 ? 4px : 0px;
+    property <length> tab-width: (self.width - (Flow.phone ? 70px : 12px)) / 2;
+    for ready[i] in [false, true]: Action {
+        x: (Flow.phone ? 7px : 4px) + i * (parent.tab-width + parent.extra + 4px);
+        height: Flow.phone ? 48px : 36px;
+        width: parent.tab-width + (ready ? -parent.extra : parent.extra);
+        icon: ready ? Icons.check : Icons.list; icon-size: Flow.phone ? 19px : 17px;
+        tabular: true; caption: ready ? Session.complete : Session.total;
+        tip: ready ? "Ready" : "Downloads";
+        label: self.tip + ", " + self.caption;
+        base: Session.ready == ready ? (Flow.phone ? Flow.t.on-chrome : Flow.t.chrome) : transparent;
+        tint: Flow.phone ? (Session.ready == ready ? Flow.t.chrome : Flow.t.on-chrome.with-alpha(0.58)) :
+            (Session.ready == ready ? Flow.t.on-chrome : Flow.t.secondary);
+        hoverable: false;
+        clicked => { Session.tab(ready); }
+    }
+    if Flow.phone: Action {
+        x: parent.width - 55px; height: 48px; icon: Icons.settings; icon-size: 20px;
+        tint: Flow.t.on-chrome.with-alpha(0.58); label: "Settings";
+        clicked => { Session.show("Settings"); }
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in property <bool> scrolled;
+    private property <color> fill: scrolled || Flow.t.glass > 0px ? Flow.fill : Flow.t.bar-fill;
+    height: 72px;
+    background: !scrolled || Flow.t.glass > 0px ? transparent : Flow.t.bg.with-alpha(0.84);
+    backdrop-blur: scrolled ? 14px : 0px;
+    TouchArea { }
+    Tabs { x: 24px; fill: root.fill; }
+    if Session.sample: Rectangle {
+        x: parent.width - self.width - (Session.active > 0 ? 162px : 116px);
+        width: tag.preferred-width + 20px; height: 28px; border-radius: 14px; background: root.fill;
+        tag := Label { text: "Preview · sample data"; color: Flow.t.mute; font-weight: 600; font-size: 12px; }
+    }
+    if Session.active > 0: Action {
+        x: parent.width - 152px; icon: Icons.pause; label: "Pause all"; base: root.fill;
+        clicked => { Session.act("pause-all", ""); }
+    }
+    Action { x: parent.width - 106px; icon: Icons.select-all; label: "Select all"; base: root.fill;
+        clicked => { Session.act("select-all", ""); } }
+    Action { x: parent.width - 60px; icon: Icons.settings; label: "Settings"; base: root.fill;
+        clicked => { Session.show("Settings"); } }
+}
+
+component Stat inherits Rectangle {
+    in property <image> icon;
+    in property <string> value;
+    in property <bool> narrow;
+    width: value == "" ? 0px : name.preferred-width + (Flow.phone ? narrow ? 34px : 42px : 30px);
+    height: Flow.phone ? 30px : 24px;
+    visible: value != "";
+    background: Flow.phone ? Flow.wall-fill : transparent;
+    border-radius: 15px;
+    Glyph { x: Flow.phone ? root.narrow ? 7px : 11px : 4px; size: Flow.phone ? 14px : 16px; source: root.icon; colorize: Flow.t.secondary; }
+    name := Label { x: Flow.phone ? root.narrow ? 27px : 31px : 26px; font-size: root.narrow ? 13px : 14px; color: Flow.t.secondary;
+        font-family: "Geist Tabular"; text: root.value; height: parent.height; }
+}
+
+export component Hero inherits Rectangle {
+    private property <length> mark: Flow.phone ? 72px : 96px;
+    private property <length> inset: Flow.phone ? 4px : 8px;
+    private property <length> title-x: mark + (Flow.phone ? 16px : 20px);
+    private property <bool> has-stats: Flow.phone ? Session.total > 0 : Session.bars.length > 0;
+    private property <length> available: max(1px, self.width - title-x - (Flow.phone && Session.bars.length > 0 ? 60px : 0px));
+    private property <length> head: min(Flow.phone ? 64px : 88px, available / Session.headline-em);
+    height: inset + mark + (has-stats ? (Flow.phone ? 46px : 40px) : 0px)
+            + (Flow.phone && Session.bars.length > 0 ? 26px : 0px);
+    animate height { duration: Session.swapping || Flow.reduced ? 0ms : Flow.row-enter; easing: Curves.ease-out; }
+    Image {
+        x: 0; y: root.inset; width: root.mark; height: root.mark; image-fit: contain;
+        source: Flow.t.mono ? @image-url("../../../design/brand/app-icon-mono.svg") : @image-url("../../../design/brand/app-icon.svg");
+        accessible-label: "BodoDownload";
+    }
+    word := Label {
+        x: root.title-x; y: root.inset - self.font-size * 0.145;
+        font-size: Flow.phone ? 14px : 18px; height: self.font-size;
+        text: "Bodo"; font-weight: 700; letter-spacing: -0.025 * self.font-size;
+    }
+    Label {
+        x: word.x + word.preferred-width; y: word.y; font-size: word.font-size; height: word.height;
+        text: "Download"; letter-spacing: word.letter-spacing; color: Flow.t.ink.with-alpha(0.55);
+    }
+    big := Label {
+        font-family: "Geist Tabular";
+        x: root.title-x - root.head * 0.047; y: root.inset + root.mark - root.head * 0.862 + (Flow.phone ? 0px : 1px);
+        height: root.head; text: Session.headline; font-size: root.head; letter-spacing: -0.045 * root.head;
+        font-weight: 600;
+    }
+    Label {
+        x: big.x + big.preferred-width + self.font-size * 0.26;
+        y: root.inset + root.mark - self.font-size * 0.855;
+        font-size: root.head * 0.4; height: self.font-size; letter-spacing: -0.02 * self.font-size;
+        color: Flow.t.secondary; text: Session.unit;
+    }
+    if !Flow.phone && Session.history.length > 4: Rectangle {
+        x: parent.width - 120px; y: root.mark + root.inset - 36px; width: 120px; height: 36px;
+        opacity: 0.7;
+        for point[i] in Session.history: Rectangle {
+            property <float> next: Session.history[min(i + 1, Session.history.length - 1)];
+            property <length> dx: parent.width / max(1, Session.history.length - 1);
+            property <length> dy: (point - next) * 32px;
+            visible: i + 1 < Session.history.length;
+            x: i * dx; y: 34px - point * 32px;
+            height: 1.6px; width: Math.sqrt((dx / 1px) * (dx / 1px) + (dy / 1px) * (dy / 1px)) * 1px;
+            transform-origin: {x: 0px, y: 0px};
+            transform-rotation: Math.atan(dy / dx);
+            background: Flow.t.ink;
+        }
+    }
+    if Flow.phone && Session.bars.length > 0: Action {
+        x: parent.width - 44px; y: 18px; height: 44px;
+        icon: Session.pausable ? Icons.pause : Icons.play; icon-size: 20px;
+        label: Session.pausable ? "Pause everything" : "Resume everything";
+        base: Flow.t.chrome; tint: Flow.t.on-chrome;
+        clicked => { Session.act(Session.pausable ? "pause-all" : "resume-all", ""); }
+    }
+    if has-stats: Rectangle {
+        x: Flow.phone ? 0px : root.title-x - 4px; y: root.inset + root.mark + 16px;
+        height: Flow.phone ? 30px : 24px;
+        property <length> gap: Flow.phone ? 6px : 16px;
+        a := Stat { x: 0; icon: Icons.clock; value: Session.clock; narrow: root.width < 326px; }
+        b := Stat { x: a.width == 0px ? 0px : a.width + parent.gap; icon: Icons.gauge; value: Session.rate; narrow: root.width < 326px; }
+        c := Stat { x: b.x + (b.width == 0px ? 0px : b.width + parent.gap); icon: Icons.down;
+            narrow: root.width < 326px; value: Flow.phone && Session.active == 0 ? Session.unfinished-left : Session.left; }
+        if Flow.phone && Session.active == 0: Stat {
+            x: c.width == 0px ? 0px : c.width + parent.gap;
+            icon: Session.bars.length > 0 ? Icons.stack : Icons.check;
+            value: Session.bars.length > 0 ? Session.bars.length : Session.complete;
+        }
+    }
+    if Flow.phone && Session.bars.length > 0: Rectangle {
+        y: parent.height - 10px; height: 10px; border-radius: 5px; clip: true;
+        HorizontalLayout {
+            spacing: 2px;
+            for item in Session.bars: Rectangle {
+                horizontal-stretch: item.weight;
+                background: Flow.wall-fill;
+                Rectangle {
+                    x: 0; width: parent.width * item.fraction;
+                    clip: true;
+                    background: item.state == "Failed" ? Flow.t.danger : item.state == "Paused" ? transparent : Session.kind-color(item.kind);
+                    if item.state == "Paused": Image { x: 0; y: 0; width: 1024px; height: 10px;
+                        colorize: Session.kind-color(item.kind); source: Icons.small-stripes; }
+                    animate width { duration: Flow.reduced ? 0ms : 1000ms; easing: linear; }
+                }
+            }
+        }
+    }
+}
+
+export component Paste inherits Field {
+    backdrop-blur: Flow.t.glass;
+    height: Flow.phone ? 52px : 56px; border-radius: 28px;
+    value <=> Session.link;
+    hint: "Paste a link"; pad: 48px; trailing: 110px;
+    submitted => { Session.quick-add(); }
+    Glyph { x: 18px; source: Icons.link; colorize: Flow.t.mute; }
+    Action { x: parent.width - 98px; icon: Icons.dots; label: "More download options";
+        clicked => { Session.options(); } }
+    Action { x: parent.width - 50px; height: 44px; icon-size: 20px;
+        icon: Icons.down; label: "Download"; enabled: Session.link != "" && !Session.busy;
+        base: Flow.t.accent; tint: Flow.t.on-accent; hoverable: false;
+        clicked => { Session.quick-add(); } }
+}

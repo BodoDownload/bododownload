@@ -1,0 +1,144 @@
+import { Flow, Icons, Curves } from "flow.slint";
+import { Session } from "state.slint";
+import { Glyph, Label } from "controls.slint";
+
+export component Commands inherits Rectangle {
+    private property <bool> showing: Session.opened && Session.panel == "Actions";
+    private property <bool> bulk: !Flow.phone && Session.chosen > 1 && Session.detail.selected;
+    private property <int> count: Session.commands.length;
+    private property <int> current: 0;
+    private property <float> progress: showing ? 1 : 0;
+    private property <length> offset: 0px;
+    animate progress {
+        duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.phone ? Flow.sheet : Flow.menu;
+        easing: Flow.phone ? Curves.ease-drawer : Curves.ease-out;
+    }
+    animate offset { duration: grab.pressed || Flow.reduced ? 0ms : Flow.sheet; easing: Curves.ease-drawer; }
+    changed showing => {
+        if (showing) { root.current = 0; root.offset = 0px; keys.focus(); }
+    }
+    visible: progress > 0 || showing;
+    function choose(i: int) {
+        if (root.showing && i >= 0 && i < root.count) {
+            Session.dismiss();
+            Session.act(Session.commands[i].key, root.bulk ? "" : Session.detail.id);
+        }
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (!root.showing) { return reject; }
+            Session.keyboard-action();
+            if (e.text == Key.Escape) { Session.dismiss(); }
+            else if (e.text == Key.Return || e.text == " ") { root.choose(root.current); }
+            else if (e.text == Key.DownArrow || e.text == Key.RightArrow || e.text == Key.Tab) {
+                root.current = mod(root.current + 1,root.count);
+            } else if (e.text == Key.UpArrow || e.text == Key.LeftArrow) {
+                root.current = mod(root.current + root.count - 1,root.count);
+            } else { return reject; }
+            return accept;
+        }
+    }
+    Rectangle {
+        background: Flow.phone ? #00000047 : transparent;
+        opacity: root.progress * clamp(1 - root.offset / menu.height,0,1);
+        TouchArea { enabled: root.showing; clicked => { Session.dismiss(); } }
+    }
+    menu := Rectangle {
+        private property <bool> left: Session.menu-x + self.width > parent.width - 8px;
+        private property <bool> up: Session.menu-y + self.height > parent.height - 8px;
+        private property <length> pad: Flow.phone ? 20px : 6px;
+        width: Flow.phone ? parent.width : 252px;
+        height: Flow.phone ? 164px : 51px + root.count * 34px;
+        x: Flow.phone ? 0px : max(8px, Session.menu-x - (left ? self.width : 0px));
+        y: Flow.phone ? parent.height - self.height * (Flow.reduced ? 1 : root.progress) + root.offset * root.progress :
+            max(8px, Session.menu-y - (up ? self.height : 0px));
+        background: Flow.t.sheet;
+        border-radius: Flow.phone ? 28px : 14px;
+        border-bottom-left-radius: Flow.phone ? 0px : 14px;
+        border-bottom-right-radius: Flow.phone ? 0px : 14px;
+        drop-shadow-blur: Flow.phone ? 40px : 32px;
+        drop-shadow-offset-y: Flow.phone ? -12px : 12px;
+        drop-shadow-color: Flow.phone ? #00000029 : #0000002e;
+        opacity: Flow.phone && !Flow.reduced ? 1 : root.progress;
+        transform-origin: { x: left ? self.width : 0px, y: up ? self.height : 0px };
+        transform-scale: Flow.phone || Flow.reduced ? 1 : 0.96 + root.progress * 0.04;
+        TouchArea {}
+        if Flow.phone: Rectangle { y: 10px; width: 36px; height: 5px; border-radius: 3px; background: Flow.hover; }
+        Label {
+            x: Flow.phone ? 20px : 16px; y: Flow.phone ? 25px : 6px;
+            width: parent.width - 2 * self.x; height: 28px;
+            text: root.bulk ? Session.chosen + " selected" : Session.detail.title + Session.detail.tail;
+            font-weight: 600; font-size: Flow.phone ? 13px : 12px; color: Flow.t.mute;
+            horizontal-alignment: Flow.phone ? center : TextHorizontalAlignment.left;
+        }
+        grab := TouchArea {
+            enabled: Flow.phone && root.showing;
+            y: 0; height: 62px;
+            private property <duration> last-time;
+            private property <float> velocity;
+            moved => {
+                if (self.pressed) {
+                    self.velocity = ((self.mouse-y - self.pressed-y)/1px) / max(1,(animation-tick() - self.last-time) / 1ms);
+                    self.last-time = animation-tick();
+                    root.offset = max(0px,root.offset + self.mouse-y - self.pressed-y);
+                }
+            }
+            changed pressed => {
+                if (self.pressed) { self.last-time = animation-tick(); self.velocity = 0; }
+                else {
+                    if (root.offset > menu.height * Curves.sheet-dismiss-ratio ||
+                        (root.offset > 8px && self.velocity > Curves.sheet-fling-px-per-ms && animation-tick() - self.last-time < 80ms)) { Session.dismiss(); }
+                    else { root.offset = 0px; }
+                }
+            }
+        }
+        if !Flow.phone: Rectangle {
+            y: parent.height - 46px; height: 1px; width: parent.width - 28px; background: Flow.line;
+        }
+        for action[i] in Session.commands: Rectangle {
+            private property <bool> danger: action.key == "delete";
+            width: Flow.phone ? (menu.width - 2 * menu.pad + 12px) / max(1,root.count) - 12px : menu.width - 12px;
+            height: Flow.phone ? 72px : 34px;
+            x: menu.pad + (Flow.phone ? (self.width + 12px) * i : 0px);
+            y: Flow.phone ? 62px : 34px + i * 34px + (danger ? 11px : 0px);
+            border-radius: 8px;
+            background: !Flow.phone && (touch.has-hover || (Flow.keyboard && root.current == i)) ? Flow.fill : transparent;
+            accessible-role: button; accessible-label: action.label;
+            accessible-action-default => { root.choose(i); }
+            Rectangle {
+                x: Flow.phone ? (parent.width - self.width)/2 : 10px;
+                y: Flow.phone ? 0px : 8.5px;
+                width: Flow.phone ? 44px : 17px; height: self.width; border-radius: self.width / 2;
+                background: !Flow.phone ? transparent : parent.danger ? Flow.t.tint : Flow.fill;
+                transform-scale: touch.pressed && !Flow.reduced ? 0.95 : 1;
+                animate transform-scale { duration: Flow.press; easing: Curves.ease-out; }
+                Glyph {
+                    colorize: action.key == "delete" ? Flow.t.danger-ink : Flow.t.ink;
+                    size: Flow.phone ? 20px : 17px;
+                    source: action.key == "pause" || action.key == "pause-selected" ? Icons.pause :
+                        action.key == "resume" || action.key == "resume-selected" ? (action.label == "Retry" ? Icons.retry : Icons.play) :
+                        action.key == "fresh" ? Icons.link : action.key == "delete" ? Icons.trash :
+                        action.key == "front" ? Icons.to-front : action.key == "back" ? Icons.to-back :
+                        action.key == "details" ? Icons.info : action.key == "copy" ? Icons.copy :
+                        action.key == "reveal" ? (Session.mobile-storage ? Icons.save : Icons.folder) : Icons.circle-check;
+                }
+            }
+            Label {
+                x: Flow.phone ? -5px : 37px; y: Flow.phone ? 50px : 0px;
+                width: Flow.phone ? parent.width + 10px : parent.width - 48px;
+                height: Flow.phone ? 16px : parent.height;
+                text: action.label; font-size: Flow.phone ? 11px : 14px; font-weight: Flow.phone ? 600 : 500;
+                horizontal-alignment: Flow.phone ? center : TextHorizontalAlignment.left;
+                color: parent.danger && !Flow.phone ? Flow.t.danger-ink : Flow.t.ink;
+            }
+            if !Flow.phone: Label {
+                x: parent.width - self.preferred-width - 10px; text: action.shortcut;
+                font-size: 12px; color: Flow.t.mute;
+            }
+            touch := TouchArea {
+                enabled: root.showing; mouse-cursor: pointer;
+                clicked => { Flow.keyboard = false; root.choose(i); }
+            }
+        }
+    }
+}

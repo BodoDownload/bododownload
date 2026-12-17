@@ -80,18 +80,7 @@ pub(super) async fn stage(
     Ok(true)
 }
 
-// A single atomic rename publishes both the signed metadata and the bytes.
-// JSON escaping guarantees a one-line header, even for formatted manifests.
-fn persist(directory: &Path, feed: &Feed, package: &[u8]) -> Result<()> {
-    fs::create_dir_all(directory)?;
-    let mut file = NamedTempFile::new_in(directory)?;
-    serde_json::to_writer(&mut file, feed)?;
-    file.write_all(b"\n")?;
-    file.write_all(package)?;
-    file.as_file().sync_all()?;
-    file.persist(directory.join("pending"))?;
-    Ok(())
-}
+include!("persist.rs");
 
 fn take_pending(directory: &Path) -> Result<Option<(Feed, Vec<u8>)>> {
     let path = directory.join("pending");
@@ -120,9 +109,7 @@ fn take_pending(directory: &Path) -> Result<Option<(Feed, Vec<u8>)>> {
 
 // Called before the queue, LAN handoff or any transfers start. No network here.
 pub(super) fn install_pending(app: &AppHandle) -> Result<()> {
-    if !supported()
-        || crate::browser_host::offer_from_args(&std::env::args().collect::<Vec<_>>()).is_some()
-    {
+    if !supported() || std::env::args_os().any(|arg| arg == "--browser-offer") {
         return Ok(());
     }
     let Some(key) = KEY.filter(|key| !key.is_empty()) else {

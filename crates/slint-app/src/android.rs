@@ -1,0 +1,206 @@
+//! Keep JNI work out of Slint bindings. The service receives worker completion
+//! even when Android suspends the window's event loop.
+use crate::{links, platform, App, Session};
+use bododownload_engine::{DownloadErrorCode, DownloadState, Engine};
+use jni::{
+    objects::{GlobalRef, JClass, JObject, JString},
+    JNIEnv, JavaVM,
+};
+use slint::ComponentHandle;
+use std::{cell::RefCell, sync::Arc};
+
+struct Activity {
+    vm: JavaVM,
+    object: GlobalRef,
+}
+thread_local! {
+    static WINDOW:RefCell<Option<slint::Weak<App>>>=const{RefCell::new(None)};
+    static ACTIVITY:RefCell<Option<Arc<Activity>>>=const{RefCell::new(None)};
+}
+impl Activity {
+    fn current() -> Result<Self, Box<dyn std::error::Error>> {
+        platform::ANDROID.with(|slot| {
+            let app = slot.borrow();
+            let app = app.as_ref().ok_or("Android activity unavailable")?;
+            // Both pointers are supplied by android-activity. Keep a separate
+            // global reference for tasks that can outlive a single JNI call.
+            let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
+            let obj = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+            let object = vm.attach_current_thread()?.new_global_ref(&obj)?;
+            Ok(Self { vm, object })
+        })
+    }
+    fn dispatch(&self, cmd: &str, value: &str) {
+        let Ok(mut env) = self.vm.attach_current_thread() else {
+            return;
+        };
+        let result = env.with_local_frame(6, |env| -> jni::errors::Result<()> {
+            let c = env.new_string(cmd)?;
+            let v = env.new_string(value)?;
+            env.call_method(
+                &self.object,
+                "dispatch",
+                "(Ljava/lang/String;Ljava/lang/String;)V",
+                &[(&c).into(), (&v).into()],
+            )?;
+            Ok(())
+        });
+        if result.is_err() {
+            let _ = env.exception_clear();
+        }
+    }
+}
+#[cfg(feature = "production")]
+pub fn installed_from_play() -> bool {
+    let Ok(activity) = Activity::current() else {
+        return false;
+    };
+    let Ok(mut env) = activity.vm.attach_current_thread() else {
+        return false;
+    };
+    env.call_method(&activity.object, "installedFromPlay", "()Z", &[])
+        .and_then(|v| v.z())
+        .unwrap_or(false)
+}
+
+pub fn motion() -> bool {
+    let Ok(activity) = Activity::current() else {
+        return false;
+    };
+    let Ok(mut env) = activity.vm.attach_current_thread() else {
+        return false;
+    };
+    env.call_method(&activity.object, "reduceMotion", "()Z", &[])
+        .and_then(|value| value.z())
+        .unwrap_or(false)
+}
+pub fn dispatch(cmd: &str, value: &str) {
+    ACTIVITY.with(|cell| {
+        if let Some(activity) = cell.borrow().as_ref() {
+            activity.dispatch(cmd, value)
+        }
+    });
+}
+pub fn connect(
+    app: &App,
+    engine: Engine,
+) -> Result<tokio::task::JoinHandle<()>, Box<dyn std::error::Error>> {
+    let activity = Arc::new(Activity::current()?);
+    WINDOW.with(|cell| cell.replace(Some(app.as_weak())));
+    ACTIVITY.with(|cell| cell.replace(Some(activity.clone())));
+    activity.dispatch("attach", "");
+    let mut events = engine.transfer_events();
+    Ok(tokio::spawn(async move {
+        loop {
+            let event = match events.recv().await {
+                Ok(event) => event,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            };
+            if !engine.has_running_transfers() {
+                activity.dispatch("active", "no");
+            }
+            let cmd = match event.state {
+                DownloadState::Completed => "Download finished",
+                DownloadState::Failed
+                    if engine.download(&event.id).is_ok_and(|d| {
+                        d.error_code == Some(DownloadErrorCode::LinkRefreshRequired)
+                    }) =>
+                {
+                    "Download needs a fresh link"
+                }
+                DownloadState::Failed => "Download failed",
+                _ => continue,
+            };
+            activity.dispatch(cmd, &event.file_name);
+        }
+    }))
+}
+pub fn disconnect() {
+    ACTIVITY.with(|cell| cell.replace(None));
+    WINDOW.with(|cell| cell.replace(None));
+}
+#[no_mangle]
+pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    action: JString<'_>,
+    value: JString<'_>,
+) {
+    let Ok(cmd) = env.get_string(&action).map(String::from) else {
+        return;
+    };
+    let Ok(text) = env.get_string(&value).map(String::from) else {
+        return;
+    };
+    let _ = slint::invoke_from_event_loop(move || {
+        WINDOW.with(|cell| {
+            let Some(app) = cell.borrow().as_ref().and_then(|w| w.upgrade()) else {
+                return;
+            };
+            let s = app.global::<Session>();
+            match cmd.as_str() {
+                "share" if links::valid(&text) => {
+                    s.set_shared_link(text.into());
+                    s.invoke_open_shared();
+                }
+                "scanned" => crate::network::scanned(&app, text),
+                "timeout" => s.invoke_act("pause-all".into(), "".into()),
+                "back" if s.get_release_modal() => {
+                    if !s.get_release_required() {
+                        s.set_release_version("".into());
+                    }
+                }
+                "back" if s.get_opened() => s.invoke_dismiss(),
+                "back" if s.get_chosen() > 0 => s.invoke_act("clear".into(), "".into()),
+                "back" if s.get_ready() => s.invoke_tab(false),
+                "back" => dispatch("background", ""),
+                _ => (),
+            }
+        })
+    });
+}
+
+// The camera worker invokes this synchronously while its Image is open. Copy
+// the luminance rows without padding and release the JNI view before returning.
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_bododownload_client_slint_ScanActivity_decode(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    data: jni::objects::JByteBuffer<'_>,
+    width: i32,
+    height: i32,
+    stride: i32,
+) -> jni::sys::jstring {
+    let read = || -> Option<jni::sys::jstring> {
+        if !(1..=1280).contains(&width)
+            || !(1..=960).contains(&height)
+            || !(width..=8192).contains(&stride)
+        {
+            return None;
+        }
+        let (w, h, pitch) = (width as usize, height as usize, stride as usize);
+        let bytes = (h - 1) * pitch + w;
+        if env.get_direct_buffer_capacity(&data).ok()? < bytes {
+            return None;
+        }
+        let ptr = env.get_direct_buffer_address(&data).ok()?;
+        let plane = unsafe { std::slice::from_raw_parts(ptr, bytes) };
+        let mut luma = Vec::with_capacity(w * h);
+        for row in plane.chunks(pitch) {
+            luma.extend_from_slice(&row[..w]);
+        }
+        let mut scanner = quircs::Quirc::default();
+        for qr in scanner.identify(w, h, &luma).flatten() {
+            if let Ok(decoded) = qr.decode() {
+                let text = std::str::from_utf8(&decoded.payload).ok()?;
+                return Some(env.new_string(text).ok()?.into_raw());
+            }
+        }
+        None
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+        .ok()
+        .flatten()
+        .unwrap_or(std::ptr::null_mut())
+}

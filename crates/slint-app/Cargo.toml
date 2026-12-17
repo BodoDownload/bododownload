@@ -1,0 +1,77 @@
+[package]
+name = "bododownload-slint"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "PolyForm-Noncommercial-1.0.0"
+
+# Independent lock for native previews, snapshots and cross-compilation.
+[workspace]
+resolver = "2"
+
+[features]
+desktop-updater = []
+production = ["dep:base64","dep:minisign-verify","dep:semver","dep:reqwest","dep:rusqlite", "dep:rusty-leveldb"]
+mac-app-store = ["dep:objc2", "dep:objc2-foundation"]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+base64 = { version = "0.22", optional = true }
+minisign-verify = { version = "0.3", optional = true }
+semver = { version = "1", features = ["serde"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
+rusqlite = { version = "0.38", features = ["bundled"], optional = true }
+rusty-leveldb = { version = "4", optional = true }
+bododownload-engine = { path = "../engine" }
+bododownload-lan = { path = "../lan" }
+tempfile = "3"
+qrcode = { version = "0.14", default-features = false }
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["rt-multi-thread","sync","time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std","compat-1-18","accessibility"] }
+
+[target.'cfg(not(any(target_os="android", target_os="ios")))'.dependencies]
+dirs = "6"
+webbrowser = "1"
+gethostname = "1"
+notify = "8"
+notify-rust = "4"
+trash = "=5.4.0"
+rfd = "0.17"
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit","renderer-femtovg","renderer-software"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+tray-icon = { version = "0.27", default-features = false }
+
+[target.'cfg(target_os="macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSError", "NSLocale", "NSString", "NSURL"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os="ios")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSLocale","NSString"] }
+raw-window-handle = "0.6"
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit","renderer-skia","raw-window-handle-06"] }
+
+[target.'cfg(target_os="android")'.dependencies]
+jni = "0.21"
+quircs = "0.10"
+slint = { version = "=1.19.1", default-features = false, features = ["backend-android-activity-06","renderer-femtovg"] }
+
+[build-dependencies]
+serde_json = "1"
+cc = "1"
+slint-build = "=1.19.1"
+
+[dev-dependencies]
+i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
+png = "0.18"

@@ -8,10 +8,11 @@ publish = false
 
 [features]
 default = ["desktop-updater"]
-desktop-updater = ["dep:tauri-plugin-updater"]
-mac-app-store = ["dep:objc2", "dep:objc2-foundation"]
+desktop-updater = ["dep:tauri-plugin-updater", "bododownload-slint/desktop-updater"]
+mac-app-store = ["bododownload-slint/mac-app-store", "dep:objc2", "dep:objc2-foundation"]
 
 [lib]
+path = "src/slint.rs"
 name = "bododownload_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
@@ -19,6 +20,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+bododownload-slint = { path = "../crates/slint-app", features = ["production"] }
 base64 = "0.22"
 bododownload-engine = { path = "../crates/engine" }
 bododownload-lan = { path = "../crates/lan" }

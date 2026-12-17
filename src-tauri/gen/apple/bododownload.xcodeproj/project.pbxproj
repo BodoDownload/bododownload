@@ -320,7 +320,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "pnpm tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+			shellScript = "bash ../../../crates/slint-app/mobile/ios/xcode.sh\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -389,6 +389,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				OTHER_LDFLAGS = "$(inherited) -lc++ -lz -framework AVFoundation -framework CoreText -framework CoreMedia -framework CoreVideo -framework ImageIO -framework CoreFoundation -framework CoreGraphics -framework Metal -framework QuartzCore -framework Foundation -framework UIKit -framework Security -framework SystemConfiguration";
 				SWIFT_VERSION = 5.0;
 			};
 			name = release;
@@ -452,6 +453,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				OTHER_LDFLAGS = "$(inherited) -lc++ -lz -framework AVFoundation -framework CoreText -framework CoreMedia -framework CoreVideo -framework ImageIO -framework CoreFoundation -framework CoreGraphics -framework Metal -framework QuartzCore -framework Foundation -framework UIKit -framework Security -framework SystemConfiguration";
 				SWIFT_VERSION = 5.0;
 			};
 			name = debug;
@@ -482,7 +484,10 @@
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.bododownload.client;
 				PRODUCT_NAME = "BodoDownload";
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
 				SDKROOT = iphoneos;
+				OTHER_LDFLAGS = "$(inherited) -lc++ -lz -framework AVFoundation -framework CoreText -framework CoreMedia -framework CoreVideo -framework ImageIO -framework CoreFoundation -framework CoreGraphics -framework Metal -framework QuartzCore -framework Foundation -framework UIKit -framework Security -framework SystemConfiguration";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
@@ -515,7 +520,10 @@
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.bododownload.client;
 				PRODUCT_NAME = "BodoDownload";
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
 				SDKROOT = iphoneos;
+				OTHER_LDFLAGS = "$(inherited) -lc++ -lz -framework AVFoundation -framework CoreText -framework CoreMedia -framework CoreVideo -framework ImageIO -framework CoreFoundation -framework CoreGraphics -framework Metal -framework QuartzCore -framework Foundation -framework UIKit -framework Security -framework SystemConfiguration";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;

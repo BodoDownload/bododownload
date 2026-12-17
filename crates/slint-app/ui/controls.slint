@@ -1,0 +1,245 @@
+import { Flow, Icons, Curves } from "flow.slint";
+import { Session } from "state.slint";
+
+export component Label inherits Text {
+    font-size: 15px;
+    font-weight: 500;
+    color: Flow.t.ink;
+    vertical-alignment: center;
+    wrap: no-wrap;
+    overflow: elide;
+}
+
+export component Glyph inherits Image {
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    colorize: Flow.t.ink;
+    image-fit: contain;
+}
+
+export component Action inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 18px;
+    in property <string> caption;
+    in property <bool> tabular;
+    in property <bool> trailing-icon;
+    in property <length> caption-size: 14px;
+    in property <string> label: caption;
+    in property <string> tip: caption == "" ? label : "";
+    in property <bool> enabled: true;
+    in property <color> tint: Flow.t.ink;
+    in property <color> base: transparent;
+    in property <bool> hoverable: true;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: focus;
+    height: 36px;
+    width: self.height;
+    background: !Flow.phone && hoverable && area.has-hover ? Flow.hover : base;
+    border-radius: self.height / 2;
+    border-color: Flow.t.ink;
+    border-width: focus.has-focus && Flow.keyboard ? 2px : 0;
+    opacity: enabled ? 1 : 0.45;
+    transform-scale: area.pressed && !Flow.reduced ? 0.95 : 1;
+    animate transform-scale { duration: Flow.press; easing: Curves.ease-out; }
+    animate background { duration: Flow.press; easing: ease; }
+    if icon-size > 0px: Glyph {
+        private property <length> start: max(6px, (parent.width - self.width - text.preferred-width - 6px) / 2);
+        x: root.caption == "" ? (parent.width - self.width) / 2 : root.trailing-icon ? parent.width - self.width - start : start;
+        y: (parent.height - self.height) / 2;
+        source: root.icon; size: root.icon-size; colorize: root.tint;
+    }
+    text := Label {
+        private property <length> space: root.icon-size > 0px ? root.icon-size + 6px : 0px;
+        x: root.trailing-icon ? 6px : 6px + space;
+        width: max(0px, parent.width - space - 12px); height: parent.height;
+        font-family: root.tabular ? "Geist Tabular" : "Geist";
+        text: root.caption; font-size: root.caption-size; font-weight: 600;
+        horizontal-alignment: center; color: root.tint;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                Session.keyboard-action(); root.clicked(); return accept;
+            }
+            return reject;
+        }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { Flow.keyboard = false; Session.tooltip = ""; root.clicked(); }
+        changed has-hover => {
+            if (!self.has-hover && Session.tooltip == root.tip) { Session.tooltip = ""; }
+        }
+    }
+    Timer {
+        running: area.has-hover && root.tip != "" && Session.tooltip != root.tip && !Flow.phone;
+        interval: Flow.tooltip-delay;
+        triggered => {
+            Session.tip-x = root.absolute-position.x + root.width / 2;
+            Session.tip-y = root.absolute-position.y + root.height + 6px;
+            Session.tooltip = root.tip;
+        }
+    }
+}
+
+export component Pill inherits Action {
+    icon-size: 0px;
+    width: 112px;
+    base: Flow.fill;
+}
+
+export component Stepper inherits Rectangle {
+    in property <string> title;
+    in property <int> value;
+    in property <int> least: 1;
+    in property <int> most: 20;
+    callback change(int);
+    height: title == "" ? 34px : 36px;
+    width: title == "" ? 100px : 161px;
+    background: Flow.fill; border-radius: 18px;
+    Label { x: 12px; width: parent.width - 110px > 0px ? parent.width - 110px : 0px;
+        text: root.title; color: Flow.t.secondary; height: parent.height; font-size: 13px; }
+    Action { x: parent.width - 97px; height: 28px; icon-size: 16px; icon: Icons.minus;
+        label: "Decrease " + root.title; enabled: root.value > root.least;
+        clicked => { root.change(root.value - 1); } }
+    Label { x: parent.width - 67px; width: 34px; height: parent.height; font-weight: 600;
+        font-family: "Geist Tabular"; horizontal-alignment: center; text: root.value == 0 ? "∞" : root.value; }
+    Action { x: parent.width - 31px; height: 28px; icon-size: 16px; icon: Icons.plus;
+        label: "Increase " + root.title; enabled: root.value < root.most;
+        clicked => { root.change(root.value + 1); } }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    in property <bool> locked;
+    in property <length> pad: 14px;
+    in property <length> trailing: 14px;
+    callback submitted;
+    callback edited;
+    public function commit() { edit.clear-focus(); }
+    public function paste-link() { edit.focus(); edit.select-all(); edit.paste(); }
+    forward-focus: edit;
+    height: 44px;
+    border-radius: 12px;
+    background: Flow.t.surface;
+    Rectangle {
+        private property <length> ring: edit.has-focus ? 2px : 1px;
+        x: -ring; y: -ring; width: root.width + 2 * ring; height: root.height + 2 * ring;
+        border-radius: root.border-radius + ring; border-width: ring;
+        border-color: edit.has-focus ? Flow.t.ink : Flow.line;
+        drop-shadow-color: Flow.t.ink.with-alpha(Flow.t.dark ? 0 : 0.04);
+        drop-shadow-offset-y: 1px; drop-shadow-blur: 2px;
+    }
+    Label { x: root.pad; width: edit.width; height: parent.height;
+        color: Flow.t.mute; text: root.value == "" ? root.hint : ""; }
+    edit := TextInput {
+        x: root.pad; width: max(0px, parent.width - root.pad - root.trailing);
+        height: parent.height; vertical-alignment: center;
+        single-line: true; font-size: 15px; font-weight: 500;
+        color: Flow.t.ink; selection-background-color: Flow.t.accent;
+        selection-foreground-color: Flow.t.on-accent;
+        accessible-label: root.hint;
+        text <=> root.value;
+        read-only: root.locked;
+        accepted => { root.submitted(); }
+        edited => { root.edited(); }
+    }
+}
+
+export component FilenameTip inherits Rectangle {
+    in property <bool> active;
+    in property <string> owner;
+    changed active => { if (!self.active && Session.tooltip == self.owner) { Session.tooltip = ""; } }
+    Timer {
+        running: root.active && !Flow.phone && !Session.dragging && !Session.opened && Session.tooltip != root.owner;
+        interval: Flow.tooltip-delay;
+        triggered => {
+            Session.tip-x = root.absolute-position.x + root.width / 2;
+            Session.tip-y = root.absolute-position.y + root.height + 6px;
+            Session.tooltip = root.owner;
+        }
+    }
+}
+
+export component Tile inherits Rectangle {
+    in property <string> row-id;
+    in property <string> kind;
+    in property <bool> filled;
+    in property <bool> checked;
+    in property <bool> selecting;
+    callback clicked;
+    height: Flow.phone ? 40px : 44px; width: self.height;
+    border-radius: 12px;
+    border-color: Flow.t.ink.with-alpha(0.10); border-width: 1px;
+    background: checked ? Flow.t.chrome : filled ? Flow.t.surface.with-alpha(0.62) : Session.kind-color(kind);
+    property <float> show-check: checked || selecting || (!Flow.phone && hit.has-hover) ? 1 : 0;
+    animate show-check { duration: Flow.press; easing: ease; }
+    Glyph { source: Session.kind-icon(root.kind); size: 22px; opacity: 1 - root.show-check; }
+    Rectangle {
+        width: 22px; height: 22px; border-radius: 6px; border-width: 1.5px;
+        opacity: root.show-check; border-color: root.checked ? Flow.t.on-chrome : Flow.t.ink;
+        if root.checked: Glyph { source: Icons.check; colorize: Flow.t.on-chrome; size: 17px; }
+    }
+    accessible-role: checkbox;
+    accessible-checked: checked;
+    accessible-label: "Select " + kind;
+    accessible-action-default => { root.clicked(); }
+    hit := TouchArea {
+        property <bool> painted;
+        property <bool> wandered;
+        function paint() {
+            self.painted = true;
+            Session.start-drag(self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y,true,root.row-id);
+        }
+        pointer-event(e) => {
+            if (!Flow.phone || root.row-id == "") { return; }
+            if (e.kind == PointerEventKind.down) {
+                self.painted = false; self.wandered = false;
+                if (root.selecting) { self.paint(); }
+            } else if (e.kind == PointerEventKind.move && self.pressed) {
+                if (abs(self.mouse-y - self.pressed-y) > 8px || abs(self.mouse-x - self.pressed-x) > 8px) { self.wandered = true; }
+                if (self.painted) { Session.drag-to(self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y); }
+            } else if (self.painted && (e.kind == PointerEventKind.cancel || e.kind == PointerEventKind.up)) {
+                Session.end-drag(e.kind == PointerEventKind.cancel);
+            }
+        }
+        clicked => { if (!self.painted && !self.wandered) { root.clicked(); } }
+    }
+    Timer {
+        running: Flow.phone && hit.pressed && !hit.painted && !hit.wandered && root.row-id != "";
+        interval: Curves.long-press-ms * 1ms;
+        triggered => { hit.paint(); }
+    }
+}
+
+// Keep the end of a filename (including its extension) visible in narrow rows.
+export component Filename inherits Rectangle {
+    in property <string> stem;
+    in property <string> tail;
+    in property <length> size: 15px;
+    in property <length> tracking: -0.15px;
+    height: 20px;
+    clip: true;
+    Label {
+        x: 0; text: root.stem; height: parent.height;
+        font-size: root.size; letter-spacing: root.tracking; font-weight: 600;
+        width: max(0px, parent.width - suffix.preferred-width);
+    }
+    suffix := Label {
+        x: max(0px, min(parent.width - self.preferred-width, full.preferred-width));
+        text: root.tail; height: parent.height;
+        font-size: root.size; letter-spacing: root.tracking; font-weight: 600;
+    }
+    full := Label {
+        visible: false; text: root.stem; font-size: root.size;
+        letter-spacing: root.tracking; font-weight: 600;
+    }
+}

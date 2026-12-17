@@ -21,4 +21,6 @@ runs:
       shell: bash
       env:
         CARGO_PROFILE_TEST_DEBUG: '0'
-      run: cargo test --workspace --locked
+      run: |
+        cargo test --workspace --locked
+        cargo test --manifest-path crates/slint-app/Cargo.toml --features production --locked

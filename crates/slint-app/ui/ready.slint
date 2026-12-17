@@ -1,0 +1,145 @@
+import { Flow, Icons, Curves } from "flow.slint";
+import { Session, Transfer } from "state.slint";
+import { FilenameTip, Label, Glyph, Action, Field, Tile, Filename } from "controls.slint";
+
+component Column inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <bool> header;
+    Label {
+        x: 0; width: parent.width; height: parent.height;
+        text: root.header ? root.title + (Session.sort != root.title ? "" : Session.descending ? " ↓" : " ↑") : root.value;
+        font-weight: root.header ? 600 : 500;
+        font-family: "Geist Tabular"; font-size: root.header ? 12px : 13.5px;
+        color: root.header ? (Session.sort == root.title ? Flow.t.ink : Flow.t.mute) : Flow.t.secondary;
+        horizontal-alignment: Flow.phone && root.title == "Size" ? right : left;
+    }
+    if header: TouchArea { clicked => { Session.order(root.title); } }
+}
+
+component Record inherits Rectangle {
+    in property <Transfer> item;
+    in property <bool> header;
+    height: header ? 44px : 64px;
+    background: !header && item.selected ? Flow.t.accent.with-alpha(0.22) : transparent;
+    private property <bool> show-kind: !Flow.phone && self.width > 780px;
+    private property <bool> show-host: !Flow.phone && self.width > 960px;
+    private property <length> gap: Flow.phone ? 8px : 12px;
+    private property <length> edge: Flow.phone ? 12px : 18px;
+    private property <length> file-end: kind.x - gap;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Flow.line; }
+    if header: Column { x: root.edge; width: root.file-end - self.x; title: "Name"; header: true; }
+    if !header: Tile {
+        x: root.edge; height: Flow.phone ? 40px : 38px; border-radius: 10px;
+        row-id: root.item.id; checked: root.item.selected; selecting: Session.chosen > 0; kind: root.item.kind;
+        clicked => { Session.act("toggle", root.item.id); }
+    }
+    if !header: Rectangle {
+        x: root.edge + 52px; width: root.file-end - self.x;
+        Filename { y: 12px; width: parent.width; stem: root.item.title; tail: root.item.tail;
+            size: 14.5px; tracking: 0px; }
+        Label { y: 34px; width: parent.width; text: Session.mobile-storage ? "App storage" : root.item.folder;
+            color: Flow.t.mute; font-size: 12px; }
+        FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
+        body := TouchArea {
+            private property <bool> held;
+            private property <string> activate;
+            clicked => { if (!self.held) { Session.act(self.activate, root.item.id); } }
+            pointer-event(e) => {
+                if (Session.dragging) { self.held = true; }
+                Session.mouse(e,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+                if (e.kind == PointerEventKind.down) {
+                Flow.keyboard = false;
+                self.activate = e.modifiers.shift ? "range" : (e.modifiers.control || e.modifiers.meta || Session.chosen > 0) ? "toggle" : "details";
+                self.held = e.button == PointerEventButton.right;
+                if (self.held) { Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+            } }
+        }
+        Timer {
+            running: body.pressed && Flow.phone && !body.held;
+            interval: Curves.long-press-ms * 1ms;
+            triggered => { body.held = true; Session.act("menu", root.item.id); }
+        }
+    }
+    kind := Column { x: size.x - (root.show-kind ? 122px : 0px);
+        width: 110px; visible: root.show-kind; title: "Kind"; value: root.item.kind; header: root.header; }
+    size := Column { x: from.x - self.width - root.gap; width: Flow.phone ? 72px : 90px;
+        title: "Size"; value: root.item.size; header: root.header; }
+    from := Column { x: finished.x - (root.show-host ? 182px : 0px);
+        width: 170px; visible: root.show-host; title: "From"; value: root.item.host; header: root.header; }
+    finished := Column { x: parent.width - (Flow.phone ? 54px : 248px);
+        width: 130px; visible: !Flow.phone; title: "Finished"; value: root.item.finished; header: root.header; }
+    if !header: Action {
+        x: parent.width - (Flow.phone ? 48px : 50px); base: Flow.fill;
+        label: Session.mobile-storage ? "Save to Files" : "Show in folder";
+        icon: Session.mobile-storage ? Icons.save : Icons.folder;
+        clicked => { Session.act("reveal", root.item.id); }
+    }
+    if !header && !Flow.phone: Action {
+        x: parent.width - 92px; icon: Icons.dots; label: "More actions";
+        clicked => { Session.menu(root.item.id, self.absolute-position.x, self.absolute-position.y + self.height); }
+    }
+}
+
+export component Ready inherits Rectangle {
+    out property <length> rows-top: table.y + 44px;
+    height: table.y + table.height;
+    public function search() { query.focus(); }
+    Label { x: 0; y: 0; text: "Ready"; font-size: 40px; font-weight: 600; letter-spacing: -1.6px; }
+    Label { x: 0; y: 51px; font-size: 14px; color: Flow.t.secondary;
+        font-family: "Geist Tabular"; text: Session.complete + (Session.complete == 1 ? " file · " : " files · ") + Session.ready-size; }
+    query := Field {
+        width: Flow.phone ? parent.width : 240px; x: parent.width - self.width;
+        y: Flow.phone ? 82px : 30px; height: Flow.phone ? 44px : 40px;
+        border-radius: 22px; pad: 38px; hint: "Search files"; value <=> Session.query;
+        edited => { Session.act("filter", ""); }
+        Glyph { x: 14px; source: Icons.search; size: 16px; colorize: Flow.t.mute; }
+    }
+    filters := Flickable {
+        y: query.y + query.height + (Flow.phone ? 22px : 28px);
+        private property <bool> show: Session.filters.length > 1 || Session.filtered;
+        visible: show; height: show ? 34px : 0px;
+        width: parent.width;
+        content-width: max(self.width, all.width + Session.filters.length * self.step + (Session.filtered ? 90px : 0px));
+        content-height: self.height;
+        property <length> step: Session.complete > 99 ? 82px : Session.complete > 9 ? 74px : 66px;
+        all := Action {
+            x: 0; width: filters.step - 14px; height: 34px;
+            icon-size: 0px; caption: "All " + Session.complete; caption-size: 13px;
+            tint: Session.filtered ? Flow.t.ink : Flow.t.on-chrome;
+            base: Session.filtered ? Flow.fill : Flow.t.chrome; hoverable: Session.filtered;
+            clicked => { Session.act("all-kinds",""); }
+        }
+        for f[i] in Session.filters: Action {
+            x: all.width + 8px + i * filters.step;
+            width: filters.step - 8px; height: 34px; icon-size: 0px;
+            label: f.kind + ", " + f.count; tip: f.kind;
+            base: f.selected ? Flow.t.chrome : Flow.fill;
+            hoverable: !f.selected;
+            Rectangle { x: 12px; width: 20px; height: 20px; border-radius: 6px;
+                background: Session.kind-color(f.kind);
+                Glyph { source: Session.kind-icon(f.kind); size: 13px; } }
+            Label { x: 38px; text: f.count; font-size: 13px; font-weight: 600;
+                color: f.selected ? Flow.t.on-chrome : Flow.t.ink; }
+            clicked => { Session.act("kind", f.kind); }
+        }
+        if Session.filtered: Label {
+            x: all.width + 14px + Session.filters.length * filters.step;
+            text: Session.rows.length + " / " + Session.complete; font-size: 14px; color: Flow.t.secondary;
+        }
+    }
+    table := Rectangle {
+        y: filters.y + filters.height + (filters.height == 0px ? 0px : Flow.phone ? 22px : 28px);
+        width: parent.width; height: 44px + (Session.rows.length == 0 ? 174px : 64px * Session.rows.length);
+        background: Flow.t.surface; border-radius: 20px; border-width: 1px; border-color: Flow.line; clip: true;
+        Record { y: 0; header: true; }
+        for item[i] in (Session.ready ? Session.rows : []): Record { y: 44px + i * 64px; item: item; }
+        if Session.rows.length == 0: Rectangle {
+            Label { y: 98px; font-size: 22px; font-weight: 600;
+                text: Session.complete > 0 ? "Nothing matches" : "Nothing finished yet"; }
+            if Session.complete == 0: Label { y: 138px; text: "Finished files show up here."; color: Flow.t.secondary; }
+            if Session.complete > 0: Action { y: 136px; width: 170px; caption: "Show everything"; icon: Icons.close;
+                clicked => { Session.act("clear-filter", ""); } }
+        }
+    }
+}

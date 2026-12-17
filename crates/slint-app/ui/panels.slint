@@ -1,0 +1,267 @@
+import { Flow, Icons, Curves } from "flow.slint";
+import { Session } from "state.slint";
+import { Action, Label, Field, Pill, Stepper, Tile } from "controls.slint";
+import { Settings } from "settings.slint";
+import { PairDevice, RemovePeer } from "devices.slint";
+
+component FormLabel inherits Label {
+    font-size: 13px; font-weight: 600; color: Flow.t.secondary; x: 0;
+}
+
+component NewDownload inherits Rectangle {
+    private property <bool> refresh: Session.panel == "Use a fresh link";
+    private property <bool> expanded;
+    height: submit.y + submit.height;
+    FormLabel { y: 0; text: "Download URL"; }
+    private property <bool> entering: Session.opened;
+    changed entering => { if (entering) { root.expanded = false; url.focus(); } }
+    init => { if (entering) { url.focus(); } }
+    url := Field { x: 0; y: 24px; width: parent.width - 52px; value <=> Session.link; hint: "https://example.com/file.zip";
+        submitted => { Session.submit(); } }
+    Action { y: 24px; x: parent.width - 44px; height: 44px; icon: Icons.clipboard; icon-size: 20px;
+        label: "Paste link"; base: Flow.fill; clicked => { url.paste-link(); } }
+    private property <string> checked-link: Session.link + "|" + Session.target;
+    changed checked-link => { Session.check-link(); }
+    private property <bool> preview: !refresh && Session.preview-note != "" && Session.target == "";
+    if preview: Rectangle {
+        y: 78px; height: 58px; border-radius: 12px; background: Flow.fill;
+        if Session.preview-name != "": Tile { x: 10px; height: 36px; kind: Session.preview-kind; }
+        Label { x: 58px; y: 8px; width: parent.width - 70px; font-size: 14px; font-weight: 600; text: Session.preview-name; }
+        Label { x: Session.preview-name == "" ? 12px : 58px; y: Session.preview-name == "" ? 8px : 30px;
+            width: parent.width - self.x - 10px; height: Session.preview-name == "" ? 42px : 20px;
+            font-size: 12.5px; wrap: word-wrap; color: Flow.t.secondary; text: Session.preview-note; }
+    }
+    private property <length> below: root.preview ? 68px : 0px;
+    private property <bool> devices: !refresh && Session.targets.length > 0;
+    private property <int> cols: root.width < 305px ? 1 : root.width < 446px ? 2 : 3;
+    private property <length> target-height: (ceil((Session.targets.length + 1) / cols) * 34px + 4px);
+    private property <length> destination-y: root.below + 86px +
+        (root.devices ? 42px + root.target-height + (Session.target != "" ? 42px : 0px) : 0px);
+    if devices: Rectangle {
+        y: 86px + root.below; height: 24px + root.target-height;
+        FormLabel { y: 0; text: "Download on"; }
+        options := Rectangle {
+            y: 24px; height: root.target-height; background: Flow.fill; border-radius: 12px;
+            private property <length> step: (self.width - 4px) / root.cols;
+            Action {
+                x: 3px; y: 3px; width: options.step - 2px; height: 32px; border-radius: 9px;
+                icon-size: 16px; icon: Session.mobile-storage ? Icons.phone : Icons.desktop;
+                caption: Session.mobile-storage ? "This device" : "This computer"; caption-size: 13px;
+                base: Session.target == "" ? Flow.t.surface : transparent;
+                hoverable: Session.target != ""; clicked => { Session.target = ""; Session.target-name = ""; }
+            }
+            for peer[i] in Session.targets: Action {
+                x: 3px + mod(i + 1,root.cols) * options.step;
+                y: 3px + floor((i + 1) / root.cols) * 34px;
+                width: options.step - 2px; height: 32px; border-radius: 9px;
+                caption: peer.name; caption-size: 13px; icon: Icons.laptop; icon-size: 16px;
+                base: Session.target == peer.id ? Flow.t.surface : transparent;
+                hoverable: Session.target != peer.id;
+                clicked => { Session.target = peer.id; Session.target-name = peer.name; }
+            }
+        }
+        if Session.target != "": Label {
+            x: 0; y: options.y + options.height + 4px; width: parent.width; height: 38px; wrap: word-wrap;
+            font-size: 12.5px; color: Flow.t.mute; text: Session.target-name + " saves the file. You can follow it here.";
+        }
+    }
+    if !refresh && Session.target == "" && !Session.mobile-storage: Rectangle {
+        y: root.destination-y; height: 68px;
+        FormLabel { y: 0; text: "Destination"; }
+        Field { x: 0; y: 24px; width: parent.width - 108px; value <=> Session.destination; hint: "Download folder"; }
+        Action { x: parent.width - 100px; y: 24px; width: 100px; height: 44px;
+            base: Flow.fill; caption: "Browse"; icon: Icons.folder; clicked => { Session.act("browse",""); } }
+    }
+    if !refresh && Session.target == "" && Session.mobile-storage: Rectangle {
+        y: root.destination-y; height: 100px;
+        FormLabel { y: 0; text: "Destination"; }
+        Label { x: 0; y: 22px; text: "BodoDownload storage"; font-weight: 600; }
+        Label { x: 0; y: 46px; width: parent.width; height: 52px; vertical-alignment: top;
+            text: (Session.ios ? "Keep BodoDownload open during transfers. " : "") + "When the download finishes, use Save to Files… to choose where to save a copy.";
+            font-size: 12.5px; wrap: word-wrap; color: Flow.t.mute; }
+    }
+    more := Action {
+        visible: !root.refresh;
+        x: 0; y: root.destination-y + (Session.target != "" ? 0px : Session.mobile-storage ? 110px : 86px); width: 158px; height: 36px;
+        icon: root.expanded ? Icons.down : Icons.chevron; icon-size: 16px;
+        caption: "Download options"; clicked => { root.expanded = !root.expanded; }
+    }
+    if !refresh && expanded: Rectangle {
+        y: more.y + 48px; height: 150px;
+        FormLabel { y: 0; text: "File name (optional)"; }
+        Field { y: 24px; value <=> Session.filename; hint: Session.preview-name == "" ? "File name" : Session.preview-name; submitted => { Session.submit(); } }
+        FormLabel { y: 98px; text: "Connections"; }
+        Stepper { y: 88px; x: parent.width - self.width; most: 64;
+            value: Session.streams; change(n) => { Session.streams = n; } }
+        Label { y: 130px; x: 0; width: parent.width; color: Flow.t.mute; font-size: 12.5px;
+            text: "The server or file may support fewer connections."; }
+    }
+    if !Flow.phone: Pill { x: 0; y: submit.y; height: submit.height; caption: "Cancel"; clicked => { Session.dismiss(); } }
+    submit := Pill {
+        y: root.refresh ? 96px : more.y + (root.expanded ? 222px : 60px);
+        width: Flow.phone ? parent.width : Session.target == "" ? 176px : parent.width - 124px; x: parent.width - self.width;
+        height: Flow.phone ? 52px : 44px; base: Flow.t.chrome; tint: Flow.t.on-chrome;
+        hoverable: false; caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : "Start download";
+        enabled: !Session.busy;
+        clicked => { Session.submit(); }
+    }
+}
+
+component Heading inherits Label {
+    x: 0; color: Flow.t.mute; font-size: 12px; font-weight: 600; letter-spacing: 0.72px;
+}
+
+component Fact inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    height: 26px;
+    Label { x: 0; text: root.title; font-size: 13.5px; color: Flow.t.mute; }
+    Label { x: 124px; width: parent.width - self.x; font-size: 13.5px; font-weight: 600;
+        font-family: "Geist Tabular"; text: root.value; horizontal-alignment: right; }
+}
+
+component Details inherits Rectangle {
+    height: facts.y + facts.height;
+    property <bool> completed: Session.detail.state == "Completed";
+    property <bool> stopped: Session.detail.state == "Paused" || Session.detail.state == "Failed";
+    Tile { x: 0; y: 0; kind: Session.detail.kind; checked: Session.detail.selected;
+        clicked => { Session.act("toggle", Session.detail.id); } }
+    Label { x: 58px; y: 0; width: parent.width - 58px; text: Session.detail.title + Session.detail.tail; font-weight: 600; }
+    Rectangle {
+        x: 58px; y: 24px; height: 22px; width: status.preferred-width + 18px; border-radius: 11px;
+        background: root.completed ? Flow.t.accent.with-alpha(0.4) : Session.detail.state == "Failed" ? Flow.t.tint : Flow.fill;
+        status := Label { font-size: 12px; font-weight: 600; text: Session.detail.state;
+            color: Session.detail.state == "Failed" ? Flow.t.danger-ink : Flow.t.ink; }
+    }
+    if Session.detail.state == "Failed": Label { x: 0; y: 54px; height: 42px; width: parent.width;
+        color: Flow.t.danger-ink; text: Session.detail.error; wrap: word-wrap; }
+    actions := Rectangle {
+        y: Session.detail.state == "Failed" ? 108px : 66px; height: 44px;
+        Pill {
+            x: 0; width: min(166px, parent.width - 110px); height: 44px;
+            caption: root.completed ? (Session.mobile-storage ? "Save to Files" : "Show in folder") :
+                Session.detail.expired ? "Use a fresh link" : root.stopped ? "Resume" : "Pause";
+            enabled: Session.detail.state != "Canceled" && Session.detail.state != "Finalizing" && Session.detail.state != "Pausing";
+            base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
+            clicked => { Session.act(root.completed ? "reveal" : Session.detail.expired ? "fresh" :
+                root.stopped ? "resume" : "pause", Session.detail.id); }
+        }
+        Action { x: parent.width - 90px; icon: Icons.copy; label: "Copy link"; base: Flow.fill;
+            clicked => { Session.act("copy",Session.detail.id); } }
+        Action { x: parent.width - 40px; icon: Icons.trash; label: "Delete"; tint: Flow.t.danger-ink; base: Flow.t.tint;
+            clicked => { Session.act("delete",Session.detail.id); } }
+    }
+    facts := Rectangle {
+        y: actions.y + 74px; height: file.y + file.height;
+        Heading { y: 0; text: "BYTE COVERAGE"; }
+        Heading { y: 0; x: parent.width - self.preferred-width; text: Session.detail.percent < 0 ? "" : Session.detail.percent + "%"; }
+        Label { y: 25px; x: 0; text: Session.detail.received; font-size: 14px; color: Flow.t.secondary; }
+        if Session.coverage.length == 0: Label { x: 0; y: 53px; font-size: 14px; color: Flow.t.mute; text: "The file size is unknown."; }
+        for cell[i] in Session.coverage: Rectangle {
+            width: (parent.width + 2px) / 42 - 2px; height: 12px; border-radius: 2px;
+            x: mod(i,42) * (self.width + 2px); y: 56px + floor(i / 42) * 14px;
+            background: cell == 1 ? Flow.t.ink : cell == 2 ? Flow.t.accent : Flow.hover;
+        }
+        if Session.coverage.length > 0: HorizontalLayout {
+            x: 0; y: 94px; height: 18px; alignment: start; spacing: 12px;
+            for title[i] in ["Received","In progress","Remaining"]: Rectangle {
+                width: i == 1 && Session.detail.state != "Downloading" ? 0px : caption.preferred-width + 14px;
+                visible: self.width > 0px;
+                Rectangle { x: 0; width: 9px; height: 9px; border-radius: 3px;
+                    background: i == 0 ? Flow.t.ink : i == 1 ? Flow.t.accent : Flow.hover; }
+                caption := Label { x: 14px; text: title; font-size: 12px; color: Flow.t.mute; }
+            }
+        }
+        transfer := Rectangle {
+            y: Session.coverage.length > 0 ? 140px : 100px; height: Session.detail.remaining == "" ? 102px : 128px;
+            Heading { y: 0; text: "TRANSFER"; }
+            Fact { y: 24px; title: "Request mode"; value: Session.detail.request-mode; }
+            Fact { y: 50px; title: "Active requests"; value: Session.detail.connections; }
+            Fact { y: 76px; title: "Speed"; value: Session.detail.rate == "" ? "—" : Session.detail.rate; }
+            if Session.detail.remaining != "": Fact { y: 102px; title: "Time left"; value: Session.detail.remaining; }
+        }
+        file := Rectangle {
+            y: transfer.y + transfer.height + 28px; height: Session.detail.state == "Queued" ? 174px : 114px;
+            Heading { y: 0; text: "FILE"; }
+            Fact { y: 24px; title: "Kind"; value: Session.detail.kind; }
+            Fact { y: 50px; title: "From"; value: Session.detail.host; }
+            Fact { y: 76px; title: "Saved to"; value: Session.mobile-storage ? "App storage" : Session.detail.folder; }
+            if Session.detail.state == "Queued": Rectangle {
+                y: 126px; height: 40px;
+                Pill { x: 0; caption: "Move to front"; clicked => { Session.act("front",Session.detail.id); } }
+                Pill { x: parent.width - self.width; caption: "Move to back"; clicked => { Session.act("back",Session.detail.id); } }
+            }
+        }
+    }
+}
+
+component Confirm inherits Rectangle {
+    height: 158px;
+    Label { x: 0; y: 0; width: parent.width; font-weight: 600;
+        text: Session.deleting == 1 ? Session.detail.title + Session.detail.tail : Session.deleting + " downloads"; }
+    Action { y: 42px; x: 0; width: parent.width;
+        enabled: !Session.mobile-storage;
+        label: "Also delete the files"; caption: "Also delete the files";
+        icon: Session.delete-files ? Icons.check : Icons.minus;
+        base: Flow.fill; clicked => { Session.delete-files = !Session.delete-files; } }
+    Pill { y: 112px; x: 0; caption: "Cancel"; height: 44px; clicked => { Session.dismiss(); } }
+    Pill { y: 112px; x: parent.width - self.width; height: 44px; caption: "Delete"; tint: Flow.t.danger-ink;
+        base: Flow.t.tint; clicked => { Session.act("confirm", ""); } }
+}
+
+export component Panels inherits Rectangle {
+    private property <bool> drawer: Session.panel == "Settings" || Session.panel == "Details";
+    private property <bool> page: Flow.phone && Session.panel != "Delete downloads?";
+    private property <bool> sliding: page || drawer;
+    private property <bool> showing: Session.opened && Session.panel != "Actions";
+    private property <float> progress: showing ? 1 : 0;
+    animate progress {
+        duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : root.sliding ? Flow.drawer : Flow.modal;
+        easing: root.sliding ? Curves.ease-drawer : Curves.ease-out;
+    }
+    visible: progress > 0 || showing;
+    private property <string> selected-panel: showing ? Session.panel : "";
+    changed selected-panel => {
+        if (root.showing) { scroll.content-y = 0px; }
+    }
+    Rectangle {
+        private property <float> shade: root.showing && !root.page ? 1 : 0;
+        animate shade { duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.modal; easing: Curves.ease-out; }
+        background: #00000047; opacity: shade;
+        TouchArea { clicked => { Session.dismiss(); } } }
+    panel := Rectangle {
+        width: root.page ? parent.width : root.drawer ? min(parent.width, 420px) :
+            min(Session.panel == "New download" ? 520px : 460px, parent.width - 32px);
+        height: root.sliding ? parent.height : min(parent.height - 48px, contents.height + 104px);
+        x: root.sliding ? parent.width - self.width * (Flow.reduced ? 1 : root.progress) : (parent.width - self.width) / 2;
+        opacity: Flow.reduced || !root.sliding ? root.progress : 1;
+        transform-scale: Flow.reduced || root.sliding ? 1 : 0.97 + root.progress * 0.03;
+        border-radius: root.sliding ? 0px : 22px; clip: true;
+        background: root.page ? Flow.t.bg : Flow.t.sheet;
+        drop-shadow-color: root.drawer && !root.page ? #00000024 : transparent;
+        drop-shadow-offset-x: -24px; drop-shadow-blur: 48px;
+        private property <length> pad: root.page ? 16px : 24px;
+        TouchArea {}
+        Label {
+            x: root.page ? 70px : panel.pad; y: root.page ? 15px : 17px; height: 38px; width: parent.width - 86px;
+            text: Session.panel; font-size: !root.page && root.drawer ? 20px : 22px; letter-spacing: -0.02 * self.font-size; font-weight: 600;
+        }
+        Action { x: root.page ? 16px : parent.width - 54px; y: root.page ? 12px : 18px; height: root.page ? 44px : 36px; base: Flow.fill;
+            label: root.page ? "Back" : "Close"; icon: root.page ? Icons.back : Icons.close;
+            clicked => { Session.dismiss(); } }
+        scroll := Flickable {
+            x: panel.pad - 4px; y: Session.panel == "Settings" ? (root.page ? 70px : 66px) : (root.page ? 70px : 76px);
+            width: parent.width - 2 * self.x; height: parent.height - self.y;
+            content-width: self.width; content-height: max(self.height, contents.height + (root.page ? 40px : 28px));
+            contents := VerticalLayout {
+                x: 4px; y: 0; width: scroll.width - 8px; height: self.preferred-height;
+                if Session.panel == "Settings": Settings {}
+                if Session.panel == "Pair a device": PairDevice {}
+                if Session.panel == "Remove device?": RemovePeer {}
+                if Session.panel == "Details": Details {}
+                if Session.panel == "Delete downloads?": Confirm {}
+                if Session.panel == "New download" || Session.panel == "Use a fresh link": NewDownload {}
+            }
+        }
+    }
+}

@@ -19,6 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+-keep class com.bododownload.client.slint.** { *; }
 # The native bridge looks up these types and their annotated methods by name.
 -keep class com.bododownload.client.DownloadStoragePlugin { *; }
 -keep class com.bododownload.client.SaveCopyArgs { *; }

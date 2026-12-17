@@ -1,0 +1,283 @@
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[path = "../../../src-tauri/src/browser_host.rs"]
+mod browser_host;
+pub mod commands;
+mod controller;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod desktop;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[path = "../../../src-tauri/src/incoming.rs"]
+mod incoming;
+#[cfg(target_os = "ios")]
+mod ios;
+mod links;
+#[cfg(feature = "production")]
+mod migration;
+#[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+#[path = "../../../src-tauri/src/store_folders.rs"]
+mod store_folders;
+#[cfg(feature = "production")]
+mod updates;
+#[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+thread_local! {
+    static FOLDERS: std::cell::OnceCell<store_folders::Folders> = const { std::cell::OnceCell::new() };
+}
+#[cfg(target_os = "macos")]
+mod macos;
+mod network;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod offer;
+mod platform;
+pub mod projection;
+#[cfg(windows)]
+mod windows;
+slint::include_modules!();
+
+use bododownload_engine::{DownloadState, Engine};
+use slint::{CloseRequestResponse, ComponentHandle};
+use std::{path::PathBuf, time::Duration};
+
+pub fn create_app(state: PathBuf, downloads: PathBuf) -> Result<App, Box<dyn std::error::Error>> {
+    create_window(state, downloads, false)
+}
+fn create_window(
+    state: PathBuf,
+    downloads: PathBuf,
+    native: bool,
+) -> Result<App, Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(&state)?;
+    std::fs::create_dir_all(&downloads)?;
+    let downloads = downloads.canonicalize()?;
+    #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+    let folders = store_folders::Folders::restore(&state);
+    let engine = if platform::MOBILE {
+        Engine::open_in_container(state.clone(), &downloads)?
+    } else {
+        Engine::open(state.clone())?
+    };
+    #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+    FOLDERS.with(|slot| {
+        let _ = slot.set(folders.for_queue(&engine));
+    });
+    let app = App::new()?;
+    #[cfg(target_os = "ios")]
+    if native {
+        ios::connect(&app, &downloads)?;
+    }
+    #[cfg(target_os = "android")]
+    {
+        let listener = android::connect(&app, engine.clone())?;
+        app.global::<Session>()
+            .on_stop_notifications(move || listener.abort());
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = native;
+    links::connect(&app, engine.clone());
+    #[cfg(feature = "production")]
+    if native && !cfg!(debug_assertions) {
+        updates::connect(&app, engine.clone());
+    }
+    engine.start_queued()?;
+    controller::connect(
+        &app,
+        engine.clone(),
+        downloads.clone(),
+        state.join("flow-preferences.json"),
+    );
+    network::connect(&app, engine.clone(), &state, downloads);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if native {
+        desktop::connect(&app, &state, engine.clone())?;
+    }
+    #[cfg(target_os = "macos")]
+    if native {
+        macos::connect(&app, engine.clone());
+    }
+    #[cfg(windows)]
+    if native {
+        if let Err(error) = windows::connect(&app, &engine) {
+            eprintln!("Could not create the notification icon: {error}");
+        }
+    }
+    let weak = app.as_weak();
+    let closing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    app.global::<Session>().on_request_quit(move || {
+        if let Some(app) = weak.upgrade() {
+            if app.global::<Session>().get_busy() || app.global::<Session>().get_accepting() {
+                return;
+            }
+        }
+        if !engine.has_running_transfers() {
+            let _ = slint::quit_event_loop();
+            return;
+        }
+        if !closing.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            let closing = closing.clone();
+            engine.suspend_dispatch();
+            let workers = engine.clone();
+            let weak = weak.clone();
+            tokio::spawn(async move {
+                let result = checkpoint(&workers).await;
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    if result {
+                        let _ = slint::quit_event_loop();
+                    } else {
+                        closing.store(false, std::sync::atomic::Ordering::Release);
+                        workers.resume_dispatch();
+                        let _ = app.show();
+                        app.global::<Session>().invoke_act(
+                            "error".into(),
+                            "Could not safely stop all downloads. Try closing again.".into(),
+                        );
+                    }
+                });
+            });
+        }
+    });
+    let weak = app.as_weak();
+    app.window().on_close_requested(move || {
+        let Some(app) = weak.upgrade() else {
+            return CloseRequestResponse::HideWindow;
+        };
+        let s = app.global::<Session>();
+        #[cfg(target_os = "macos")]
+        if native {
+            return CloseRequestResponse::HideWindow;
+        }
+        #[cfg(windows)]
+        if native && windows::installed() {
+            return CloseRequestResponse::HideWindow;
+        }
+        s.invoke_request_quit();
+        CloseRequestResponse::KeepWindowShown
+    });
+    Ok(app)
+}
+
+async fn checkpoint(engine: &Engine) -> bool {
+    let Ok(ids) = engine.checkpoint_before_exit() else {
+        return false;
+    };
+    let wait = async {
+        while engine.has_running_transfers() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(15), wait)
+        .await
+        .is_ok()
+        && ids.iter().all(|id| match engine.download(id) {
+            Ok(d) => {
+                matches!(
+                    d.state,
+                    DownloadState::Paused | DownloadState::Completed | DownloadState::Canceled
+                ) && d.error.is_none()
+            }
+            Err(bododownload_engine::Error::NotFound | bododownload_engine::Error::Removing) => {
+                true
+            }
+            _ => false,
+        })
+}
+
+#[cfg(all(target_os = "ios", feature = "production"))]
+#[no_mangle]
+pub extern "C" fn start_app() {
+    if let Err(error) = run() {
+        eprintln!("BodoDownload could not start: {error}");
+        std::process::exit(1);
+    }
+}
+
+thread_local! {
+    pub static CAN_INSTALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    #[cfg(desktop_updater)]
+    pub static RESTART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+#[cfg(all(desktop_updater, feature = "production"))]
+pub use updates::update_directory;
+
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    run_with_startup(|| {})
+}
+
+pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if let Some(code) = browser_host::run_native_host_from_args() {
+        std::process::exit(code);
+    }
+    let (state, downloads) = platform::directories()?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let Some(_owner) = desktop::acquire(&state)?
+    else {
+        return Ok(());
+    };
+    startup();
+    #[cfg(desktop_updater)]
+    if RESTART.get() {
+        return Ok(());
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let _entered = runtime.enter();
+    #[cfg(feature = "production")]
+    if platform::MOBILE || !cfg!(debug_assertions) {
+        migration::prepare(&state)?;
+    }
+    let app = create_window(state, downloads, true)?;
+    #[cfg(target_os = "ios")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        unsafe extern "C" {
+            fn bodo_register_view(view: *mut std::ffi::c_void);
+        }
+        app.show()?;
+        let weak = app.as_weak();
+        // Winit makes the raw UIKit handle available during the first event dispatch.
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let handle = app.window().window_handle();
+            if let Ok(native) = handle.window_handle() {
+                if let RawWindowHandle::UiKit(view) = native.as_raw() {
+                    unsafe {
+                        bodo_register_view(view.ui_view.as_ptr());
+                    }
+                }
+            };
+        });
+        slint::run_event_loop()?;
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if !desktop::offer_only() {
+            app.show()?;
+        }
+        slint::run_event_loop_until_quit()?;
+    }
+    #[cfg(target_os = "android")]
+    app.run()?;
+    #[cfg(target_os = "android")]
+    {
+        app.global::<Session>().invoke_stop_notifications();
+        android::disconnect();
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    app.global::<Session>().invoke_browser("quit".into());
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+fn android_main(app: slint::android::AndroidApp) {
+    platform::ANDROID.with(|slot| *slot.borrow_mut() = Some(app.clone()));
+    slint::android::init(app).expect("Android window unavailable");
+    if let Err(error) = run() {
+        eprintln!("BodoDownload could not start: {error}");
+    }
+    platform::ANDROID.with(|slot| *slot.borrow_mut() = None);
+}

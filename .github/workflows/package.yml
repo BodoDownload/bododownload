@@ -136,7 +136,7 @@ jobs:
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-26' }}
     timeout-minutes: 60
     env:
-      ANDROID_NDK_VERSION: '28.2.13676358'
+      ANDROID_NDK_VERSION: '30.0.16248370'
       ANDROID_BUILD_TOOLS: '36.0.0'
       ANDROID_PLATFORM: android-36
       EMULATOR_IMAGE: system-images;android-35;google_apis;arm64-v8a
@@ -165,7 +165,7 @@ jobs:
           fi
           [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "::error::JAVA_HOME (${JAVA_HOME:-unset}) holds no JDK on this runner"; exit 1; }
           [ -d "${ANDROID_HOME:-}" ] || { echo "::error::ANDROID_HOME (${ANDROID_HOME:-unset}) is not an Android SDK on this runner"; exit 1; }
-          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          ndk="$(bash crates/slint-app/mobile/android/ci-ndk.sh)"
           [ -f "$ndk/source.properties" ] || { echo "::error::$ndk is missing: sdkmanager --install \"ndk;$ANDROID_NDK_VERSION\""; exit 1; }
           [ -f "$ANDROID_HOME/platforms/$ANDROID_PLATFORM/android.jar" ] || { echo "::error::$ANDROID_PLATFORM is missing from $ANDROID_HOME"; exit 1; }
           [ -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" ] || { echo "::error::build-tools $ANDROID_BUILD_TOOLS is missing from $ANDROID_HOME"; exit 1; }
@@ -183,7 +183,7 @@ jobs:
       - name: Build and verify the debug APK
         shell: bash
         run: |
-          pnpm exec tauri android build --ci --debug --target aarch64 --apk -- --locked
+          bash crates/slint-app/mobile/android/package.sh debug
           [[ -s "$APK" ]] || { echo "::error::Tauri did not produce the Android debug APK at $APK."; exit 1; }
           "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify "$APK"
           unzip -l "$APK" lib/arm64-v8a/libbododownload_lib.so

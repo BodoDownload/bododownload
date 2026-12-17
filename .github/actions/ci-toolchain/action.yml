@@ -20,7 +20,7 @@ runs:
       if: runner.os == 'Linux' && inputs.linux-desktop == 'true'
       shell: bash
       run: |
-        packages=(libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential pkg-config file)
+        packages=(python3-venv libfontconfig1-dev libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential pkg-config file)
         if dpkg -s "${packages[@]}" >/dev/null 2>&1; then
           echo 'Linux desktop packages already present.'
         else
@@ -72,6 +72,23 @@ runs:
       shell: bash
       # The site has its own workflow and does not ship in the app.
       run: pnpm install --frozen-lockfile --filter bododownload...
+
+    - name: Prepare Slint font and icon compiler
+      shell: bash
+      run: |
+        set -eu
+        if [ "$RUNNER_OS" = Windows ]; then
+          dir="$(cygpath -u "$RUNNER_TEMP")/slint"
+          python -m venv "$dir"
+          interpreter="$dir/Scripts/python.exe"
+          echo "PYTHON=$(cygpath -w "$interpreter")" >> "$GITHUB_ENV"
+        else
+          dir="$RUNNER_TEMP/slint"
+          python3 -m venv "$dir"
+          interpreter="$dir/bin/python"
+          echo "PYTHON=$interpreter" >> "$GITHUB_ENV"
+        fi
+        "$interpreter" -m pip install --no-cache-dir -r crates/slint-app/requirements.txt
 
     - name: Install Rust into this job
       shell: bash

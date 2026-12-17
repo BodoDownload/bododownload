@@ -38,6 +38,15 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "linux": {
+      "deb": {
+        "depends": [
+          "libfontconfig1", "libxkbcommon0", "libxkbcommon-x11-0",
+          "libwayland-client0", "libx11-6", "libxcb1", "libegl1", "libgl1", "xdg-utils"
+        ],
+        "recommends": ["xdg-desktop-portal"]
+      }
+    },
     "resources": {
       "../browser/chrome/*": "BodoDownload Extension/",
       "../browser/chrome/icons/*": "BodoDownload Extension/icons/",

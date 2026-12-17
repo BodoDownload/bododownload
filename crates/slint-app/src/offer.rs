@@ -1,0 +1,228 @@
+//! A separate Slint window keeps a browser request out of the main queue's
+//! navigation, selection and unsent URL. The main window owns it while open.
+use crate::{
+    incoming::desktop::{acknowledge_transfer, Inbox},
+    projection, App, Flow, Session,
+};
+use bododownload_engine::{AddRequest, Engine};
+use slint::{CloseRequestResponse, ComponentHandle, LogicalSize};
+use std::{
+    path::Path,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slint::PlatformError> {
+    let card = App::new()?;
+    let s = card.global::<Session>();
+    s.set_compact(true);
+    let weak = card.as_weak();
+    card.window().on_close_requested(move || {
+        if let Some(card) = weak.upgrade() {
+            card.global::<Session>().invoke_browser("close".into());
+        }
+        CloseRequestResponse::KeepWindowShown
+    });
+    let weak = card.as_weak();
+    let owner = main.as_weak();
+    s.on_browser(move |cmd| {
+        let (Some(card), Some(main)) = (weak.upgrade(), owner.upgrade()) else {
+            return;
+        };
+        let s = card.global::<Session>();
+        if s.get_busy() {
+            return;
+        }
+        match cmd.as_str() {
+            "cancel" | "close" => {
+                if cmd == "close" {
+                    inbox.close_window();
+                } else if let Some(offer) = inbox.claim(&s.get_offer_id()) {
+                    let _ = offer.finish("cancelled");
+                }
+                s.set_offer_id("".into());
+                main.global::<Session>().invoke_browser("poll".into());
+            }
+            "accept" if !s.get_offer_id().is_empty() => {
+                accept(&main, &card, engine.clone(), inbox.clone())
+            }
+            "expand" => {
+                s.set_more_options(!s.get_more_options());
+                resize(&card);
+            }
+            "browse" => {
+                s.set_busy(true);
+                if let Some(dir) = rfd::FileDialog::new()
+                    .set_directory(s.get_destination().as_str())
+                    .pick_folder()
+                {
+                    #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+                    if let Err(error) = crate::FOLDERS
+                        .with(|slot| slot.get().unwrap().remember(dir.to_string_lossy().as_ref()))
+                    {
+                        s.set_busy(false);
+                        s.set_message(error.into());
+                        return;
+                    }
+                    s.set_destination(dir.to_string_lossy().into_owned().into());
+                }
+                s.set_busy(false);
+            }
+            _ => (),
+        }
+    });
+    Ok(card)
+}
+
+fn resize(card: &App) {
+    let s = card.global::<Session>();
+    s.set_folder_name(
+        Path::new(s.get_destination().as_str())
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+            .into(),
+    );
+    card.window().set_size(LogicalSize::new(
+        420.,
+        if s.get_more_options() { 644. } else { 330. },
+    ));
+}
+
+fn countdown(s: &Session) {
+    if let Ok(expires) = s.get_deadline().parse::<u64>() {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        s.set_browser_seconds(expires.saturating_sub(now).div_ceil(1000).min(3600) as i32);
+    }
+}
+
+pub fn present(main: &App, card: &App, inbox: &Inbox) {
+    let s = card.global::<Session>();
+    if s.get_busy() {
+        return;
+    }
+    let owner = main.global::<Session>();
+    if !s.get_offer_id().is_empty() && inbox.is_active(&s.get_offer_id()) {
+        countdown(&s);
+        return;
+    }
+    s.set_offer_id("".into());
+    if let Some(offer) = inbox.next() {
+        let theme = card.global::<Flow>();
+        theme.set_appearance(main.global::<Flow>().get_appearance());
+        theme.set_choice(main.global::<Flow>().get_choice());
+        theme.set_reduced(main.global::<Flow>().get_reduced());
+        s.set_message("".into());
+        s.set_more_options(false);
+        s.set_destination(owner.get_default_dir());
+        s.set_streams(owner.get_connections());
+        s.set_offer_id(offer.offer_id.unwrap_or_default().into());
+        s.set_offer_url(offer.url.into());
+        let name = offer.file_name.unwrap_or_default();
+        s.set_preview_kind(projection::kind(&name).into());
+        s.set_preview_name(if name.is_empty() {
+            "Download".into()
+        } else {
+            name.clone().into()
+        });
+        s.set_filename(name.into());
+        s.set_from_browser(offer.captured);
+        s.set_offer_size(
+            offer
+                .total_bytes
+                .map(projection::units)
+                .unwrap_or_else(|| "Size unknown".into())
+                .into(),
+        );
+        s.set_deadline(
+            offer
+                .expires_at_ms
+                .map(|t| t.to_string())
+                .unwrap_or_default()
+                .into(),
+        );
+        countdown(&s);
+        resize(card);
+        owner.set_browser_pending(true);
+        #[cfg(target_os = "macos")]
+        crate::macos::show(card);
+        #[cfg(not(target_os = "macos"))]
+        if card.show().is_err() {
+            inbox.close_window();
+        }
+    } else {
+        owner.set_browser_pending(false);
+        let _ = card.hide();
+        s.set_filename("".into());
+        s.set_offer_url("".into());
+        s.set_preview_name("".into());
+    }
+}
+
+fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>) {
+    let s = card.global::<Session>();
+    let id = s.get_offer_id().to_string();
+    let req = AddRequest {
+        url: String::new(),
+        directory: s.get_destination().to_string(),
+        file_name: (!s.get_filename().trim().is_empty())
+            .then(|| s.get_filename().trim().to_string()),
+        connections: Some(s.get_streams().clamp(1, 64) as usize),
+    };
+    let weak = card.as_weak();
+    let owner = main.as_weak();
+    s.set_busy(true);
+    main.global::<Session>().set_accepting(true);
+    tokio::spawn(async move {
+        let _admission = inbox.admission.lock().await;
+        let result = if let Some(offer) = inbox.claim(&id) {
+            let req = AddRequest {
+                url: offer.url.clone(),
+                ..req
+            };
+            match engine
+                .add_with_expected_length(req, offer.total_bytes)
+                .await
+            {
+                Ok(item) => Ok(acknowledge_transfer(&engine, &item.id, &offer)
+                    .await
+                    .is_some()),
+                Err(e) => {
+                    inbox.restore(&offer);
+                    Err(e)
+                }
+            }
+        } else {
+            Ok(false)
+        };
+        let _ = weak.upgrade_in_event_loop(move |card| {
+            let Some(main) = owner.upgrade() else { return };
+            let s = card.global::<Session>();
+            s.set_busy(false);
+            let app = main.global::<Session>();
+            app.set_accepting(false);
+            match result {
+                Ok(taken) => {
+                    s.set_offer_id("".into());
+                    if taken && !main.window().is_visible() {
+                        let _ = main.show();
+                        main.window().set_minimized(true);
+                    }
+                    app.invoke_act("refresh".into(), "".into());
+                    if !taken {
+                        app.invoke_act(
+                            "error".into(),
+                            "The browser will continue the download.".into(),
+                        );
+                    }
+                    app.invoke_browser("poll".into());
+                }
+                Err(e) => s.set_message(e.to_string().into()),
+            }
+        });
+    });
+}

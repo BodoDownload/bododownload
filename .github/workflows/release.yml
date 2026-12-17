@@ -131,7 +131,7 @@ jobs:
     env:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
-      ANDROID_NDK_VERSION: '28.2.13676358'
+      ANDROID_NDK_VERSION: '30.0.16248370'
       ANDROID_BUILD_TOOLS: '36.0.0'
       APP: src-tauri/gen/android/app
     steps:
@@ -154,7 +154,7 @@ jobs:
             echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           fi
           [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "::error::JAVA_HOME (${JAVA_HOME:-unset}) holds no JDK on this runner"; exit 1; }
-          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          ndk="$(bash crates/slint-app/mobile/android/ci-ndk.sh)"
           [ -f "$ndk/source.properties" ] || { echo "::error::$ndk is missing"; exit 1; }
           echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
           { echo "NDK_HOME=$ndk"; echo "ANDROID_NDK_HOME=$ndk"; } >> "$GITHUB_ENV"
@@ -187,8 +187,7 @@ jobs:
 
       - name: Build the release APK and AAB
         run: |
-          pnpm exec tauri android build --ci --target aarch64 --apk --aab \
-            --config "{\"version\":\"$VERSION\"}" -- --locked
+          bash crates/slint-app/mobile/android/package.sh release "$VERSION"
           git diff --exit-code -- Cargo.lock pnpm-lock.yaml
 
       - name: Check the signatures and collect the files

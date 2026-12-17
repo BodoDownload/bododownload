@@ -1,0 +1,150 @@
+"""Compile the existing Flow design files into Slint imports in Cargo's OUT_DIR."""
+import json
+import re
+import sys
+from html import escape
+from pathlib import Path
+
+from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
+
+repo = Path(__file__).resolve().parents[2]
+out = Path(sys.argv[1])
+tokens = json.loads((repo / "design/tokens.json").read_text(encoding="utf-8"))
+lines = ['import { Palette } from "std-widgets.slint";']
+
+# Slint doesn't expose CSS font-variant-numeric. For numeric labels, map
+# digits to the same glyphs selected by Geist's OpenType tnum feature.
+for face, family, weights in (("geist", "Geist", [400, 500, 600, 700]),
+                              ("geist", "Geist Tabular", [500, 600]),
+                              ("geist-mono", "Geist Mono", [600])):
+    for weight in weights:
+        name = f"{family.lower().replace(' ', '-')}-{weight}.ttf"
+        font = TTFont(repo / f"src/lib/design/fonts/{face}.woff2", recalcTimestamp=False)
+        instantiateVariableFont(font, {"wght": weight}, inplace=True)
+        font.flavor = None
+        if family == "Geist Tabular":
+            gsub = font["GSUB"].table
+            tnum = next(f.Feature for f in gsub.FeatureList.FeatureRecord if f.FeatureTag == "tnum")
+            variants = {glyph: variant for i in tnum.LookupListIndex
+                        for table in gsub.LookupList.Lookup[i].SubTable
+                        for glyph, variant in table.mapping.items()}
+            for table in font["cmap"].tables:
+                if table.isUnicode():
+                    for digit in range(ord("0"), ord("9") + 1):
+                        if table.cmap.get(digit) in variants:
+                            table.cmap[digit] = variants[table.cmap[digit]]
+        style = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}[weight]
+        full = f"{family} {style}"
+        for key, value in {1: family, 2: style, 3: full, 4: full, 6: full.replace(" ", ""),
+                           16: family, 17: style}.items():
+            font["name"].removeNames(nameID=key)
+            font["name"].setName(value, key, 3, 1, 0x409)
+        font.save(out / name)
+        lines.append(f'import "{name}";')
+
+# Read the exact path data of the installed Tabler version used by Svelte.
+lines.append("export global Icons {")
+exports = (repo / "src/lib/icons.ts").read_text(encoding="utf-8")
+for alias, icon in re.findall(r"export \{ default as Icon(\w+) \} from '.*?/icons/([\w-]+)'", exports):
+    source = repo / f"node_modules/@tabler/icons-svelte-runes/dist/icons/{icon}.svelte"
+    data = source.read_text(encoding="utf-8")
+    nodes = json.loads(re.search(r"const iconNode: IconNode = (.*);", data)[1])
+    style = 'fill="black" stroke="none"' if icon.endswith("-filled") else 'fill="none" stroke="black" stroke-width="2"'
+    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" {style} stroke-linecap="round" stroke-linejoin="round">']
+    for tag, props in nodes:
+        attrs = " ".join(f'{k}="{escape(str(v))}"' for k, v in props.items())
+        svg.append(f"<{tag} {attrs}/>")
+    (out / f"{icon}.svg").write_text("".join(svg) + "</svg>", encoding="utf-8")
+    key = re.sub("([a-z])([A-Z])", r"\1-\2", alias).lower()
+    lines.append(f'out property <image> {key}: @image-url("{icon}.svg");')
+# A single alpha mask keeps the stripe angle identical across CPU and GPU renderers.
+# CSS repeating-linear-gradient(135deg, ink 0 6px, transparent 6px 12px).
+for key, band, step, height in [("stripes", 6, 12, 72), ("small-stripes", 4, 7, 10)]:
+    pitch = step * 2 ** 0.5
+    distance = band * 2 ** 0.5
+    lines_svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="{height}">']
+    for i in range(1 + int((1024 + height) / pitch)):
+        lines_svg.append(f'<path d="M{i*pitch} 0h{distance}l-{height} {height}h-{distance}z"/>')
+    (out / f"{key}.svg").write_text("".join(lines_svg) + "</svg>", encoding="utf-8")
+    lines.append(f'out property <image> {key}: @image-url("{key}.svg");')
+lines.append("}")
+
+def rgba(value):
+    if value.startswith("#"):
+        return bytes.fromhex(value[1:]) + b"\xff"
+    r, g, b, a = value[5:-1].split(",")
+    return bytes([int(r), int(g), int(b), round(255 * float(a))])
+
+def color(value):
+    return "#" + rgba(value).hex()
+
+def mix(a, b, ratio):
+    a, b = rgba(a), rgba(b)
+    x, y = a[3] * ratio, b[3] * (1 - ratio)
+    channels = [round((i * x + j * y) / (x + y)) for i, j in zip(a[:3], b[:3])]
+    return "#" + bytes(channels + [round(x + y)]).hex()
+
+def wall_fill(ink, bg, layer=False):
+    # Pre-composite the CSS 6% fill only where the background is solid.
+    # Chromium blends directly in 8-bit premultiplied channels. Its separate
+    # backdrop layer rounds both channels before compositing.
+    alpha = round(.06 * 255)
+    def channel(i, b):
+        base = round(b * (255 - alpha) / 255) if layer else (b * (256 - alpha)) >> 8
+        return min(255, base + round(i * alpha / 255))
+    return "#" + bytes(channel(i, b) for i, b in zip(rgba(ink)[:3], rgba(bg)[:3])).hex()
+
+glass = re.search(r"blur\((\d+)px\)", tokens["glass"]["blur"])[1]
+themes = tokens["theme"]["list"]
+kinds = tokens["theme"]["kindHue"]
+fields = list(themes[0]["color"]) + ["chrome", "on-chrome", "secondary", "tint", "wall-fill", "bar-fill"]
+fields += ["k-" + kind for kind in kinds]
+lines.append("export struct Theme { name: string, key: string, dark: bool, mono: bool, partner: int, wall: brush, glass: length,")
+lines.extend(f"{f}: color," for f in fields)
+lines += ["}", "export global Flow {", "out property <[Theme]> themes: ["]
+ids = [t["id"] for t in themes]
+for i, theme in enumerate(themes):
+    dark = theme["mode"] == "dark"
+    palette = theme["color"]
+    ink, bg = palette["ink"], palette["bg"]
+    wall = theme.get("wall")
+    gradient = f'@linear-gradient({wall["angle"]}deg, {", ".join(wall["stops"])})' if wall else bg
+    attrs = {k: color(v) for k, v in palette.items()}
+    attrs.update({"name": json.dumps(theme["name"]), "key": json.dumps(theme["id"]),
+                  "dark": str(dark).lower(), "mono": str(theme["group"] == "mono").lower(),
+                  "partner": ids.index(tokens["theme"]["pairs"].get(theme["id"], theme["id"])),
+                  "glass": f"{glass}px" if theme.get("glass") else "0px",
+                  "wall": gradient, "wall-fill": wall_fill(ink, bg), "bar-fill": wall_fill(ink, bg, True), "chrome": mix(ink, bg, .14) if dark else ink,
+                  "on-chrome": ink if dark else bg, "secondary": mix(ink, bg, .76),
+                  "tint": mix(palette["danger"], palette["surface"], .14)})
+    for kind, index in kinds.items():
+        fallback = (color(theme["hues"][index]) if index >= 0 and index < len(theme["hues"])
+                    else mix(ink, palette["surface"], .10) if index < 0 else color(palette["surface"]))
+        attrs["k-" + kind] = theme.get("kinds", {}).get(kind, fallback)
+    lines.append("{" + ", ".join(f"{key}: {value}" for key, value in attrs.items()) + "},")
+lines += ["];", "in-out property <int> choice;", 'in-out property <string> appearance: "auto";',
+          'private property <bool> dark: appearance == "auto" ? Palette.color-scheme == ColorScheme.dark : appearance == "dark";',
+          "out property <int> index: themes[choice].dark == dark ? choice : themes[choice].partner;",
+          "out property <Theme> t: themes[index];",
+          "out property <color> fill: t.ink.with-alpha(0.06);",
+          "out property <color> wall-fill: t.glass > 0px ? fill : t.wall-fill;",
+          "out property <color> hover: t.ink.with-alpha(0.11);",
+          "out property <color> line: t.ink.with-alpha(0.09);",
+          "in-out property <bool> reduced;", "in-out property <bool> keyboard;",
+          "in-out property <bool> phone;"]
+featured = [ids.index(name) for name in ("lime", "lime-night", "aurora", "sakura", "mono")]
+lines.append(f"out property <[int]> featured: {featured};")
+for group in ("color", "grad", "mono"):
+    indices = [i for i, theme in enumerate(themes) if theme["group"] == group]
+    lines.append(f"out property <[int]> group-{group}: {indices};")
+# Older checkouts predate the named fade, toggle, modal and toast tokens.
+for key, ms in {"fade": 150, "toggle": 160, "modal": 200, **tokens["duration"]}.items():
+    lines.append(f'out property <duration> {key.replace("_", "-")}: {ms}ms;')
+lines += ["}", "export global Curves {"]
+for key, curve in {"toast": "cubic-bezier(0.25, 0.1, 0.25, 1)", **tokens["ease"]}.items():
+    lines.append(f"out property <easing> ease-{key}: Easing.{curve};")
+for key, value in tokens["gesture"].items():
+    lines.append(f'out property <float> {key.replace("_", "-")}: {value};')
+lines.append("}")
+(out / "flow.slint").write_text("\n".join(lines), encoding="utf-8")

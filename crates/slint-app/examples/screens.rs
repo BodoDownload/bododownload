@@ -1,0 +1,222 @@
+//! Capture the same sample data as the Svelte app, without touching the installed queue.
+use bododownload_engine::{Download, Settings};
+use bododownload_slint::{
+    projection::{project, View},
+    App, Flow, Session,
+};
+use slint::{ComponentHandle, LogicalSize, Timer};
+use std::{fs::File, io::BufWriter, path::PathBuf, time::Duration};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(1);
+    let data = args.next().expect("samples.json");
+    let path = PathBuf::from(args.next().expect("output.png"));
+    let screen = args.next().unwrap_or_default();
+    let items: Vec<Download> = serde_json::from_reader(File::open(data)?)?;
+    let ready = screen.contains("ready");
+    let phone = screen.contains("phone");
+    let motion = screen.contains("motion");
+    if std::env::var_os("BODO_NATIVE_SNAPSHOT").is_none() {
+        use i_slint_backend_testing::{TestingBackend, TestingBackendOptions};
+        slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
+            renderer_name: Some("software".into()),
+            mock_time: motion,
+            threading: true,
+            ..Default::default()
+        })))?;
+    } else if motion {
+        return Err("Motion frames require the deterministic software renderer".into());
+    }
+    let app = App::new()?;
+    let s = app.global::<Session>();
+    let flow = app.global::<Flow>();
+    s.set_sample(true);
+    s.set_mobile_storage(phone && !motion);
+    s.set_browser_enabled(!s.get_mobile_storage());
+    s.set_browsers("Works with Chrome and Opera GX".into());
+    if motion {
+        use bododownload_slint::Peer;
+        s.set_peers(
+            [
+                Peer {
+                    id: "d1".into(),
+                    name: "Studio Mac".into(),
+                    available: "410 GB".into(),
+                    outgoing: true,
+                    ..Peer::default()
+                },
+                Peer {
+                    id: "d2".into(),
+                    name: "Android phone".into(),
+                    available: "63 GB".into(),
+                    outgoing: true,
+                    mutual: true,
+                    phone: true,
+                    ..Peer::default()
+                },
+            ]
+            .as_slice()
+            .into(),
+        );
+        s.set_receive_folder("Downloads".into());
+        s.set_receiving(true);
+    }
+    s.set_connections(8);
+    s.set_default_dir("~/Downloads".into());
+    flow.set_appearance(
+        if screen.contains("dark") {
+            "dark"
+        } else {
+            "light"
+        }
+        .into(),
+    );
+    let page = project(
+        &items,
+        Settings::default(),
+        &View {
+            ready,
+            descending: true,
+            ..Default::default()
+        },
+    );
+    s.set_total(items.len() as i32);
+    s.set_active(page.active);
+    s.set_limit(3);
+    s.set_complete(page.complete);
+    s.set_pausable(page.can_pause);
+    s.set_ready(ready);
+    s.set_headline(page.headline.into());
+    s.set_headline_em(page.em);
+    s.set_clock("3:00 PM".into());
+    s.set_rate(page.rate.into());
+    s.set_unit(page.unit.into());
+    s.set_left(page.left.into());
+    s.set_ready_size(bododownload_slint::projection::units(page.ready_bytes).into());
+    s.set_bars(page.bars.as_slice().into());
+    s.set_groups(page.sections.as_slice().into());
+    s.set_filters(page.filters.as_slice().into());
+    s.set_rows(page.rows.as_slice().into());
+    s.set_list_height(page.height);
+    s.set_phone_height(page.phone_height);
+    if screen.contains("details") {
+        s.set_detail(page.rows[0].clone());
+        s.set_coverage(
+            bododownload_slint::projection::coverage(&items[0])
+                .as_slice()
+                .into(),
+        );
+        s.invoke_show("Details".into());
+    }
+    if screen.contains("settings") {
+        s.invoke_show("Settings".into());
+    }
+    if screen.contains("add") {
+        s.invoke_options();
+    }
+    if screen.contains("browser") {
+        s.set_compact(true);
+        s.set_folder_name("Downloads".into());
+        s.set_destination("~/Downloads".into());
+        s.set_preview_kind("Archive".into());
+        s.set_streams(8);
+        s.set_more_options(screen.contains("expanded"));
+        s.set_offer_id("preview".into());
+        s.set_offer_url("https://example.com/samples/manual.zip".into());
+        s.set_offer_size("46 MB".into());
+        s.set_filename("manual.zip".into());
+    }
+    if screen.contains("pair") {
+        s.invoke_show("Pair a device".into());
+    }
+    if screen.contains("select") {
+        let mut rows = page.rows.clone();
+        rows[0].selected = true;
+        rows[2].selected = true;
+        s.set_chosen(2);
+        s.set_selected_pause(true);
+        s.set_selected_resume(true);
+        s.set_rows(rows.as_slice().into());
+    }
+    if screen.contains("pending") {
+        s.set_pending(
+            [bododownload_slint::Pending {
+                host: "example.com".into(),
+                ..Default::default()
+            }]
+            .as_slice()
+            .into(),
+        );
+    }
+    if screen.contains("menu") {
+        let item = &page.rows[0];
+        s.set_detail(item.clone());
+        s.set_menu_x(720.);
+        s.set_menu_y(485.);
+        s.set_commands(
+            bododownload_slint::commands::actions(item, &page.rows, phone, phone)
+                .as_slice()
+                .into(),
+        );
+        s.invoke_show("Actions".into());
+    }
+    app.show()?;
+    app.window().set_size(if screen.contains("browser") {
+        LogicalSize::new(
+            420.,
+            if screen.contains("expanded") {
+                644.
+            } else {
+                330.
+            },
+        )
+    } else if screen.contains("narrow") {
+        LogicalSize::new(320., 690.)
+    } else if phone {
+        LogicalSize::new(390., 844.)
+    } else {
+        LogicalSize::new(1200., 780.)
+    });
+    if motion {
+        use i_slint_backend_testing::mock_elapsed_time;
+        std::fs::create_dir_all(&path)?;
+        mock_elapsed_time(Duration::ZERO);
+        let _ = app.window().take_snapshot()?;
+        mock_elapsed_time(Duration::from_secs(1));
+        let _ = app.window().take_snapshot()?;
+        s.invoke_show("Settings".into());
+        let layout = if phone { "phone" } else { "desktop" };
+        for index in 0..=8 {
+            mock_elapsed_time(Duration::from_millis(if index == 0 { 0 } else { 40 }));
+            snapshot(&app, path.join(format!("{layout}{}.png", index * 40)));
+        }
+        app.hide()?;
+        return Ok(());
+    }
+    let weak = app.as_weak();
+    Timer::single_shot(Duration::from_millis(850), move || {
+        snapshot(&weak.unwrap(), path);
+        slint::quit_event_loop().unwrap();
+    });
+    slint::run_event_loop()?;
+    Ok(())
+}
+
+fn snapshot(app: &App, path: PathBuf) {
+    let pixels = app
+        .window()
+        .take_snapshot()
+        .expect("Slint renderer snapshot");
+    let mut encoder = png::Encoder::new(
+        BufWriter::new(File::create(path).unwrap()),
+        pixels.width(),
+        pixels.height(),
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(pixels.as_bytes())
+        .unwrap();
+}

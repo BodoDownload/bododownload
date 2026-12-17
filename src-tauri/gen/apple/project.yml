@@ -48,6 +48,12 @@ targets:
         LSRequiresIPhoneOS: true
         NSCameraUsageDescription: Scan a BodoDownload code to pair with another device.
         NSLocalNetworkUsageDescription: Send and receive download links between paired devices on your network and check their progress.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: BodoDownload
+                UISceneDelegateClassName: BodoSceneDelegate
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
@@ -59,8 +65,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.1.0
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     entitlements:
       path: bododownload_iOS/bododownload_iOS.entitlements
     scheme:
@@ -70,6 +76,9 @@ targets:
     settings:
       base:
         ENABLE_BITCODE: false
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        OTHER_LDFLAGS: "$(inherited) -lc++ -lz -framework AVFoundation -framework CoreText -framework CoreMedia -framework CoreVideo -framework ImageIO -framework CoreFoundation -framework CoreGraphics -framework Metal -framework QuartzCore -framework Foundation -framework UIKit -framework Security -framework SystemConfiguration"
         SWIFT_VERSION: "5.0"
         ARCHS: [arm64]
         VALID_ARCHS: arm64
@@ -90,7 +99,7 @@ targets:
       - sdk: WebKit.framework
     preBuildScripts:
       - script: |
-          pnpm tauri ios xcode-script -v --platform "${PLATFORM_DISPLAY_NAME:?}" --sdk-root "${SDKROOT:?}" --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration "${CONFIGURATION:?}" ${FORCE_COLOR} ${ARCHS:?}
+          bash ../../../crates/slint-app/mobile/ios/xcode.sh
         name: Build Rust Code
         basedOnDependencyAnalysis: false
         outputFiles:

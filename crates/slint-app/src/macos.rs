@@ -1,0 +1,145 @@
+use crate::{App, Session};
+use bododownload_engine::{DownloadState, Engine};
+use slint::ComponentHandle;
+use std::{
+    cell::RefCell,
+    ffi::{c_char, CStr, CString},
+    time::Duration,
+};
+
+thread_local! {
+    static MENU: RefCell<Option<(slint::Weak<App>, Engine)>> = const { RefCell::new(None) };
+}
+
+unsafe extern "C" {
+    fn bodo_tray_install(bytes: *const u8, length: usize);
+    fn bodo_tray_set(speed: *const c_char, remaining: *const c_char, active: bool, pause: bool);
+    fn bodo_tray_row(title: *const c_char, id: *const c_char, enabled: bool);
+    fn bodo_app_front();
+}
+
+pub fn connect(app: &App, engine: Engine) {
+    let weak = app.as_weak();
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        if weak.upgrade().is_none() {
+            return;
+        }
+        MENU.with(|slot| slot.replace(Some((weak, engine))));
+        let icon = include_bytes!("../../../design/brand/tray-icon.svg");
+        unsafe {
+            bodo_tray_install(icon.as_ptr(), icon.len());
+        }
+    });
+}
+
+pub fn show(app: &App) {
+    let _ = app.show();
+    app.window().set_minimized(false);
+    unsafe {
+        bodo_app_front();
+    }
+}
+
+// AppKit invokes menu actions on the main thread inside a nested tracking loop.
+// Enqueue UI work so Slint can finish handling the current native event.
+#[no_mangle]
+unsafe extern "C" fn bodo_action(command: *const c_char, argument: *const c_char) {
+    let Some((weak, _)) = MENU.with(|s| s.borrow().clone()) else {
+        return;
+    };
+    let cmd = unsafe { CStr::from_ptr(command) }
+        .to_string_lossy()
+        .into_owned();
+    let arg = unsafe { CStr::from_ptr(argument) }
+        .to_string_lossy()
+        .into_owned();
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        let s = app.global::<Session>();
+        match cmd.as_str() {
+            "open" => show(&app),
+            "paste" => {
+                show(&app);
+                let link = arg.trim();
+                if crate::links::valid(link) {
+                    let mut uri = url::Url::parse(link).unwrap();
+                    uri.set_fragment(None);
+                    s.set_shared_link(uri.as_str().into());
+                    s.invoke_open_shared();
+                } else if !s.get_opened() && !s.get_busy() {
+                    s.invoke_options();
+                }
+            }
+            "quit" => s.invoke_request_quit(),
+            "pause" | "pause-all" => s.invoke_act(cmd.into(), arg.into()),
+            _ => (),
+        }
+    });
+}
+
+fn speed(bytes: u64) -> String {
+    for (scale, unit) in [(1_000_000_000, "GB"), (1_000_000, "MB"), (1_000, "KB")] {
+        if bytes >= scale {
+            return format!("{:.1} {unit}/s", bytes as f64 / scale as f64);
+        }
+    }
+    format!("{bytes} B/s")
+}
+
+fn time(seconds: u64) -> String {
+    match seconds {
+        0..=59 => format!("{seconds}s"),
+        60..=3599 => format!("{}m {}s", seconds / 60, seconds % 60),
+        _ => format!("{}h {}m", seconds / 3600, seconds % 3600 / 60),
+    }
+}
+
+#[no_mangle]
+extern "C" fn bodo_fill_menu() {
+    let Some((_, engine)) = MENU.with(|s| s.borrow().clone()) else {
+        return;
+    };
+    let rows = engine.active_transfers();
+    let total = rows
+        .iter()
+        .fold(0u64, |sum, row| sum.saturating_add(row.speed_bps));
+    let eta = rows.iter().try_fold(0, |longest, row| {
+        let left = row.total_bytes?.saturating_sub(row.bytes_written);
+        (row.speed_bps > 0).then(|| longest.max(left.div_ceil(row.speed_bps)))
+    });
+    let can_pause = |state| !matches!(state, DownloadState::Pausing | DownloadState::Finalizing);
+    let rate = CString::new(if rows.is_empty() {
+        "No active downloads".to_owned()
+    } else {
+        format!("Speed: {}", speed(total))
+    })
+    .unwrap();
+    let remaining = if rows.is_empty() {
+        "—".to_owned()
+    } else {
+        eta.map(time).unwrap_or_else(|| "Estimating…".into())
+    };
+    let remaining = CString::new(format!("Time remaining: {remaining}")).unwrap();
+    unsafe {
+        bodo_tray_set(
+            rate.as_ptr(),
+            remaining.as_ptr(),
+            !rows.is_empty(),
+            rows.iter().any(|d| can_pause(d.state)),
+        );
+    }
+    for item in rows {
+        let action = match item.state {
+            DownloadState::Pausing => "Pausing",
+            DownloadState::Finalizing => "Finishing",
+            _ => "Pause",
+        };
+        if let (Ok(title), Ok(id)) = (
+            CString::new(format!("{action} {}", item.file_name)),
+            CString::new(item.id),
+        ) {
+            unsafe {
+                bodo_tray_row(title.as_ptr(), id.as_ptr(), can_pause(item.state));
+            }
+        }
+    }
+}

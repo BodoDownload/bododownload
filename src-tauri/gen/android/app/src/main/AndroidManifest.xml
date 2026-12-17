@@ -16,15 +16,23 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@style/Theme.bododownload"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
-            android:name=".MainActivity"
+            android:name="com.bododownload.client.slint.DownloadActivity"
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
+            <meta-data android:name="android.app.lib_name" android:value="bododownload_lib" />
+        </activity>
+        <activity android:name="com.bododownload.client.slint.ScanActivity"
+            android:exported="false" android:screenOrientation="portrait" />
+        <activity-alias android:name=".MainActivity"
+            android:targetActivity="com.bododownload.client.slint.DownloadActivity"
+            android:exported="true">
+            <meta-data android:name="android.app.lib_name" android:value="bododownload_lib" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -36,21 +44,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <service
-            android:name=".TransferService"
+            android:name="com.bododownload.client.slint.TransferService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-
-        <provider
-          android:name="androidx.core.content.FileProvider"
-          android:authorities="${applicationId}.fileprovider"
-          android:exported="false"
-          android:grantUriPermissions="true">
-          <meta-data
-            android:name="android.support.FILE_PROVIDER_PATHS"
-            android:resource="@xml/file_paths" />
-        </provider>
     </application>
 </manifest>

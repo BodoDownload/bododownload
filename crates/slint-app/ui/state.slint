@@ -1,0 +1,267 @@
+import { Flow, Icons } from "flow.slint";
+
+export struct Transfer {
+    id: string, title: string, tail: string, group: string, kind: string, state: string,
+    received: string, request-mode: string, percent: int, amount: string, size: string, host: string, rate: string,
+    remaining: string, short-remaining: string, error: string, expired: bool, selected: bool,
+    finished: string, folder: string, url: string, connections: int, weight: float,
+    top: float, phone-top: float, landed: bool, fraction: float, can-advance: bool,
+}
+
+export struct Section {
+    name: string, count: int, top: float, phone-top: float, selected: bool,
+}
+export struct Filter { kind: string, count: int, selected: bool }
+export struct Command { key: string, label: string, shortcut: string }
+export struct Pending {id: string, url: string, host: string, error: string}
+export struct Peer { id: string, name: string, address: string, outgoing: bool, phone: bool, mutual: bool, available: string, problem: string }
+export struct Sent { id: string, title: string, note: string, percent: float }
+export global Session {
+    in-out property <bool> sample;
+    in-out property <bool> swapping: true;
+    in-out property <bool> keyed;
+    in-out property <int> key-press;
+    out property <bool> instant: swapping || (keyed && Flow.keyboard);
+    public function keyboard-action() {
+        Flow.keyboard = true;
+        root.keyed = true;
+        root.key-press += 1;
+    }
+    in-out property <string> release-version;
+    in-out property <string> release-action;
+    in-out property <string> release-error;
+    in-out property <bool> release-required;
+    callback accept-release();
+    out property <bool> release-modal: release-version != "" && (release-required || release-action != "Restart now");
+    in-out property <[Pending]> pending;
+    in-out property <string> preview-name;
+    in-out property <string> preview-kind;
+    in-out property <string> preview-note;
+    in-out property <string> probed-link;
+    callback pending-action(string,string);
+    callback check-link();
+    callback request-quit();
+    callback browser(string);
+    in-out property <bool> compact;
+    in-out property <bool> more-options;
+    in-out property <string> folder-name;
+    in-out property <bool> accepting;
+    callback stop-notifications();
+    in-out property <string> browsers;
+    in-out property <bool> browser-enabled;
+    in-out property <bool> auto-register;
+    in-out property <string> extension-folder;
+    in-out property <bool> extension-store;
+    in-out property <string> offer-id;
+    in-out property <string> offer-url;
+    in-out property <string> shared-link;
+    public function open-shared() {
+        if (!root.opened && !root.busy && root.shared-link != "") {
+            root.link = root.shared-link;
+            root.shared-link = "";
+            root.options();
+        }
+    }
+    in-out property <bool> from-browser;
+    in-out property <string> offer-size;
+    in-out property <string> deadline;
+    in-out property <int> browser-seconds;
+    in-out property <bool> browser-pending;
+    in-out property <[Peer]> peers;
+    in-out property <Peer> removing-peer;
+    in-out property <[Peer]> targets;
+    in-out property <[Sent]> sent;
+    in-out property <bool> track-sent;
+    in-out property <bool> receiving;
+    in-out property <string> receive-folder;
+    in-out property <bool> polling;
+    in-out property <bool> network-busy;
+    in-out property <bool> show-code;
+    in-out property <bool> both-ways;
+    in-out property <bool> allow-copy;
+    in-out property <string> invite;
+    in-out property <image> qr;
+    in-out property <int> expires;
+    in-out property <string> code;
+    in-out property <string> target;
+    in-out property <string> target-name;
+    in-out property <string> request-id;
+    callback network(string,string);
+    callback new-id() -> string;
+    callback copy(string);
+    in-out property <[Command]> commands;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    public function menu(id: string, x: length, y: length) {
+        root.menu-x = x;
+        root.menu-y = y;
+        root.act("menu", id);
+    }
+    in-out property <[Transfer]> rows;
+    in-out property <[Transfer]> bars;
+    in-out property <[Section]> groups;
+    in-out property <[Filter]> filters;
+    in-out property <bool> filtered;
+    in-out property <bool> ios;
+    in-out property <[int]> coverage;
+    in-out property <Transfer> detail;
+    in-out property <int> total;
+    in-out property <int> complete;
+    in-out property <string> ready-size;
+    in-out property <int> chosen;
+    in-out property <bool> selected-pause;
+    in-out property <bool> selected-resume;
+    in-out property <bool> pausable;
+    in-out property <bool> resumable;
+    in-out property <int> active;
+    in-out property <int> limit;
+    in-out property <float> speed-limit;
+    in-out property <bool> held;
+    in-out property <int> connections: 8;
+    in-out property <bool> mobile-storage;
+    in-out property <string> destination;
+    in-out property <string> default-dir;
+    in-out property <string> link;
+    in-out property <string> filename;
+    in-out property <int> streams;
+    in-out property <bool> busy;
+    in-out property <string> query;
+    in-out property <string> sort: "Finished";
+    in-out property <bool> descending: true;
+    in-out property <bool> ready;
+    in-out property <string> headline: "Ready";
+    in-out property <float> headline-em: 2.79;
+    in-out property <string> unit;
+    in-out property <string> clock;
+    in-out property <string> rate;
+    in-out property <string> left;
+    in-out property <string> unfinished-left;
+    in-out property <[float]> history;
+    in-out property <float> list-height;
+    in-out property <float> phone-height;
+    in-out property <bool> quiet: true;
+    in-out property <[Transfer]> leaving;
+    in-out property <string> message;
+    in-out property <bool> undo;
+    in-out property <string> panel;
+    in-out property <bool> opened;
+    in-out property <bool> delete-files;
+    in-out property <int> deleting;
+    in-out property <string> tooltip;
+    in-out property <length> tip-x;
+    in-out property <length> tip-y;
+
+    // Keep the anchor in list coordinates while the viewport scrolls.
+    in-out property <length> row-origin;
+    in-out property <length> row-left;
+    in-out property <length> row-right;
+    in-out property <length> start-x;
+    in-out property <length> start-y;
+    in-out property <length> drag-x;
+    in-out property <length> drag-y;
+    in-out property <bool> tracking;
+    in-out property <bool> dragging;
+    in-out property <bool> additive;
+    in-out property <string> paint-id;
+    in-out property <string> swiped;
+    callback select-box(string,float,float,bool,string);
+    public function start-drag(x: length, y: length, add: bool, id: string) {
+        root.start-x = x;
+        root.start-y = y - root.row-origin;
+        root.drag-x = x;
+        root.drag-y = y;
+        root.additive = add;
+        root.paint-id = id;
+        root.tracking = true;
+        root.dragging = id != "";
+        root.tooltip = "";
+        root.select-box("begin", 0, 0, add, id);
+        if (root.dragging) { root.drag-to(x,y); }
+    }
+    public function drag-to(x: length, y: length) {
+        if (!root.tracking) { return; }
+        root.drag-x = x;
+        root.drag-y = y;
+        if (!root.dragging && (abs(x - root.start-x) >= 4px || abs(y - root.row-origin - root.start-y) >= 4px)) {
+            root.dragging = true;
+        }
+        if (root.dragging) {
+            if (root.paint-id == "" && (min(x, root.start-x) >= root.row-right || max(x, root.start-x) <= root.row-left)) {
+                root.select-box("move", -1, -1, root.additive, "");
+            } else {
+                root.select-box("move", root.start-y / 1px, (y - root.row-origin) / 1px, root.additive, root.paint-id);
+            }
+        }
+    }
+    public function end-drag(cancel: bool) {
+        if (root.tracking) { root.select-box(cancel ? "cancel" : "end",0,0,false,""); }
+        root.tracking = false;
+        root.dragging = false;
+    }
+    public function mouse(e: PointerEvent, x: length, y: length) {
+        if (Flow.phone) { return; }
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+            root.start-drag(x, y, e.modifiers.control || e.modifiers.meta || e.modifiers.shift, "");
+        } else if (e.kind == PointerEventKind.move && root.tracking) {
+            root.drag-to(x, y);
+        } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+            root.end-drag(e.kind == PointerEventKind.cancel);
+        }
+    }
+    callback act(string, string);
+    callback submit();
+    callback settings-changed();
+    public function show(view: string) {
+        root.tooltip = "";
+        if (view == "Settings" && !root.sample) {
+            if (root.auto-register) { root.browser("register"); }
+            root.network("refresh","");
+        }
+        root.panel = view;
+        root.opened = true;
+    }
+    public function dismiss() {
+        if (root.busy) { return; }
+        if (root.panel == "Pair a device" || root.panel == "Remove device?") {
+            root.invite = ""; root.show-code = false; root.code = "";
+            root.show("Settings"); return;
+        }
+        root.opened = false;
+        root.check-link();
+        root.tooltip = "";
+    }
+    public function tab(ready: bool) {
+        root.ready = ready;
+        root.act("tab", "");
+    }
+    public function options() {
+        root.target = "";
+        root.target-name = "";
+        root.request-id = root.new-id();
+        root.destination = root.default-dir;
+        root.streams = root.connections;
+        root.filename = "";
+        root.show("New download");
+        root.check-link();
+    }
+    public function quick-add() {
+        root.pending-action("add","");
+    }
+    public function order(field: string) {
+        root.descending = field == root.sort ? !root.descending : false;
+        root.sort = field;
+        root.act("filter", "");
+    }
+    public pure function kind-color(kind: string) -> color {
+        return kind == "Video" ? Flow.t.k-video : kind == "Disk image" ? Flow.t.k-disk :
+          kind == "Data" ? Flow.t.k-data : kind == "Audio" ? Flow.t.k-audio :
+          kind == "Document" ? Flow.t.k-document : kind == "Archive" ? Flow.t.k-archive :
+          kind == "Image" ? Flow.t.k-image : Flow.t.k-other;
+    }
+    public pure function kind-icon(kind: string) -> image {
+        return kind == "Video" ? Icons.movie : kind == "Disk image" ? Icons.disc :
+          kind == "Data" ? Icons.table : kind == "Audio" ? Icons.music :
+          kind == "Document" ? Icons.file-text : kind == "Archive" ? Icons.zip :
+          kind == "Image" ? Icons.photo : Icons.file;
+    }
+}

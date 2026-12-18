@@ -165,7 +165,8 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
         feature = "production",
         not(feature = "mac-app-store"),
         not(debug_assertions)
-    )) {
+    )) && !crate::platform::tester_build()
+    {
         session.set_auto_register(true);
         extension::refresh(app, false);
     }

@@ -55,6 +55,7 @@ android {
     namespace = "com.bododownload.client"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         applicationId = "com.bododownload.client"
         minSdk = 24
         targetSdk = 36
@@ -63,6 +64,11 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            if (System.getenv("BODO_TESTER") == "true") {
+                applicationIdSuffix = ".dev"
+                versionNameSuffix = "-dev"
+                manifestPlaceholders["appLabel"] = "BodoDownload Dev"
+            }
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true

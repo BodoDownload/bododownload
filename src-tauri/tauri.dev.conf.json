@@ -1,0 +1,12 @@
+{
+  "productName": "BodoDownload Dev",
+  "identifier": "com.bododownload.client.dev",
+  "mainBinaryName": "bododownload-dev",
+  "bundle": {
+    "windows": {
+      "nsis": {
+        "installerHooks": null
+      }
+    }
+  }
+}

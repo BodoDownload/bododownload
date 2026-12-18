@@ -1,6 +1,8 @@
 name: Package
 
 on:
+  push:
+    branches: [development]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -13,13 +15,17 @@ permissions:
 
 concurrency:
   group: package-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/development' }}
 
 # Test installers for every pull request, built on GitHub's hosted runners; a run by hand on `main`
 # uses montana, the team's Mac mini, whose runner group admits these workflow files from `main`
 # alone. Each job brings its own Rust and deletes its build when done; the packages stay two days
-# as workflow artifacts.
+# as workflow artifacts, or seven days on development.
 jobs:
+  verify:
+    if: github.ref == 'refs/heads/development'
+    uses: ./.github/workflows/verify.yml
+
   extension:
     name: Package browser extension
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-linux' || 'ubuntu-24.04-arm' }}
@@ -45,7 +51,7 @@ jobs:
           name: bododownload-browser-extension
           path: ${{ runner.temp }}/extension/
           if-no-files-found: error
-          retention-days: 2
+          retention-days: ${{ github.ref == 'refs/heads/development' && 7 || 2 }}
           compression-level: 0
 
   desktop:
@@ -98,7 +104,12 @@ jobs:
             export CARGO_PROFILE_RELEASE_OPT_LEVEL=1
             printf 'Using Cargo opt-level 1 for pull request packages.\n'
           fi
-          pnpm exec tauri build --ci --no-sign --target "$RUST_TARGET" --bundles "$BUNDLE" -- --locked
+          config=()
+          if [[ "$GITHUB_REF" == refs/heads/development ]]; then
+            config=(--config src-tauri/tauri.dev.conf.json)
+            export CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+          fi
+          pnpm exec tauri build --ci --no-sign --target "$RUST_TARGET" --bundles "$BUNDLE" "${config[@]}" -- --locked
           target_dir="$CARGO_TARGET_DIR"
           [[ "$RUNNER_OS" == "Windows" ]] && target_dir="$(cygpath -u "$target_dir")"
           shopt -s nullglob
@@ -117,12 +128,16 @@ jobs:
             cp "$package" "$RUNNER_TEMP/package/"
           done
           git diff --exit-code -- Cargo.lock pnpm-lock.yaml
+      - name: Install and launch the Windows tester build
+        if: github.ref == 'refs/heads/development' && runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        run: ./scripts/smoke-windows-dev.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/package/*
           if-no-files-found: error
-          retention-days: 2
+          retention-days: ${{ github.ref == 'refs/heads/development' && 7 || 2 }}
           compression-level: 0
       - name: Delete this job's toolchain and build
         if: always() && runner.os != 'Windows'
@@ -141,6 +156,7 @@ jobs:
       ANDROID_PLATFORM: android-36
       EMULATOR_IMAGE: system-images;android-35;google_apis;arm64-v8a
       CARGO_PROFILE_DEV_DEBUG: '0'
+      BODO_TESTER: ${{ github.ref == 'refs/heads/development' }}
       APK: src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,6 +203,10 @@ jobs:
           [[ -s "$APK" ]] || { echo "::error::Tauri did not produce the Android debug APK at $APK."; exit 1; }
           "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify "$APK"
           unzip -l "$APK" lib/arm64-v8a/libbododownload_lib.so
+          if [[ "$BODO_TESTER" == true ]]; then
+            "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/apk-info"
+            grep -F "package: name='com.bododownload.client.dev'" "$RUNNER_TEMP/apk-info"
+          fi
           mkdir -p "$RUNNER_TEMP/package"
           cp "$APK" "$RUNNER_TEMP/package/bododownload-android-arm64-debug.apk"
           printf 'Built %s (%s bytes)\n' "$APK" "$(wc -c < "$APK")"
@@ -196,7 +216,7 @@ jobs:
           name: bododownload-android-arm64
           path: ${{ runner.temp }}/package/*
           if-no-files-found: error
-          retention-days: 2
+          retention-days: ${{ github.ref == 'refs/heads/development' && 7 || 2 }}
           compression-level: 0
       # An ARM64 emulator of this job's own: its SDK, AVD, adb server and console port live in
       # RUNNER_TEMP and the slot's number, so the Mac's other slots never share one.
@@ -281,3 +301,56 @@ jobs:
           fi
           rm -rf "$RUNNER_TEMP/rust" "$RUNNER_TEMP/target" "$RUNNER_TEMP/package" "$RUNNER_TEMP/emulator-sdk" \
             "$RUNNER_TEMP/avd" "$RUNNER_TEMP/android-user" src-tauri/gen/android/app/build src-tauri/gen/android/build dist
+
+  ios:
+    if: github.ref == 'refs/heads/development'
+    name: Package iOS Simulator (Apple Silicon)
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-toolchain
+        with:
+          targets: aarch64-apple-ios-sim
+      - run: bash scripts/package-ios-simulator.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bododownload-ios-simulator-arm64
+          path: ${{ runner.temp }}/package/BodoDownload-Dev-Simulator.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  testers:
+    name: Tester downloads
+    if: github.ref == 'refs/heads/development'
+    needs: [verify, extension, desktop, android, ios]
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      actions: read
+    steps:
+      - name: Link this verified build and its checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
+          {
+            echo "### BodoDownload Dev · ${GITHUB_SHA:0:10}"
+            echo
+            echo 'Sign in to GitHub to download. Links expire in seven days. Use test data only.'
+            echo 'Desktop installers are unsigned. Android uses a debug key. iOS requires an Apple Silicon simulator.'
+            echo
+            echo '| Download | SHA-256 of the artifact ZIP |'
+            echo '|---|---|'
+            for name in windows-x64 macos-arm64 linux-arm64 android-arm64 ios-simulator-arm64 browser-extension; do
+              entry="$(jq -ce --arg name "bododownload-$name" '[.artifacts[] | select(.name == $name and .expired == false and .size_in_bytes > 0)] | if length == 1 then .[0] else error("Missing or duplicate artifact") end' artifacts.json)"
+              id="$(jq -er '.id' <<< "$entry")"
+              hash="$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' <<< "$entry")"
+              echo "| [$name]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$id) | \`${hash#sha256:}\` |"
+            done
+          } > downloads.md
+          cat downloads.md >> "$GITHUB_STEP_SUMMARY"

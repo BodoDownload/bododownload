@@ -76,7 +76,7 @@ fn create_window(
     let _ = native;
     links::connect(&app, engine.clone());
     #[cfg(feature = "production")]
-    if native && !cfg!(debug_assertions) {
+    if native && !cfg!(debug_assertions) && !platform::tester_build() {
         updates::connect(&app, engine.clone());
     }
     engine.start_queued()?;

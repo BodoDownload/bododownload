@@ -52,6 +52,9 @@ For isolated development, set `BODODOWNLOAD_DEV_DATA_DIR` to a separate director
 
 ## Continuous integration
 
+[Development builds for testers](docs/development.md) run on pushes to `development`.
+
+
 Pull requests run the [Verify](.github/workflows/verify.yml) and [Package](.github/workflows/package.yml)
 workflows on GitHub-hosted Linux, macOS and Windows runners: they check the frontend and the Chrome
 handoff, test the Rust workspace, and build a test installer for every platform plus an Android APK.

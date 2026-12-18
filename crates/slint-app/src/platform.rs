@@ -2,6 +2,11 @@ use bododownload_engine::Result as EngineResult;
 use std::io;
 use std::path::{Path, PathBuf};
 
+// The development installer has its own profile and never follows the stable feed.
+pub fn tester_build() -> bool {
+    env!("BODO_APP_ID") == "com.bododownload.client.dev"
+}
+
 pub const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]

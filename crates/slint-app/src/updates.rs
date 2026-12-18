@@ -9,6 +9,9 @@ mod app_store;
 
 #[cfg(desktop_updater)]
 pub fn update_directory() -> Option<std::path::PathBuf> {
+    if crate::platform::tester_build() {
+        return None;
+    }
     Some(dirs::cache_dir()?.join(env!("BODO_APP_ID")).join("updates"))
 }
 

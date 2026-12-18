@@ -95,6 +95,30 @@ public final class DownloadActivity extends NativeActivity {
         } catch (Exception missing) { return false; }
     }
 
+    // Resolve only handlers visible to this app. No file access or chooser UI.
+    public byte[] handlerIcon(String extension, int edge) {
+        try {
+            String mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
+            if (mime == null) return null;
+            Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(
+                Uri.parse("content://" + getPackageName() + "/file." + extension), mime);
+            android.content.pm.PackageManager pm = getPackageManager();
+            android.content.pm.ResolveInfo match = pm.resolveActivity(view,
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            if (match == null || match.activityInfo == null ||
+                    "android".equals(match.activityInfo.packageName)) return null;
+            android.graphics.drawable.Drawable icon = match.loadIcon(pm);
+            if (icon == null) return null;
+            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+                edge, edge, android.graphics.Bitmap.Config.ARGB_8888);
+            icon.setBounds(0, 0, edge, edge);
+            icon.draw(new android.graphics.Canvas(bitmap));
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+            return out.toByteArray();
+        } catch (RuntimeException missing) { return null; }
+    }
+
     public boolean reduceMotion() {
         return Build.VERSION.SDK_INT >= 26 ? !android.animation.ValueAnimator.areAnimatorsEnabled()
             : android.provider.Settings.Global.getFloat(getContentResolver(),

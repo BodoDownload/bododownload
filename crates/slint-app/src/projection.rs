@@ -21,6 +21,16 @@ pub fn group(state: State) -> usize {
     }
 }
 
+fn extension(name: &str) -> &str {
+    name.rsplit_once('.')
+        .filter(|(base, ext)| {
+            !base.is_empty()
+                && (1..=5).contains(&ext.len())
+                && ext.bytes().all(|c| c.is_ascii_alphanumeric())
+        })
+        .map_or("", |(_, ext)| ext)
+}
+
 pub(crate) fn kind(name: &str) -> &'static str {
     let ext = name
         .rsplit_once('.')
@@ -153,6 +163,7 @@ pub fn transfer(d: &Download, selected: bool) -> Transfer {
         id: d.id.as_str().into(),
         title: title.into(),
         tail: tail.into(),
+        extension: extension(&d.file_name).to_ascii_uppercase().into(),
         state: format!("{:?}", d.state).into(),
         group: GROUPS[group(d.state)].into(),
         expired,
@@ -416,4 +427,25 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
         page.phone_height -= 8.;
     }
     page
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tags_use_the_last_short_alphanumeric_extension() {
+        for (file, tag) in [
+            ("archive.7z", "7z"),
+            ("part.7z.001", "001"),
+            ("setup.ExE", "ExE"),
+            (".env", ""),
+            ("no extension", ""),
+            ("file.", ""),
+            ("file.a b", ""),
+            ("file.safetensors", ""),
+        ] {
+            assert_eq!(extension(file), tag);
+        }
+    }
 }

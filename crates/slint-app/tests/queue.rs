@@ -154,6 +154,7 @@ fn held_queue_to_ready_and_undo() {
         }
         assert_eq!(s.get_total(), 1, "{}", s.get_message());
         let row = s.get_rows().row_data(0).unwrap();
+        assert_eq!(row.extension, "TXT");
         if !started {
             assert_eq!(row.state, "Queued");
             s.invoke_select_box("begin".into(), 0., 0., false, "".into());

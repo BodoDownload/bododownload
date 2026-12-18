@@ -67,7 +67,7 @@ def linux(binary, version, arch):
             f"Package: bododownload-slint\nVersion: {version}\nArchitecture: {architecture}\n"
             "Maintainer: BodoDownload\nDescription: BodoDownload Slint development client\n"
             "Depends: libc6, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, "
-            "libxcb1, libegl1, libgl1, xdg-utils\nRecommends: xdg-desktop-portal\n")
+            "libxcb1, libegl1, libgl1, libglib2.0-0, libgdk-pixbuf-2.0-0, xdg-utils\nRecommends: xdg-desktop-portal\n")
         subprocess.run(["dpkg-deb", "--build", "--root-owner-group", root, output], check=True)
     return output
 

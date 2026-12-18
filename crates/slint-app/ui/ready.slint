@@ -31,7 +31,7 @@ component Record inherits Rectangle {
     if header: Column { x: root.edge; width: root.file-end - self.x; title: "Name"; header: true; }
     if !header: Tile {
         x: root.edge; height: Flow.phone ? 40px : 38px; border-radius: 10px;
-        row-id: root.item.id; checked: root.item.selected; selecting: Session.chosen > 0; kind: root.item.kind;
+        row-id: root.item.id; checked: root.item.selected; selecting: Session.chosen > 0; item: root.item;
         clicked => { Session.act("toggle", root.item.id); }
     }
     if !header: Rectangle {

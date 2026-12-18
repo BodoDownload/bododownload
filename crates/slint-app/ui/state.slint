@@ -1,7 +1,7 @@
 import { Flow, Icons } from "flow.slint";
 
 export struct Transfer {
-    id: string, title: string, tail: string, group: string, kind: string, state: string,
+    id: string, title: string, tail: string, extension: string, group: string, kind: string, state: string,
     received: string, request-mode: string, percent: int, amount: string, size: string, host: string, rate: string,
     remaining: string, short-remaining: string, error: string, expired: bool, selected: bool,
     finished: string, folder: string, url: string, connections: int, weight: float,
@@ -17,6 +17,7 @@ export struct Pending {id: string, url: string, host: string, error: string}
 export struct Peer { id: string, name: string, address: string, outgoing: bool, phone: bool, mutual: bool, available: string, problem: string }
 export struct Sent { id: string, title: string, note: string, percent: float }
 export global Session {
+    pure callback artwork(Transfer) -> [image];
     in-out property <bool> sample;
     in-out property <bool> swapping: true;
     in-out property <bool> keyed;

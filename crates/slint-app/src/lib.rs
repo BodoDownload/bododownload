@@ -5,6 +5,7 @@ mod android;
 mod browser_host;
 pub mod commands;
 mod controller;
+mod file_icons;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -74,6 +75,7 @@ fn create_window(
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let _ = native;
+    file_icons::connect(&app);
     links::connect(&app, engine.clone());
     #[cfg(feature = "production")]
     if native && !cfg!(debug_assertions) && !platform::tester_build() {

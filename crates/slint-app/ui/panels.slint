@@ -124,7 +124,7 @@ component Details inherits Rectangle {
     height: facts.y + facts.height;
     property <bool> completed: Session.detail.state == "Completed";
     property <bool> stopped: Session.detail.state == "Paused" || Session.detail.state == "Failed";
-    Tile { x: 0; y: 0; kind: Session.detail.kind; checked: Session.detail.selected;
+    Tile { x: 0; y: 0; item: Session.detail; checked: Session.detail.selected;
         clicked => { Session.act("toggle", Session.detail.id); } }
     Label { x: 58px; y: 0; width: parent.width - 58px; text: Session.detail.title + Session.detail.tail; font-weight: 600; }
     Rectangle {

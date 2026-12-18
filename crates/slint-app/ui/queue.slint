@@ -144,7 +144,7 @@ component Row inherits Rectangle {
 
         tile := Tile {
             x: Flow.phone ? 12px : 18px;
-            kind: root.item.kind; filled: root.fill; row-id: root.item.id; checked: root.item.selected; selecting: Session.chosen > 0;
+            item: root.item; filled: root.fill; row-id: root.item.id; checked: root.item.selected; selecting: Session.chosen > 0;
             clicked => { Session.act("toggle", root.item.id); }
         }
         property <length> gap: Flow.phone ? 12px : 16px;

@@ -1,5 +1,5 @@
 import { Flow, Icons, Curves } from "flow.slint";
-import { Session } from "state.slint";
+import { Session, Transfer } from "state.slint";
 
 export component Label inherits Text {
     font-size: 15px;
@@ -170,19 +170,45 @@ export component FilenameTip inherits Rectangle {
 }
 
 export component Tile inherits Rectangle {
+    in property <Transfer> item;
     in property <string> row-id;
-    in property <string> kind;
+    in property <string> kind: item.kind;
+    private property <[image]> artwork: Session.artwork(item);
+    private property <bool> has-icon: artwork.length > 0;
+    private property <bool> bare: has-icon && show-check == 0;
     in property <bool> filled;
     in property <bool> checked;
     in property <bool> selecting;
     callback clicked;
     height: Flow.phone ? 40px : 44px; width: self.height;
     border-radius: 12px;
-    border-color: Flow.t.ink.with-alpha(0.10); border-width: 1px;
-    background: checked ? Flow.t.chrome : filled ? Flow.t.surface.with-alpha(0.62) : Session.kind-color(kind);
+    border-color: bare ? transparent : Flow.t.ink.with-alpha(0.10); border-width: 1px;
+    background: bare ? transparent : checked ? Flow.t.chrome : filled ? Flow.t.surface.with-alpha(0.62) : Session.kind-color(kind);
     property <float> show-check: checked || selecting || (!Flow.phone && hit.has-hover) ? 1 : 0;
     animate show-check { duration: Flow.press; easing: ease; }
-    Glyph { source: Session.kind-icon(root.kind); size: 22px; opacity: 1 - root.show-check; }
+    Rectangle {
+        opacity: 1 - root.show-check;
+        if root.has-icon: Rectangle {
+            width: Flow.phone ? 32px : 36px; height: self.width;
+            clip: true; border-radius: 8px;
+            Image { source: root.artwork[0]; width: 100%; height: 100%; image-fit: contain; }
+        }
+        if !root.has-icon: Glyph {
+            source: Session.kind-icon(root.kind); size: 22px;
+            y: (parent.height - self.height) / 2 - (root.item.extension == "" ? 0px : 3px);
+        }
+        if root.item.extension != "": Rectangle {
+            width: max(30px, tag.preferred-width + 12px);
+            height: 16px; border-radius: self.height / 2;
+            y: parent.height - self.height + 5px;
+            background: Session.kind-color(root.kind).mix(Flow.t.surface, 0.45);
+            border-color: Flow.t.surface; border-width: 1.5px;
+            tag := Label {
+                text: root.item.extension; font-weight: 650;
+                font-size: 9.5px; letter-spacing: 0.1px; horizontal-alignment: center;
+            }
+        }
+    }
     Rectangle {
         width: 22px; height: 22px; border-radius: 6px; border-width: 1.5px;
         opacity: root.show-check; border-color: root.checked ? Flow.t.on-chrome : Flow.t.ink;

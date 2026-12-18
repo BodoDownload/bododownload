@@ -50,6 +50,39 @@ impl Activity {
         }
     }
 }
+pub(crate) fn icon_resolver() -> impl Fn(&str) -> Option<image::RgbaImage> {
+    let activity = ACTIVITY.with(|slot| slot.borrow().clone());
+    move |extension| {
+        let activity = activity.as_ref()?;
+        let mut env = activity.vm.attach_current_thread().ok()?;
+        let result = env.with_local_frame(4, |env| -> jni::errors::Result<Option<Vec<u8>>> {
+            let ext = env.new_string(extension)?;
+            let icon = env
+                .call_method(
+                    &activity.object,
+                    "handlerIcon",
+                    "(Ljava/lang/String;I)[B",
+                    &[(&ext).into(), (crate::file_icons::EDGE as i32).into()],
+                )?
+                .l()?;
+            if icon.is_null() {
+                return Ok(None);
+            }
+            env.convert_byte_array(jni::objects::JByteArray::from(icon))
+                .map(Some)
+        });
+        if result.is_err() {
+            let _ = env.exception_clear();
+        }
+        let png = result.ok()??;
+        Some(
+            image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+                .ok()?
+                .into_rgba8(),
+        )
+    }
+}
+
 #[cfg(feature = "production")]
 pub fn installed_from_play() -> bool {
     let Ok(activity) = Activity::current() else {

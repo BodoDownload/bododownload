@@ -1,6 +1,6 @@
 name: Release
 
-# Every push to main verifies, builds and publishes a signed patch release.
+# A push to main queues a signed patch release, subject to cross-store review checks.
 # Manual runs can request a specific version or rehearse without publishing.
 #
 # Runs on `main` use montana, the team's Mac mini, whose runner group admits this workflow file
@@ -30,6 +30,7 @@ on:
       - .github/workflows/stores.yml
       - .github/actions/apple-review/**
       - scripts/*-review*
+      - scripts/release.sh
       - scripts/microsoft-store*
       - scripts/play-upload*.mjs
       - scripts/play-listing*.mjs
@@ -44,6 +45,10 @@ on:
         description: "Build from this ref without tagging or publishing"
         type: boolean
         default: true
+      force:
+        description: Override the cross-store review hold for this manual release only
+        type: boolean
+        default: false
       platforms:
         description: "Comma-separated android, macos, windows, linux or all. Every selected build must succeed"
         default: all
@@ -68,10 +73,36 @@ env:
   DRY_RUN: ${{ (inputs.dry_run || github.event_name == 'pull_request') && 'true' || 'false' }}
 
 jobs:
+  reviews:
+    if: >-
+      github.repository == 'BodoDownload/bododownload' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && !github.event.deleted) ||
+       (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Check store reviews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-review.mjs check ${{ github.event_name == 'workflow_dispatch' && inputs.force && '--force' || '' }}
+
   # Names the release from the tag: vX.Y.Z is version X.Y.Z everywhere, and Android's versionCode
   # is Tauri's X*1000000 + Y*1000 + Z, so a higher tag always uploads a higher build to Play.
   version:
-    if: ${{ github.event_name != 'push' || !github.event.deleted }}
+    needs: reviews
+    if: >-
+      !cancelled() && (needs.reviews.result == 'success' || github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.dry_run))
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 5
     outputs:
@@ -597,15 +628,16 @@ jobs:
           retention-days: 2
           compression-level: 0
 
-  # Only this job writes to GitHub. Use the exact artifacts from this run, never a draft
+  # Only this job writes repository contents. Use the exact artifacts from this run, never a draft
   # attachment, as inputs to the updater signer.
   publish:
-    if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && needs.version.result == 'success' }}
-    needs: [version, android, macos, windows, linux, extension]
+    if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && needs.reviews.result == 'success' && needs.version.result == 'success' }}
+    needs: [reviews, version, android, macos, windows, linux, extension]
     runs-on: ${{ vars.CI_RUNNERS == 'github' && 'ubuntu-24.04-arm' || 'montana-mac' }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
+      actions: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
       PLATFORMS: ${{ needs.version.outputs.platforms }}
@@ -638,6 +670,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: node scripts/sign-release.mjs "$RUNNER_TEMP/out" "$TAG" "$MINIMUM_VERSION" "$PLATFORMS"
+      # Reviews can start while the platform builds are running. Check before the first write.
+      - name: Check store reviews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-review.mjs check ${{ github.event_name == 'workflow_dispatch' && inputs.force && '--force' || '' }}
       # The tag names the commit this run builds; an existing tag must already name it.
       - name: Tag this commit
         env:

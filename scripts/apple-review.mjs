@@ -55,6 +55,36 @@ export function connect({ ASC_KEY_ID: kid, ASC_ISSUER_ID: iss, ASC_KEY_BASE64 },
   };
 }
 
+async function verifyListing(api) {
+  const listing = await api('GET', 'apps/' + app);
+  check(listing.data.id === app && listing.data.attributes.bundleId === bundleId, 'Unexpected Apple app or bundle ID');
+}
+
+// Inspect both platform records, including any new version alongside the live one.
+// An upload marked VALID only passed processing. It says nothing about App Review.
+export async function appleReviews(api) {
+  await verifyListing(api);
+  return Promise.all(Object.values(platforms).map(async platform => {
+    const { data } = await api('GET', 'apps/' + app + '/appStoreVersions', {
+      'filter[platform]': platform, 'fields[appStoreVersions]': 'platform,versionString,appVersionState', limit: 200,
+    });
+    check(Array.isArray(data) && data.every(v => v.attributes.platform === platform),
+      'Unexpected Apple platform response');
+    const states = data.map(v => v.attributes.appVersionState).filter(s => s !== 'REPLACED_WITH_NEW_VERSION');
+    // A submission can contain review items other than a new app version.
+    const { data: reviews } = await api('GET', 'apps/' + app + '/reviewSubmissions', {
+      'filter[platform]': platform, 'fields[reviewSubmissions]': 'platform,state',
+      'filter[state]': 'READY_FOR_REVIEW,WAITING_FOR_REVIEW,IN_REVIEW,UNRESOLVED_ISSUES,CANCELING,COMPLETING',
+    });
+    check(Array.isArray(reviews) && reviews.every(r => r.attributes.platform === platform),
+      'Unexpected Apple submission response');
+    return {
+      store: platform, clear: states.length === 1 && states[0] === 'READY_FOR_DISTRIBUTION' && !reviews.length,
+      state: [...states, ...reviews.map(r => r.attributes.state)].join(', ') || 'no current version',
+    };
+  }));
+}
+
 function upload(platform, version, build) {
   const work = join(process.env.RUNNER_TEMP, 'apple-review');
   mkdirSync(work, { mode: 0o700 });
@@ -276,8 +306,7 @@ export async function runReview({ api, platform, version, mode, env, deliver = u
     'Set APPLE_USES_NON_EXEMPT_ENCRYPTION to the team’s approved true or false answer');
   const build = buildNumber(version);
   const os = platforms[platform];
-  const listing = await api('GET', 'apps/' + app);
-  check(listing.data.id === app && listing.data.attributes.bundleId === bundleId, 'Unexpected Apple app or bundle ID');
+  await verifyListing(api);
   const lookup = () => findBuild(api, os, version, build);
   let current = await lookup();
   if (current.state === 'ABSENT') {

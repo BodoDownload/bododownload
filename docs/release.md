@@ -34,10 +34,42 @@ manual setup available.
 
 ## Automatic releases
 
-Every push to `main` queues one signed release on Montana, including pushes that only touch
+Every push to `main` queues one signed release, including pushes that only touch
 the website or docs. Windows, macOS and Linux run the app checks in their build jobs. The
 extension job tests handoff. All four app platforms and the extension must succeed before
 publication. The previous release remains available if a check fails.
+
+### Waiting for store approval
+
+During review, push only to `development` for [tester builds](development.md). A deliberate
+push to `main` queues the production update. These checks take effect when the workflows
+reach `main`. The release queue never merges branches or publishes a development build.
+
+Before building and again before tagging, Release asks Stores to run in `status` mode on
+the same main commit. The check uses the store workflow's existing Google identities. It
+requires all three review jobs to succeed. A stale commit, a skipped check, an API error or
+an unknown state holds publication. The same checks protect all store writes, including
+listing updates, scheduled retries and manual repairs. To inspect reviews alone after installation,
+run `gh workflow run stores.yml --ref main -f only=status`. This mode cannot submit anything.
+
+| Store | Evidence required |
+| --- | --- |
+| Apple | Both iOS and macOS have a version ready for distribution and no other active version. A processed TestFlight build alone cannot clear review. |
+| Google Play | Every active release on every track is published. The dedicated bot opens an empty edit to enumerate tracks and discards it without committing. Avoid concurrent edits from that account. |
+| Chrome | The expected item is published with no competing submission, warning or unresolved upload. |
+| Microsoft | With Partner Center configured, the draft is ready with no ongoing submission ID. This checks for ongoing work. It cannot certify the result of a past submission. With no settings the store is excluded, and partial configuration blocks. |
+
+An approval awaiting manual publication still holds the next rollout. Resolve any rejection,
+draft, export answer or managed publication in the store console. The checks never withdraw
+a submission. They cover app releases. Unrelated listing or policy changes can still require
+manual attention.
+
+Every six hours Stores checks again. If main is ahead of the latest public tag, only the
+current commit's original push run with a failed review step can be replayed. A replaced
+commit, failed build, failed signing job, cancellation or manual run is ineligible. A retry
+repeats the checks and builds. [GitHub limits reruns to 30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
+After that, deliberately queue a new update. With no newer commit, Stores reconciles
+the published release as usual. Release and store writes share one publication queue.
 
 ### Where `main` runs
 
@@ -70,6 +102,13 @@ the release so existing latest-download links continue to work.
 gh workflow run release.yml --ref main -f tag=v0.2.0 -f dry_run=true \
   -f platforms=all -f minimum_version=0.0.0
 ```
+
+For a specifically authorized production operation, `scripts/release.sh release vX.Y.Z`
+dispatches a full release, and `scripts/release.sh stores apple` dispatches a separate
+store repair. Append `--force` only with explicit authorization to bypass the cross-store
+hold for that one operation. This sets the manual workflow's `force` input. It never changes
+Git history, bypasses signing or version checks, disables the store uploader's own safeguards,
+or persists to a later run. Pushes and scheduled runs always check reviews.
 
 A failed selected build stops publication. The final job verifies downloaded artifacts, creates
 the installer aliases, signs the updates and generates `SHA256SUMS`. It tags the exact commit,
@@ -167,11 +206,9 @@ cannot replace a debug build. Uninstalling a debug build deletes the app’s dow
 ## Store submissions
 
 After a successful push release, [Stores](../.github/workflows/stores.yml) verifies the newest
-public release tag against the trusted commit on main. Each configured store runs independently.
+public release tag against the trusted commit on main. After the shared approval check, each configured store runs independently.
 Missing configuration appears in the job summary. An API error fails its job and leaves the
-direct downloads available. GitHub rechecks the latest release every six hours. If a review
-blocks later versions, the next attempt picks up the newest release after the review clears.
-An older waiting build can be superseded. For a repair, run `gh workflow run stores.yml
+direct downloads available. GitHub rechecks reviews every six hours. For a repair, run `gh workflow run stores.yml
 --ref main -f only=chrome` or select `apple`, `play`, `microsoft` or `all`. No new app tag is made.
 
 - **Chrome** uses the [Web Store API](https://developer.chrome.com/docs/webstore/using-api).
@@ -206,7 +243,7 @@ Like the builds, the store pages ship from the repository:
 - `store/chrome/` keeps the Chrome Web Store's 440 × 280 tile and 1400 × 560 marquee. The Web
   Store API has no image upload, so those and `store/screenshots/chrome` go up in the dashboard.
 
-Committing to `store/` publishes: the next Stores run uploads it. The App Store screenshots
+The next authorized Stores run can upload changes to `store/` on main. The App Store screenshots
 in the folders are the ones App Store Connect shows today, uploaded once by hand.
 
 ### Google authorization

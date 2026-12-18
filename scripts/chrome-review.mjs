@@ -35,9 +35,9 @@ function validatePackage(zip, version) {
   }
 }
 
-export async function submit({ version, zip, token, sameSource = unchanged, pause = sleep }) {
-  if (!token || !versionPattern.test(version)) throw new Error('Missing Chrome authorization or invalid version.');
-  async function api(operation, body) {
+function chromeClient(token) {
+  if (!token) throw new Error('Missing Chrome authorization.');
+  return async function api(operation, body) {
     const upload = operation === 'upload';
     const path = (upload ? '/upload' : '') + '/v2/' + name + ':' + operation;
     const headers = { Authorization: 'Bearer ' + token };
@@ -51,7 +51,24 @@ export async function submit({ version, zip, token, sameSource = unchanged, paus
     if (response?.itemId !== id || (response.name && response.name !== name)) throw new Error('Unexpected Chrome item.');
     if (response.takenDown || response.warned) throw new Error('Resolve the Chrome policy warning before publishing.');
     return response;
+  };
+}
+
+export async function chromeReview(token) {
+  const status = await chromeClient(token)('fetchStatus');
+  const pending = status.submittedItemRevisionStatus;
+  const live = status.publishedItemRevisionStatus;
+  if (pending != null) return { store: 'Chrome', clear: false, state: pending.state ?? 'unknown submission' };
+  if (status.lastAsyncUploadState && status.lastAsyncUploadState !== 'SUCCEEDED') {
+    return { store: 'Chrome', clear: false, state: status.lastAsyncUploadState };
   }
+  revisionVersion(live);
+  return { store: 'Chrome', clear: live.state === 'PUBLISHED', state: live.state };
+}
+
+export async function submit({ version, zip, token, sameSource = unchanged, pause = sleep }) {
+  if (!token || !versionPattern.test(version)) throw new Error('Missing Chrome authorization or invalid version.');
+  const api = chromeClient(token);
   const current = await api('fetchStatus');
   const published = current.publishedItemRevisionStatus;
   const pending = current.submittedItemRevisionStatus;

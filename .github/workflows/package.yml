@@ -39,7 +39,7 @@ jobs:
           node-version: '26.12.1'
       - name: Test and zip the extension
         run: |
-          node --test browser/chrome/test/handoff.test.mjs
+          node --test browser/chrome/test/handoff.test.mjs scripts/*-review.test.mjs scripts/play-upload.test.mjs scripts/microsoft-store.test.mjs
           node scripts/design/tokens.mjs --check
           scripts/package-extension.sh "$(node -p 'require("./src-tauri/tauri.conf.json").version')" "$RUNNER_TEMP/extension.zip"
           # The artifact download is itself a zip: upload the files, so unzipping it once gives

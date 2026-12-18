@@ -21,7 +21,13 @@ Keep the persisted state and transfer details consistent across platforms. Put t
 
 ## Commits and pull requests
 
-For routine BodoDownload changes, verify locally and push the requested changes directly to `main` so CI runs on Montana. Keep unrelated local edits out of the commit. Use a pull request if Farhan asks for one or GitHub requires it. Never force-push or change branch protection. Every push to `main` automatically publishes a signed app release after checks pass, including site-only pushes. Group related changes into one push. Website deployments use Cloudflare Pages separately.
+**Push only to `development` while store approvals are outstanding.** Keep tester builds on that branch. Start from `origin/development` and use an explicit destination such as `git -c push.followTags=false push origin HEAD:refs/heads/development`. If the current checkout is on `main`, leave unrelated work intact and work on `development` in a repository-local worktree. Never push or merge to `main`, publish a production release, or trigger a store submission during this hold, including for site-only or CI changes.
+
+Treat a pending, rejected, unknown or unavailable review status as a hold. Once all submitted apps are approved, verify the accumulated changes and promote them together in one coordinated update. A production override requires an explicit request from Farhan for that release. Never use Git force-push or change branch protection.
+
+Only a deliberate push to `main` queues a production update. Once the guard in `docs/release.md` is installed on `main`, the six-hour retry can replay that exact push if reviews held it. It never promotes `development`. Until then the live workflow can publish any push to `main` immediately. Never use the manual `--force` override without the release-specific authorization above.
+
+Keep unrelated local edits out of the commit. Use a pull request if Farhan asks for one or GitHub requires it. Website deployments use Cloudflare Pages separately.
 
 Commit subjects that touch the app become the release's What's New on GitHub, Google Play and the App Store. Write them as what a user gets, and name no other platform in a change that ships everywhere. To word a release by hand, add bullets to `store/whats-new.md` in the same push (see `docs/release.md`).
 

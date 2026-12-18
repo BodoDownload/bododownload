@@ -32,10 +32,7 @@ export async function submit(tag, env, { request = fetch, wait = sleep, log = co
   }
 }
 
-async function update(tag, env, request, wait, log) {
-  if (!/^v(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(tag)) {
-    throw new Error('Usage: node scripts/microsoft-store.mjs vX.Y.Z');
-  }
+async function storeClient(env, request, tag) {
   const setting = (name, pattern) => {
     const key = 'MICROSOFT_STORE_' + name;
     if (!env[key]?.trim() || (pattern && !pattern.test(env[key]))) throw new Error(`Missing or invalid ${key}`);
@@ -58,12 +55,14 @@ async function update(tag, env, request, wait, log) {
     return response.json().catch(() => { throw new Error(`${context} returned invalid JSON`); });
   }
 
-  // Verify the versioned signed asset is public. A retry must never roll back a newer release.
-  const packageUrl = `${downloads}${tag}/bododownload-${tag}-windows-x64-store-setup.exe`;
-  const release = await json(`https://api.github.com/repos/${repository}/releases/latest`);
-  const asset = release?.assets?.find(a => a.browser_download_url === packageUrl);
-  if (release?.tag_name !== tag || asset?.state !== 'uploaded' || !(asset.size > 0)) {
-    throw new Error(`Latest public release must contain ${packageUrl}`);
+  const packageUrl = tag && `${downloads}${tag}/bododownload-${tag}-windows-x64-store-setup.exe`;
+  if (tag) {
+    // Verify the versioned signed asset is public. A retry must never roll back a newer release.
+    const release = await json(`https://api.github.com/repos/${repository}/releases/latest`);
+    const asset = release?.assets?.find(a => a.browser_download_url === packageUrl);
+    if (release?.tag_name !== tag || asset?.state !== 'uploaded' || !(asset.size > 0)) {
+      throw new Error(`Latest public release must contain ${packageUrl}`);
+    }
   }
 
   const token = await json(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
@@ -93,6 +92,31 @@ async function update(tag, env, request, wait, log) {
     return data;
   }
 
+  return { api, packageUrl };
+}
+
+export async function microsoftReview(env, request = fetch) {
+  const store = 'Microsoft Store';
+  const keys = ['CLIENT_SECRET', 'CLIENT_ID', 'TENANT_ID', 'PRODUCT_ID', 'SELLER_ID'];
+  if (keys.every(key => !env['MICROSOFT_STORE_' + key])) {
+    return { store, clear: true, state: 'not configured, excluded' };
+  }
+  try {
+    const { api } = await storeClient(env, request);
+    const draft = await api('status');
+    if (draft.ongoingSubmissionId !== '' || draft.isReady !== true) throw new Error('Unknown Partner Center status');
+    return { store, clear: true, state: 'no ongoing submission' };
+  } catch (error) {
+    if (!(error instanceof ActiveSubmission)) throw error;
+    return { store, clear: false, state: 'submission in progress' };
+  }
+}
+
+async function update(tag, env, request, wait, log) {
+  if (!/^v(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(tag)) {
+    throw new Error('Usage: node scripts/microsoft-store.mjs vX.Y.Z');
+  }
+  const { api, packageUrl } = await storeClient(env, request, tag);
   const draft = await api('status');
   if (typeof draft.isReady !== 'boolean') throw new Error('Unknown Partner Center draft status');
   const pkg = windowsPackage(await api('packages'));

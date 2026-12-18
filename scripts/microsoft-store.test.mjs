@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { submit } from './microsoft-store.mjs';
+import { microsoftReview, submit } from './microsoft-store.mjs';
 
 const tag = 'v0.1.10';
 const env = {
@@ -65,7 +65,7 @@ function fixture(overrides = {}) {
   const run = (version = tag, settings = env) => submit(version, settings, {
     request, wait: ms => waits.push(ms), log: line => logs.push(line),
   });
-  return { calls, logs, waits, run };
+  return { calls, logs, waits, run, request };
 }
 
 test('patch just the x64 EXE URL, wait for upload, recheck the draft and report the actual submission', async () => {
@@ -146,5 +146,14 @@ test('never repeat an ambiguous or failed submission', async () => {
     const { run, calls } = fixture(overrides);
     await assert.rejects(run(), /Partner Center/);
     assert.equal(calls.filter(c => c === 'POST submit').length, 1);
+  }
+});
+
+test('review guard only queries draft status and fails closed on ambiguous status', async () => {
+  for (const ongoingSubmissionId of ['234', '', undefined]) {
+    const { calls, request } = fixture({ 'GET status': [{ isReady: true, ongoingSubmissionId }] });
+    if (ongoingSubmissionId == null) await assert.rejects(microsoftReview(env, request));
+    else assert.equal((await microsoftReview(env, request)).clear, ongoingSubmissionId === '');
+    assert.deepEqual(calls, ['GET status']);
   }
 });

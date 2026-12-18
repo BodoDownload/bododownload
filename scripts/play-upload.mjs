@@ -88,6 +88,34 @@ async function listReleases(play, track, allowUnavailable = false) {
   return releases;
 }
 
+// Play only lists tracks (including custom testing tracks) inside an edit.
+// The release queue serializes this bot's edits. Never commit a status lookup.
+export async function playReviews(play) {
+  const { id } = await play('POST', edits, '{}', json);
+  if (!id || typeof id !== 'string') throw new Error('Missing Google Play edit');
+  const edit = edits + '/' + encodeURIComponent(id);
+  try {
+    const { tracks } = await play('GET', edit + '/tracks');
+    if (!Array.isArray(tracks) || !tracks.some(t => t.track === 'production') ||
+        !tracks.some(t => ['qa', 'internal'].includes(t.track)) ||
+        new Set(tracks.map(t => t.track)).size !== tracks.length) throw new Error('Incomplete Play track list');
+    const results = [];
+    for (const { track, releases = [] } of tracks) {
+      if (!track || !Array.isArray(releases)) throw new Error('Unexpected Play track');
+      const current = await listReleases(play, track);
+      if (!current.length && !releases.length) continue;
+      const states = current.map(r => r.releaseLifecycleState.replace(/^RELEASE_LIFECYCLE_STATE_/, ''));
+      const clear = current.length > 0 && current.every(r => r.releaseLifecycleState === 'RELEASE_LIFECYCLE_STATE_PUBLISHED') &&
+        releases.every(r => r.status === 'completed');
+      results.push({ store: 'Play ' + track, clear, state: states.join(', ') || 'missing release status' });
+    }
+    if (!results.length) throw new Error('Play returned no release history');
+    return results;
+  } finally {
+    await play('DELETE', edit);
+  }
+}
+
 // Internal testing can be verified independently of the review API. Read only
 // the committed track from a fresh edit, never the response to our own PUT.
 function internalCode(tracks, track) {

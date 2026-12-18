@@ -4,9 +4,9 @@ The iOS app uses the same Svelte controls and Rust transfer engine as desktop. K
 
 ## Storage and pairing
 
-The queue and downloads live in the app container. Downloads are excluded from device backups. On launch, the queue binds its records to the current container before recovering interrupted files. A known-size download checks the free space it needs before writing. Removing a download deletes the app's copy.
+The queue and partial downloads live in the app’s private container. The app excludes downloads from device backups. On launch the queue binds records to the current container before recovering interrupted files. A known-size download checks free space before writing.
 
-To keep a separate copy, choose a completed file under **Ready**, tap the save icon, then choose a location in Files. Cancel returns to the queue without deleting the original.
+Finished files appear automatically in **Files → On My iPhone / iPad → BodoDownload**, organized by type. Tap a finished row to preview it or choose an app for unsupported formats. The folder button shows files from the same folder in Ready. Removing a row keeps the file unless you select **Also delete the files**. Older private downloads stay private and can still be opened.
 
 Open **Settings → Devices → Pair a device** to start downloads on a paired phone, tablet or computer. Turn on **Pair both ways** before scanning or entering the other device’s code to receive downloads too. You can also choose **Show my code** on iOS. Allow local network access and keep the app open while receiving. Camera access is only needed for scanning. See [paired-device downloads](lan.md).
 
@@ -35,4 +35,4 @@ The unsigned archive is under `src-tauri/gen/apple/build`. Export a distribution
 
 ## Transfer check
 
-On macOS with APFS, serve a small text file over HTTP on loopback. Enter its URL in the simulator's link field, submit, then compare the resulting app-private file against the fixture. Install an updated build over the app. Open **Ready**, export the file to **On My iPhone**, and compare the exported SHA-256 digest with the original. Repeat with Cancel and confirm the file remains available for another export. Verify camera pairing and Files providers on real hardware separately.
+On macOS with APFS, serve a small text file over HTTP on loopback. Add it in the simulator. Compare the SHA-256 digest of the result in `Documents/Documents` with the original. Install an update over the app. Tap the row in Ready and check that Quick Look opens the file. Confirm that removing the row leaves the file in Files by default.

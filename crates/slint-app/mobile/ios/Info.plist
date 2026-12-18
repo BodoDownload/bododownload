@@ -13,6 +13,8 @@
     <key>NSCameraUsageDescription</key><string>Scan a pairing code from your other device.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Pair with your devices and send downloads on your local network.</string>
     <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+    <key>UIFileSharingEnabled</key><true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key><false/>

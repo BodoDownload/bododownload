@@ -31,26 +31,7 @@ fn extension(name: &str) -> &str {
         .map_or("", |(_, ext)| ext)
 }
 
-pub(crate) fn kind(name: &str) -> &'static str {
-    let ext = name
-        .rsplit_once('.')
-        .filter(|(base, _)| !base.is_empty())
-        .map_or(String::new(), |(_, ext)| ext.to_ascii_lowercase());
-    match ext.as_str() {
-        "mkv" | "mp4" | "mov" | "avi" | "webm" | "m4v" | "wmv" | "flv" | "ts" => "Video",
-        "iso" | "dmg" | "img" | "vhd" | "vhdx" | "vmdk" | "qcow2" | "appimage" | "msi" | "exe"
-        | "pkg" | "deb" | "rpm" | "apk" => "Disk image",
-        "parquet" | "csv" | "json" | "jsonl" | "tsv" | "sqlite" | "db" | "safetensors" | "gguf"
-        | "bin" | "h5" | "npy" => "Data",
-        "flac" | "mp3" | "wav" | "m4a" | "aac" | "ogg" | "opus" | "aiff" => "Audio",
-        "pdf" | "doc" | "docx" | "epub" | "txt" | "md" | "rtf" | "odt" | "xls" | "xlsx" | "ppt"
-        | "pptx" => "Document",
-        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "zst" | "xz" | "bz2" => "Archive",
-        "jpg" | "jpeg" | "png" | "gif" | "heic" | "webp" | "avif" | "tif" | "tiff" | "raw"
-        | "svg" | "psd" => "Image",
-        _ => "Other",
-    }
-}
+pub(crate) use bododownload_engine::file_kind as kind;
 
 pub fn units(bytes: u64) -> String {
     let mut value = bytes as f64;
@@ -159,7 +140,32 @@ pub fn transfer(d: &Download, selected: bool) -> Transfer {
     } else {
         units(d.bytes_written)
     };
+    let category = std::path::Path::new(&d.directory)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&d.directory);
+    let location = if crate::platform::MOBILE {
+        if category == "downloads" {
+            "Private downloads".to_owned()
+        } else {
+            let root = if cfg!(target_os = "ios") {
+                "Files"
+            } else {
+                "Downloads"
+            };
+            format!("{root} / BodoDownload / {category}")
+        }
+    } else {
+        d.directory.clone()
+    };
     Transfer {
+        category: if crate::platform::MOBILE && category == "downloads" {
+            "Private downloads"
+        } else {
+            category
+        }
+        .into(),
+        location: location.into(),
         id: d.id.as_str().into(),
         title: title.into(),
         tail: tail.into(),
@@ -248,6 +254,7 @@ pub struct View {
     pub query: String,
     pub sort: String,
     pub descending: bool,
+    pub folder: Option<String>,
     pub kinds: HashSet<String>,
     pub selected: HashSet<String>,
 }
@@ -364,6 +371,10 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
         let done = &mut groups[4];
         done.retain(|d| {
             d.state == State::Completed
+                && view
+                    .folder
+                    .as_ref()
+                    .is_none_or(|folder| folder == &d.directory)
                 && (view.kinds.is_empty() || view.kinds.contains(kind(&d.file_name)))
                 && (needle.is_empty()
                     || [&d.file_name, &d.directory, &host(d)]

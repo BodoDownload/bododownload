@@ -75,9 +75,9 @@ component NewDownload inherits Rectangle {
     if !refresh && Session.target == "" && Session.mobile-storage: Rectangle {
         y: root.destination-y; height: 100px;
         FormLabel { y: 0; text: "Destination"; }
-        Label { x: 0; y: 22px; text: "BodoDownload storage"; font-weight: 600; }
+        Label { x: 0; y: 22px; text: Session.ios ? "Files / BodoDownload" : "Downloads / BodoDownload"; font-weight: 600; }
         Label { x: 0; y: 46px; width: parent.width; height: 52px; vertical-alignment: top;
-            text: (Session.ios ? "Keep BodoDownload open during transfers. " : "") + "When the download finishes, use Save to Files… to choose where to save a copy.";
+            text: (Session.ios ? "Keep BodoDownload open during transfers. " : "") + "Files are saved automatically by type.";
             font-size: 12.5px; wrap: word-wrap; color: Flow.t.mute; }
     }
     more := Action {
@@ -114,9 +114,11 @@ component Heading inherits Label {
 component Fact inherits Rectangle {
     in property <string> title;
     in property <string> value;
-    height: 26px;
-    Label { x: 0; text: root.title; font-size: 13.5px; color: Flow.t.mute; }
-    Label { x: 124px; width: parent.width - self.x; font-size: 13.5px; font-weight: 600;
+    in property <bool> path;
+    height: path ? max(26px, data.preferred-height + 6px) : 26px;
+    label := Label { x: 0; text: root.title; font-size: 13.5px; color: Flow.t.mute; }
+    data := Label { x: root.path ? label.preferred-width + 12px : 124px; width: parent.width - self.x;
+        wrap: root.path ? word-wrap : no-wrap; font-size: 13.5px; font-weight: 600;
         font-family: "Geist Tabular"; text: root.value; horizontal-alignment: right; }
 }
 
@@ -138,14 +140,16 @@ component Details inherits Rectangle {
     actions := Rectangle {
         y: Session.detail.state == "Failed" ? 108px : 66px; height: 44px;
         Pill {
-            x: 0; width: min(166px, parent.width - 110px); height: 44px;
-            caption: root.completed ? (Session.mobile-storage ? "Save to Files" : "Show in folder") :
+            x: 0; width: root.completed ? min(144px,parent.width - 150px) : min(166px, parent.width - 110px); height: 44px;
+            caption: root.completed ? "Open" :
                 Session.detail.expired ? "Use a fresh link" : root.stopped ? "Resume" : "Pause";
             enabled: Session.detail.state != "Canceled" && Session.detail.state != "Finalizing" && Session.detail.state != "Pausing";
             base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
-            clicked => { Session.act(root.completed ? "reveal" : Session.detail.expired ? "fresh" :
+            clicked => { Session.act(root.completed ? "open" : Session.detail.expired ? "fresh" :
                 root.stopped ? "resume" : "pause", Session.detail.id); }
         }
+        if root.completed: Action { x: parent.width - 140px; icon: Icons.folder; label: "Show in folder"; base: Flow.fill;
+            clicked => { Session.act("reveal",Session.detail.id); } }
         Action { x: parent.width - 90px; icon: Icons.copy; label: "Copy link"; base: Flow.fill;
             clicked => { Session.act("copy",Session.detail.id); } }
         Action { x: parent.width - 40px; icon: Icons.trash; label: "Delete"; tint: Flow.t.danger-ink; base: Flow.t.tint;
@@ -181,13 +185,13 @@ component Details inherits Rectangle {
             if Session.detail.remaining != "": Fact { y: 102px; title: "Time left"; value: Session.detail.remaining; }
         }
         file := Rectangle {
-            y: transfer.y + transfer.height + 28px; height: Session.detail.state == "Queued" ? 174px : 114px;
+            y: transfer.y + transfer.height + 28px; height: saved.y + saved.height + (Session.detail.state == "Queued" ? 72px : 12px);
             Heading { y: 0; text: "FILE"; }
             Fact { y: 24px; title: "Kind"; value: Session.detail.kind; }
             Fact { y: 50px; title: "From"; value: Session.detail.host; }
-            Fact { y: 76px; title: "Saved to"; value: Session.mobile-storage ? "App storage" : Session.detail.folder; }
+            saved := Fact { y: 76px; path: true; title: "Saved to"; value: Session.detail.location; }
             if Session.detail.state == "Queued": Rectangle {
-                y: 126px; height: 40px;
+                y: saved.y + saved.height + 24px; height: 40px;
                 Pill { x: 0; caption: "Move to front"; clicked => { Session.act("front",Session.detail.id); } }
                 Pill { x: parent.width - self.width; caption: "Move to back"; clicked => { Session.act("back",Session.detail.id); } }
             }
@@ -200,7 +204,6 @@ component Confirm inherits Rectangle {
     Label { x: 0; y: 0; width: parent.width; font-weight: 600;
         text: Session.deleting == 1 ? Session.detail.title + Session.detail.tail : Session.deleting + " downloads"; }
     Action { y: 42px; x: 0; width: parent.width;
-        enabled: !Session.mobile-storage;
         label: "Also delete the files"; caption: "Also delete the files";
         icon: Session.delete-files ? Icons.check : Icons.minus;
         base: Flow.fill; clicked => { Session.delete-files = !Session.delete-files; } }

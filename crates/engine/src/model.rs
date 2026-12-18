@@ -103,6 +103,9 @@ pub(crate) struct Record {
     pub(crate) download: Download,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) queue_order: Option<usize>,
+    /// Files visible to other apps must never contain partial transfers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) stage_directory: Option<std::path::PathBuf>,
     pub(crate) requested_connections: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) expected_length: Option<u64>,

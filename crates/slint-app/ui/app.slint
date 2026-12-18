@@ -34,6 +34,8 @@ export component App inherits Window {
     changed panel-open => { if (!panel-open) { keys.focus(); } }
     private property <bool> ready-tab: Session.ready;
     changed ready-tab => { root.swap-layout(); scroll.content-y = 0px; }
+    private property <string> folder-view: Session.folder-view;
+    changed folder-view => { scroll.content-y = 0px; }
     public function focus-queue() { keys.focus(); }
 
     public function copy-link(value: string) {
@@ -80,6 +82,9 @@ export component App inherits Window {
                 if (event.text == ",") { Session.show("Settings"); return accept; }
                 if (event.text == "l") { Session.tab(false); paste.focus(); return accept; }
                 if (event.text == "f") { Session.tab(true); ready.search(); return accept; }
+            }
+            if (event.text == Key.Return && Session.focused-file != "" && Session.chosen == 0 && keys.has-focus) {
+                Session.act("open",Session.focused-file); return accept;
             }
             if (Session.chosen > 0 && (event.text == Key.Delete || event.text == Key.Backspace)) {
                 Session.act("delete",""); return accept;

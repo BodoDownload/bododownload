@@ -46,7 +46,7 @@ export component Commands inherits Rectangle {
     menu := Rectangle {
         private property <bool> left: Session.menu-x + self.width > parent.width - 8px;
         private property <bool> up: Session.menu-y + self.height > parent.height - 8px;
-        private property <length> pad: Flow.phone ? 20px : 6px;
+        private property <length> pad: Flow.phone ? min(20px,parent.width * 0.035) : 6px;
         width: Flow.phone ? parent.width : 252px;
         height: Flow.phone ? 164px : 51px + root.count * 34px;
         x: Flow.phone ? 0px : max(8px, Session.menu-x - (left ? self.width : 0px));
@@ -97,9 +97,9 @@ export component Commands inherits Rectangle {
         }
         for action[i] in Session.commands: Rectangle {
             private property <bool> danger: action.key == "delete";
-            width: Flow.phone ? (menu.width - 2 * menu.pad + 12px) / max(1,root.count) - 12px : menu.width - 12px;
+            width: Flow.phone ? (menu.width - 2 * menu.pad + 4px) / max(1,root.count) - 4px : menu.width - 12px;
             height: Flow.phone ? 72px : 34px;
-            x: menu.pad + (Flow.phone ? (self.width + 12px) * i : 0px);
+            x: menu.pad + (Flow.phone ? (self.width + 4px) * i : 0px);
             y: Flow.phone ? 62px : 34px + i * 34px + (danger ? 11px : 0px);
             border-radius: 8px;
             background: !Flow.phone && (touch.has-hover || (Flow.keyboard && root.current == i)) ? Flow.fill : transparent;
@@ -120,7 +120,7 @@ export component Commands inherits Rectangle {
                         action.key == "fresh" ? Icons.link : action.key == "delete" ? Icons.trash :
                         action.key == "front" ? Icons.to-front : action.key == "back" ? Icons.to-back :
                         action.key == "details" ? Icons.info : action.key == "copy" ? Icons.copy :
-                        action.key == "reveal" ? (Session.mobile-storage ? Icons.save : Icons.folder) : Icons.circle-check;
+                        action.key == "open" ? Icons.open : action.key == "reveal" ? Icons.folder : Icons.circle-check;
                 }
             }
             Label {

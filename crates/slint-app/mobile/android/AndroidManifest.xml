@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.bododownload.client.slint" android:versionCode="1" android:versionName="0.1.0">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
@@ -36,6 +37,9 @@
             </intent-filter>
         </activity>
         <activity android:name=".ScanActivity" android:exported="false" android:screenOrientation="portrait"/>
+        <provider android:name="com.bododownload.client.slint.PrivateDownloadProvider"
+            android:authorities="com.bododownload.client.slint.private-download" android:exported="false"
+            android:grantUriPermissions="true" />
         <service android:name=".TransferService" android:exported="false" android:foregroundServiceType="dataSync"/>
     </application>
 </manifest>

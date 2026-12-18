@@ -33,10 +33,11 @@ pub fn directories() -> io::Result<(PathBuf, PathBuf)> {
 #[cfg(target_os = "ios")]
 pub fn directories() -> io::Result<(PathBuf, PathBuf)> {
     let home = std::env::var_os("HOME").ok_or_else(|| io::Error::other("No iOS container"))?;
-    let state = PathBuf::from(home).join("Library/Application Support");
+    let home = PathBuf::from(home);
+    let state = home.join("Library/Application Support");
     #[cfg(feature = "production")]
     let state = state.join(env!("BODO_APP_ID"));
-    Ok((state.clone(), state.join("downloads")))
+    Ok((state, home.join("Documents")))
 }
 
 #[cfg(target_os = "android")]
@@ -67,6 +68,7 @@ pub fn trash(path: &Path) -> EngineResult<()> {
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn reveal(path: &Path) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     std::process::Command::new("/usr/bin/open")
@@ -75,12 +77,7 @@ pub fn reveal(path: &Path) -> io::Result<()> {
         .spawn()?;
     #[cfg(target_os = "windows")]
     {
-        let name = path.to_string_lossy();
-        let file = if let Some(unc) = name.strip_prefix(r"\\?\UNC\") {
-            format!(r"\\{unc}")
-        } else {
-            name.strip_prefix(r"\\?\").unwrap_or(&name).to_owned()
-        };
+        let file = shell_path(path);
         std::process::Command::new("explorer.exe")
             .arg("/select,")
             .arg(file)
@@ -93,40 +90,6 @@ pub fn reveal(path: &Path) -> io::Result<()> {
                 .ok_or_else(|| io::Error::other("No parent folder"))?,
         )
         .spawn()?;
-    #[cfg(target_os = "ios")]
-    {
-        unsafe extern "C" {
-            fn bodo_slint_export_file(file: *const std::ffi::c_char);
-        }
-        let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())?;
-        // The native picker copies the string before dispatching on the main queue.
-        unsafe {
-            bodo_slint_export_file(name.as_ptr());
-        }
-    }
-    #[cfg(target_os = "android")]
-    ANDROID.with(|app| -> io::Result<()> {
-        let borrowed = app.borrow();
-        let app = borrowed
-            .as_ref()
-            .ok_or_else(|| io::Error::other("Activity unavailable"))?;
-        // The activity reference is owned by android-activity for this entry point.
-        let vm =
-            unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(io::Error::other)?;
-        let mut env = vm.attach_current_thread().map_err(io::Error::other)?;
-        let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr().cast()) };
-        env.with_local_frame(4, |env| -> jni::errors::Result<()> {
-            let file = env.new_string(path.to_string_lossy())?;
-            env.call_method(
-                &activity,
-                "exportFile",
-                "(Ljava/lang/String;)V",
-                &[(&file).into()],
-            )?;
-            Ok(())
-        })
-        .map_err(io::Error::other)
-    })?;
     Ok(())
 }
 
@@ -161,4 +124,69 @@ pub fn reduced_motion() -> bool {
     }
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     false
+}
+
+#[cfg(windows)]
+fn shell_path(path: &Path) -> String {
+    let name = path.to_string_lossy();
+    if let Some(unc) = name.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else {
+        name.strip_prefix(r"\\?\").unwrap_or(&name).to_owned()
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn open_file(path: &Path) -> io::Result<()> {
+    #[cfg(target_os = "ios")]
+    {
+        unsafe extern "C" {
+            fn bodo_open_file(file: *const std::ffi::c_char);
+        }
+        let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())?;
+        // UIKit retains the URL, not the borrowed C string.
+        unsafe {
+            bodo_open_file(path.as_ptr());
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let name: Vec<u16> = shell_path(path).encode_utf16().chain([0]).collect();
+        // Pass an absolute file to the system association, never a shell command.
+        let result = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                null(),
+                name.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result as isize <= 32 {
+            return Err(io::Error::other(
+                "Could not open this file. Check its default app.",
+            ));
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "/usr/bin/open"
+        } else {
+            "xdg-open"
+        };
+        if !std::process::Command::new(program)
+            .arg(path)
+            .status()?
+            .success()
+        {
+            return Err(io::Error::other(
+                "Could not open this file. Check its default app.",
+            ));
+        }
+    }
+    Ok(())
 }

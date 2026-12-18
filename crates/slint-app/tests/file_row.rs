@@ -1,0 +1,98 @@
+//! Exercise Slint's native click counting, including on tablet-width windows.
+use bododownload_slint::{App, Session, Transfer};
+use i_slint_backend_testing::{mock_elapsed_time, TestingBackend, TestingBackendOptions};
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize};
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+#[test]
+fn completed_rows_follow_platform_input_on_both_tabs() {
+    slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
+        renderer_name: Some("software".into()),
+        mock_time: true,
+        threading: true,
+        ..Default::default()
+    })))
+    .unwrap();
+    let app = App::new().unwrap();
+    let s = app.global::<Session>();
+    s.set_sample(true);
+    s.set_complete(1);
+    s.set_list_height(80.);
+    s.set_phone_height(80.);
+    s.set_rows(
+        [Transfer {
+            id: "one".into(),
+            state: "Completed".into(),
+            title: "Guide".into(),
+            tail: ".pdf".into(),
+            group: "Recently done".into(),
+            ..Default::default()
+        }]
+        .as_slice()
+        .into(),
+    );
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let log = actions.clone();
+    let weak = app.as_weak();
+    s.on_act(move |cmd, id| {
+        assert_eq!(id, "one");
+        if cmd == "focus-file" {
+            let app = weak.unwrap();
+            app.global::<Session>().set_focused_file(id);
+            app.invoke_focus_queue();
+        }
+        log.borrow_mut().push(cmd.to_string());
+    });
+    app.show().unwrap();
+    let frame = |ms| {
+        mock_elapsed_time(Duration::from_millis(ms));
+        app.window().take_snapshot().unwrap();
+    };
+    let click = || {
+        let position = LogicalPosition::new(s.get_row_left() + 125., s.get_row_origin() + 31.);
+        let button = PointerEventButton::Left;
+        app.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        app.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        mock_elapsed_time(Duration::from_millis(30));
+        app.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        frame(60);
+    };
+    for ready in [false, true] {
+        s.set_ready(ready);
+        for width in [1200., 390.] {
+            app.window().set_size(LogicalSize::new(width, 780.));
+            s.set_mobile_storage(false);
+            s.set_focused_file("".into());
+            frame(1000);
+            frame(1000);
+            click();
+            assert_eq!(
+                actions.take(),
+                ["focus-file"],
+                "ready={ready}, width={width}"
+            );
+            click();
+            assert_eq!(actions.take(), ["focus-file", "open"]);
+            app.window().dispatch_event(WindowEvent::KeyPressed {
+                text: slint::platform::Key::Return.into(),
+            });
+            app.window().dispatch_event(WindowEvent::KeyReleased {
+                text: slint::platform::Key::Return.into(),
+            });
+            assert_eq!(actions.take(), ["open"]);
+            s.set_mobile_storage(true);
+            frame(1000);
+            click();
+            assert_eq!(actions.take(), ["open"]);
+            s.set_chosen(1);
+            frame(1000);
+            click();
+            assert_eq!(actions.take(), ["toggle"]);
+            s.set_chosen(0);
+        }
+    }
+}

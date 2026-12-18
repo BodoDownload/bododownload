@@ -1495,3 +1495,94 @@ async fn third_download_from_one_site_starts_while_two_others_share_it() {
         assert!(item.connections >= 2, "{} connections", item.connections);
     }
 }
+
+#[tokio::test]
+async fn organized_downloads_keep_custom_destinations_and_existing_files() {
+    let server = fixture(65536, false, Duration::ZERO).await;
+    let queue = TempDir::new().unwrap();
+    let files = TempDir::new().unwrap();
+    let root = files.path().canonicalize().unwrap();
+    let custom = root.join("Chosen");
+    let docs = root.join("Documents");
+    std::fs::create_dir(&docs).unwrap();
+    std::fs::create_dir(&custom).unwrap();
+    std::fs::write(docs.join("guide.PDF"), b"original").unwrap();
+    let engine = Engine::open_organized(queue.path().to_owned(), &root, false, None).unwrap();
+    for (folder, expected) in [
+        (&root, docs.join("guide (1).PDF")),
+        (&custom, custom.join("guide.PDF")),
+    ] {
+        let mut req = request(&server, folder, 1);
+        req.file_name = Some("guide.PDF".into());
+        let id = engine.add(req).await.unwrap().id;
+        observe(&engine, &id, |d| d.state == DownloadState::Completed).await;
+        assert_eq!(engine.completed_file(&id).unwrap(), expected);
+        assert_eq!(std::fs::read(&expected).unwrap(), *server.data);
+        std::fs::rename(&expected, expected.with_extension("moved")).unwrap();
+        std::fs::write(&expected, b"another file").unwrap();
+        assert!(engine.completed_file(&id).is_err());
+    }
+    assert_eq!(std::fs::read(docs.join("guide.PDF")).unwrap(), b"original");
+}
+
+#[tokio::test]
+async fn retry_publication_reuses_verified_private_stage_and_remembers_public_name() {
+    let server = fixture(65536, false, Duration::ZERO).await;
+    let queue = TempDir::new().unwrap();
+    let files = TempDir::new().unwrap();
+    let stages = queue.path().canonicalize().unwrap().join("downloads");
+    struct Provider {
+        stages: std::path::PathBuf,
+        bytes: Arc<Vec<u8>>,
+        fail: AtomicBool,
+    }
+    impl bododownload_engine::Publisher for Provider {
+        fn publish(&self, item: &Download, path: &Path) -> std::io::Result<String> {
+            assert_eq!(path.parent(), Some(self.stages.as_path()));
+            assert!(Path::new(&item.directory).ends_with("Images"));
+            assert_eq!(std::fs::read(path)?, *self.bytes);
+            if self.fail.swap(false, Ordering::SeqCst) {
+                return Err(std::io::Error::other("Storage unavailable"));
+            }
+            std::fs::copy(path, self.stages.parent().unwrap().join(&item.id))?;
+            Ok("photo (1).png".to_owned())
+        }
+
+        fn open(&self, id: &str) -> std::io::Result<std::fs::File> {
+            std::fs::File::open(self.stages.parent().unwrap().join(id))
+        }
+    }
+    let publish = Arc::new(Provider {
+        stages,
+        bytes: server.data.clone(),
+        fail: AtomicBool::new(true),
+    });
+    let engine =
+        Engine::open_organized(queue.path().to_owned(), files.path(), true, Some(publish)).unwrap();
+    let mut req = request(&server, files.path(), 1);
+    req.file_name = Some("photo.png".into());
+    let id = engine.add(req).await.unwrap().id;
+    observe(&engine, &id, |d| d.state == DownloadState::Failed).await;
+    assert!(engine.completed_file(&id).is_err());
+    let requests = server.requests.lock().unwrap().len();
+    engine.resume(&id).unwrap();
+    let done = observe(&engine, &id, |d| d.state == DownloadState::Completed).await;
+    assert_eq!(done.file_name, "photo (1).png");
+    assert_eq!(server.requests.lock().unwrap().len(), requests);
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut engine.open_completed(&id).unwrap(), &mut bytes).unwrap();
+    assert_eq!(bytes, *server.data);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while engine.has_running_transfers() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read_dir(queue.path().join("downloads"))
+            .unwrap()
+            .count(),
+        0
+    );
+}

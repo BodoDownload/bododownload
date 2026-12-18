@@ -24,6 +24,8 @@
 	<string>Scan a BodoDownload code to pair with another device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Send and receive download links between paired devices on your network and check their progress.</string>
+    <key>UIFileSharingEnabled</key><true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key><false/>

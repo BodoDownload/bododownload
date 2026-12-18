@@ -10,10 +10,6 @@ import java.util.regex.Pattern;
 import android.content.Intent;
 import android.net.Uri;
 import android.widget.Toast;
-import java.io.File;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.io.FileInputStream;
 
 public final class DownloadActivity extends NativeActivity {
     // NativeActivity opens the library for its C entry point. Register the
@@ -28,9 +24,7 @@ public final class DownloadActivity extends NativeActivity {
             throw new IllegalStateException(missing);
         }
     }
-    private static final int SAVE_COPY = 102;
     private static final int SCAN = 104;
-    private File exporting;
     private String shared;
     static volatile boolean attached;
     static native void event(String action, String value);
@@ -40,6 +34,10 @@ public final class DownloadActivity extends NativeActivity {
         loadNativeLibrary();
         readShare(getIntent());
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != 0) {
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 105);
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
@@ -176,38 +174,25 @@ public final class DownloadActivity extends NativeActivity {
         else event("scanned", "");
     }
 
-    public void exportFile(String source) {
-        runOnUiThread(() -> {
-            if (exporting != null) return;
-            exporting = new File(source);
-            Intent choose = new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/octet-stream")
-                .putExtra(Intent.EXTRA_TITLE, exporting.getName());
-            startActivityForResult(choose, SAVE_COPY);
-        });
+    public String publishDownload(String id, String stage, String name, String folder) throws java.io.IOException {
+        return SavedDownloads.publish(this, id, new java.io.File(stage), name, folder);
+    }
+
+    public void openDownload(String id, String name, boolean legacy) {
+        runOnUiThread(() -> SavedDownloads.open(this, id, name, legacy));
+    }
+
+    public int downloadDescriptor(String id) throws java.io.IOException {
+        return SavedDownloads.descriptor(this, id);
+    }
+
+    public void removeDownload(String id, String name, long size, boolean delete) throws java.io.IOException {
+        SavedDownloads.remove(this, id, name, size, delete);
     }
 
     @Override protected void onActivityResult(int code, int status, Intent data) {
         super.onActivityResult(code, status, data);
         if (code == SCAN && status == RESULT_OK && data != null)
             event("scanned", data.getStringExtra("code"));
-        if (code != SAVE_COPY) return;
-        File source = exporting;
-        exporting = null;
-        if (source == null || status != RESULT_OK || data == null || data.getData() == null) return;
-        Uri target = data.getData();
-        new Thread(() -> {
-            try (OutputStream output = getContentResolver().openOutputStream(target, "wt")) {
-                if (output == null) throw new IOException("No output stream");
-                try (FileInputStream input = new FileInputStream(source)) {
-                    byte[] bytes = new byte[65536];
-                    int count;
-                    while ((count = input.read(bytes)) != -1) output.write(bytes, 0, count);
-                }
-            } catch (IOException | SecurityException error) {
-                runOnUiThread(() -> Toast.makeText(this, "Could not save a copy.", Toast.LENGTH_LONG).show());
-            }
-        }, "save-copy").start();
     }
 }

@@ -9,11 +9,15 @@ use zip::ZipArchive;
 
 const MIB: u64 = 1024 * 1024;
 
+#[cfg(any(not(target_os = "android"), test))]
 pub(super) fn read(path: &Path) -> Option<RgbaImage> {
     if !path.symlink_metadata().ok()?.is_file() {
         return None;
     }
-    let mut file = File::open(path).ok()?;
+    read_file(File::open(path).ok()?, path)
+}
+
+pub(super) fn read_file(mut file: File, path: &Path) -> Option<RgbaImage> {
     if !file.metadata().ok()?.is_file() {
         return None;
     }

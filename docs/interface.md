@@ -2,7 +2,7 @@
 
 BodoDownload is a local transfer queue for people who regularly pull large files, manage unreliable links, or need to download several files at once. The interface should answer three questions at a glance. What is downloading? When will it finish? What action can I take if it stops?
 
-The desktop app targets macOS, Windows, and Linux. Android and iOS use the phone layout on narrow screens. The transfer states and commands are shared, with platform-specific navigation and file pickers. iPad uses the wider layout when there is room, keeping Save to Files available in both layouts.
+The desktop app targets macOS, Windows and Linux. Android and iOS use the phone layout on narrow screens. The gesture for opening files follows the platform even when the window changes width.
 
 ## Product scope
 
@@ -30,9 +30,9 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 - **Hero** shows the octopus, the BodoDownload wordmark, the time until everything is here, and chips for finish time, speed, data left, and the in-progress count. A speed sparkline appears once it has data.
 - **Paste field** adds a link to the default folder with the default connection count. A skeleton row appears at once and is replaced by the real row. The ⋯ button opens the full New download dialog with the link filled in.
 - **Sections** are Downloading, Needs you, Paused, Up next, and Recently done (the last three, with See all). Each header has a round checkbox that selects the section.
-- **Ready** is a sortable, searchable table of finished files with multi-select kind filters.
+- **Ready** is a sortable, searchable table of finished files with multi-select kind filters. In Ready and Recently done, click a finished row once to focus it. Double-click or press Enter to open the file in its default app. The folder button reveals the file. Use **⋯** for Details and other actions.
 - **Selection**: hover a file tile for its checkbox, ⌘/Ctrl-click or Shift-click rows, ⌘A, Esc. A dark bar offers clear, select all, pause, resume, and delete. Space pauses or resumes; Backspace asks to delete.
-- **Right-click** opens a menu: Pause/Resume/Retry, Use a fresh link (failed or paused), Show in folder, Copy link, Details, Select, Delete.
+- **Right-click** opens the row menu. Available actions depend on the state of the download.
 - **Delete** always asks, like IDM: "Delete N downloads?" with an **Also delete the files** switch that remembers the last choice (files go to the Trash). Running downloads stop. A toast offers **Undo** for 10 seconds before anything is removed.
 - **Expired links**: a failed row whose server refused the link (HTTP 401, 403, 404, or 410) says so and offers a link button. Pasting a fresh link keeps the saved bytes; the engine checks it is the same file first.
 - **Details** opens as a drawer from the right with the byte coverage map and transfer facts.
@@ -40,9 +40,9 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 ## Android phone
 
 - **Dock** floats at the bottom with Downloads, Ready, and Settings. While selecting, it turns into the selection bar.
-- **Rows** follow the finger: swipe left reveals Delete, swipe right reveals Show in folder or Save (finished) or Copy link. Past 55 % of the width, or a fast flick, runs the action. Long-press opens an action sheet with Select, Pause/Resume/Retry (or Fresh link), Link, Details, and Delete.
+- **Rows** open a finished file in one tap. Long-press a finished row to select it. Use **⋯** for other actions, including Details. Swipe left for Delete or right for Show in folder on finished files and Copy link on other downloads.
 - **Details, Settings, and New download** open as full-screen pages with a back button. Android Back closes the topmost layer, then selection, then returns to Downloads.
-- **File storage** starts in the app's private area. Save copy opens Android's system location picker; the completed transfer stays if the user closes it.
+- **File storage** is automatic. The app keeps partial downloads private. Finished files appear in Downloads / BodoDownload on Android and in the local BodoDownload folder in Files on iPhone and iPad. The folder button shows the matching folder in Ready. Removing a row on mobile keeps its file by default.
 - The interface respects safe areas, the keyboard inset, and the reduced-motion preference.
 
 ## Flows
@@ -63,7 +63,7 @@ If the location is not writable, preserve the URL and entered filename and focus
 | Retrying or waiting | Show why and the next attempt time when available. A user can pause or cancel pending work. |
 | Paused | Freeze meaningful progress, clear ETA, and show Resume. Explain when the server requires a restart from zero. |
 | Verifying or finalizing | Display the actual phase. Keep the final file action disabled until the durable completion event. |
-| Completed | Show final byte count and Reveal in folder. Keep **Copy source URL** separate and deliberate. |
+| Completed | Show the final byte count. Offer Open and Show in folder. Keep Copy link separate. |
 | Failed | Show a plain-language cause and one recovery action. Examples include **Choose a different folder**, **Retry**, and **Replace expired link**. |
 | Canceled | Retain a history record. **Download again** creates a new item if supported. |
 
@@ -81,14 +81,14 @@ Use concise instructions beside the failed item and preserve that item in the qu
 
 ### Configure
 
-Settings hold appearance (Auto/Light/Dark and the theme) and the default connection count, typed or stepped. The OS Downloads folder is the starting destination. The engine starts with a request cap of eight, accepts up to 64, and uses fewer when the file or server requires it. Manual overrides sit under Advanced in the Add URL dialog. A global rate limit can be evaluated if users routinely need to share a link. The demonstration identifies simulated controls.
+Settings hold appearance (Auto/Light/Dark and the theme) and the default connection count, typed or stepped. Desktop saves to `Downloads/BodoDownload/<type>` by default and respects custom destinations. The engine starts with a request cap of eight, accepts up to 64, and uses fewer when the file or server requires it. Manual overrides sit under Advanced in the Add URL dialog. A global rate limit can be evaluated if users routinely need to share a link. The demonstration identifies simulated controls.
 
 ## Platform behavior and accessibility
 
 - Keyboard focus follows the workflow. After an add dialog closes, focus returns to the paste field or the new row. `/` focuses the paste field. Tab moves through interactive controls. Escape closes the topmost modal or compact inspector. Navigation and state changes are usable without a pointer.
 - Queue and dialog controls have explicit names. Updates announce state changes and errors, not every chunk or speed sample. Validate VoiceOver, Narrator, and Orca on the chosen webviews. Text and functional controls need AA contrast and must reflow at 200% zoom.
 - Desktop can retain the visible window while transferring. A regular window is sufficient for the first release. A later background option needs a clear way to see and stop active transfers.
-- Android shows a transfer notification during active work and provides a system picker for exporting completed files. The phone list and details can scroll independently of the dock. The native window reserves room for Android’s status bar, navigation controls, and keyboard.
+- Android shows a transfer notification during active work and publishes finished files to Downloads. The phone list and details can scroll independently of the dock. The native window reserves room for Android’s status bar, navigation controls, and keyboard.
 - Prepare English and Persian strings before desktop beta and preserve the same action order and labels across platforms. Format rates and sizes with a consistent unit convention, timestamps in the user's locale, and plural forms for connections and transfers. Test longer labels and right-to-left reading before shipping localized builds.
 
 ## Acceptance examples
@@ -104,7 +104,7 @@ Settings hold appearance (Auto/Light/Dark and the theme) and the default connect
 | Keyboard or screen reader only | Add, inspect, pause, resume, reveal, and recover from a failure without mouse input. |
 | Android keyboard is open | The URL field and the Start download action stay reachable. Back dismisses the keyboard first. |
 | Android gesture or three-button navigation | The dock stays tappable above the system navigation area. |
-| Android Save copy | Android opens its location picker. Canceling the picker keeps the completed transfer available. |
+| Mobile automatic saving | A completed file appears in its type folder and opens with one tap after relaunch. |
 
 ## Designed but not yet in the engine
 

@@ -17,7 +17,7 @@ cargo run --locked
 
 On Windows use `py -m venv target/fonts` and `target\fonts\Scripts\python.exe`. In PowerShell set `$env:PYTHON = (Resolve-Path target\fonts\Scripts\python.exe).Path`.
 
-The desktop preview stores its queue and preferences under `com.bododownload.client.slint` in the operating system's local data directory. Downloads go to the user's Downloads folder by default. Set `BODODOWNLOAD_DEV_DATA_DIR` to a fresh directory to keep both state and downloads there. Avoid pointing this at a production queue.
+The desktop preview stores its queue and preferences under `com.bododownload.client.slint` in the operating system's local data directory. New files go to `Downloads/BodoDownload/<type>` by default. Explicit destinations are preserved. Double-click a finished row to open its file. Set `BODODOWNLOAD_DEV_DATA_DIR` to a fresh directory to keep both state and downloads there. Avoid pointing this at a production queue.
 
 The build converts the repository's Geist fonts, Tabler icon definitions, theme colors, easing curves, gesture thresholds and durations into Slint resources under Cargo's output directory. The Slint client draws the interface without a webview.
 
@@ -37,7 +37,7 @@ Use **Settings → Pair a device** to paste a code, scan it with the phone camer
 
 ## Mobile development builds
 
-Both mobile clients use the separate bundle ID `com.bododownload.client.slint`. They download into private app storage. Use Save to Files to export a copy. Removing the app deletes its private data.
+Both mobile development clients use the separate bundle ID `com.bododownload.client.slint`. Partial files stay private. Finished downloads appear under Downloads/BodoDownload on Android or in the local BodoDownload folder in Files on iOS and iPadOS. Tap a row to open a file. Use the folder button to see that folder in Ready. Existing private downloads remain accessible from the app.
 
 ### Android
 
@@ -52,7 +52,7 @@ Android accepts a shared text link, runs active transfers in a foreground servic
 
 ### iOS
 
-Use Xcode on macOS. Keep the app in the foreground during transfers. Private downloads are excluded from backups. The default target runs in an Apple silicon simulator. The second command builds an unsigned device bundle for subsequent signing and provisioning.
+Use Xcode on macOS. Keep the app in the foreground during transfers. Downloads are excluded from backups. The default target runs in an Apple silicon simulator. The second command builds an unsigned device bundle for subsequent signing and provisioning.
 
 ```sh
 rustup target add aarch64-apple-ios-sim aarch64-apple-ios

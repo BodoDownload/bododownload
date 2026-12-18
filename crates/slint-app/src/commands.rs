@@ -47,16 +47,10 @@ pub fn actions(item: &Transfer, rows: &[Transfer], phone: bool, mobile: bool) ->
     } else if item.state == "Failed" {
         add("resume", "Retry", "");
     } else if item.state == "Completed" {
-        add(
-            "reveal",
-            match (mobile, phone) {
-                (true, true) => "Save",
-                (true, false) => "Save to Files…",
-                (false, true) => "Folder",
-                (false, false) => "Show in folder",
-            },
-            "",
-        );
+        add("open", "Open", if mobile || phone { "" } else { "Enter" });
+        if !phone {
+            add("reveal", "Show in folder", "");
+        }
     }
     if !phone {
         if matches!(item.state.as_str(), "Paused" | "Failed") {

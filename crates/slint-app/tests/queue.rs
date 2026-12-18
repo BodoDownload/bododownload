@@ -182,7 +182,10 @@ fn held_queue_to_ready_and_undo() {
         if row.state != "Completed" {
             return;
         }
-        assert_eq!(std::fs::read(dir.join("flow.txt")).unwrap(), CONTENT);
+        assert_eq!(
+            std::fs::read(dir.join("BodoDownload/Documents/flow.txt")).unwrap(),
+            CONTENT
+        );
         s.invoke_tab(true);
         assert_eq!(s.get_rows().row_count(), 1);
         s.invoke_act("kind".into(), "Video".into());
@@ -203,7 +206,10 @@ fn held_queue_to_ready_and_undo() {
         assert_eq!(s.get_total(), 0);
         s.invoke_act("undo".into(), "".into());
         assert_eq!(s.get_complete(), 1);
-        assert_eq!(std::fs::read(dir.join("flow.txt")).unwrap(), CONTENT);
+        assert_eq!(
+            std::fs::read(dir.join("BodoDownload/Documents/flow.txt")).unwrap(),
+            CONTENT
+        );
         stage = 1;
         s.invoke_network("pair".into(), code.as_str().into());
     });

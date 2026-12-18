@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <QuickLook/QuickLook.h>
 
 void bodo_open_update(const char *url) {
     NSURL *link = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
@@ -11,7 +12,20 @@ bool bodo_reduce_motion(void) {
     return UIAccessibilityIsReduceMotionEnabled();
 }
 
-void bodo_slint_export_file(const char *file) {
+@interface BodoPreview : QLPreviewController <QLPreviewControllerDataSource>
+@property(nonatomic, strong) NSURL *file;
+@end
+
+@implementation BodoPreview
+- (NSInteger)numberOfPreviewItemsInPreviewController:(QLPreviewController *)controller {
+    return 1;
+}
+- (id<QLPreviewItem>)previewController:(QLPreviewController *)controller previewItemAtIndex:(NSInteger)index {
+    return self.file;
+}
+@end
+
+void bodo_open_file(const char *file) {
     NSURL *source = [NSURL fileURLWithPath:[NSString stringWithUTF8String:file]];
     dispatch_async(dispatch_get_main_queue(), ^{
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -21,9 +35,18 @@ void bodo_slint_export_file(const char *file) {
                 if (!window.isKeyWindow) continue;
                 UIViewController *controller = window.rootViewController;
                 while (controller.presentedViewController) controller = controller.presentedViewController;
-                UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                    initForExportingURLs:@[source] asCopy:YES];
-                [controller presentViewController:picker animated:YES completion:nil];
+                if ([QLPreviewController canPreviewItem:source]) {
+                    BodoPreview *preview = [BodoPreview new];
+                    preview.file = source;
+                    preview.dataSource = preview;
+                    [controller presentViewController:preview animated:YES completion:nil];
+                } else {
+                    UIActivityViewController *actions = [[UIActivityViewController alloc]
+                        initWithActivityItems:@[source] applicationActivities:nil];
+                    actions.popoverPresentationController.sourceView = controller.view;
+                    actions.popoverPresentationController.sourceRect = controller.view.bounds;
+                    [controller presentViewController:actions animated:YES completion:nil];
+                }
                 return;
             }
         }

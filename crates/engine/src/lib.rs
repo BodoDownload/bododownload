@@ -1,4 +1,6 @@
 mod events;
+mod folders;
+pub use folders::{file_folder, file_kind};
 mod http;
 mod model;
 mod queue;
@@ -45,6 +47,13 @@ const STREAMS_PER_ORIGIN: usize = MAX_CONNECTIONS;
 const MAX_H2_SESSIONS: usize = 4;
 /// How long a range request keeps its connection before it steps aside for a waiting download.
 const YIELD_AFTER: Duration = Duration::from_secs(4);
+
+/// Publish a verified private stage through a system content provider.
+/// Runs on a blocking worker. A retry for the same id must be idempotent.
+pub trait Publisher: Send + Sync {
+    fn publish(&self, download: &Download, stage: &Path) -> io::Result<String>;
+    fn open(&self, id: &str) -> io::Result<std::fs::File>;
+}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -183,8 +192,28 @@ impl Engine {
 
     /// Rebind an app-private queue to its current container before recovering
     /// interrupted transfers. The OS can move the entire container on update.
-    pub fn open_in_container(state_directory: PathBuf, downloads: &std::path::Path) -> Result<Self> {
+    pub fn open_in_container(
+        state_directory: PathBuf,
+        downloads: &std::path::Path,
+    ) -> Result<Self> {
         Self::from_store(Store::open_at(state_directory, Some(downloads))?)
+    }
+
+    /// Opt in to type folders only for the app default. Explicit destinations
+    /// and the engine's general-purpose constructors keep their exact paths.
+    pub fn open_organized(
+        state: PathBuf,
+        root: &Path,
+        mobile: bool,
+        publisher: Option<Arc<dyn Publisher>>,
+    ) -> Result<Self> {
+        let root = root.canonicalize()?;
+        Self::from_store(Store::load(
+            state,
+            mobile.then_some(root.as_path()),
+            Some(root.clone()),
+            publisher,
+        )?)
     }
 
     fn http_client(h2_only: bool) -> Result<Client> {
@@ -262,6 +291,43 @@ impl Engine {
     pub fn download(&self, id: &str) -> Result<Download> {
         let queue = self.queue();
         Ok(queue.snapshot(queue.index(id)?))
+    }
+
+    /// Resolve only a completed local file, never a stage, link, or replacement.
+    pub fn completed_file(&self, id: &str) -> Result<PathBuf> {
+        let record = {
+            let queue = self.queue();
+            queue.records()[queue.index(id)?].clone()
+        };
+        if record.download.state != DownloadState::Completed {
+            return Err(Error::InvalidState(record.download.state));
+        }
+        let path = store::trash_path(&record)?;
+        let actual = read_publication_identity(&path)?;
+        if record
+            .publication_identity
+            .is_some_and(|expected| !expected.matches(actual))
+        {
+            return Err(Error::InvalidStage);
+        }
+        Ok(path)
+    }
+
+    /// Open a read-only handle for local consumers such as a paired-device
+    /// checksum search. Published content may have no accessible filesystem path.
+    pub fn open_completed(&self, id: &str) -> Result<std::fs::File> {
+        if let Some(provider) = &self.inner.store.publisher {
+            let queue = self.queue();
+            let record = &queue.records()[queue.index(id)?];
+            if record.download.state != DownloadState::Completed {
+                return Err(Error::InvalidState(record.download.state));
+            }
+            if record.stage_directory.is_some() {
+                drop(queue);
+                return Ok(provider.open(id)?);
+            }
+        }
+        Ok(store::open_regular_file(&self.completed_file(id)?)?)
     }
 
     pub fn remote_download(&self, id: &str, peer_id: &str) -> Result<Download> {
@@ -362,10 +428,6 @@ impl Engine {
         if !tokio::fs::metadata(&directory).await?.is_dir() {
             return Err(Error::InvalidDirectory);
         }
-        let directory_label = directory
-            .to_str()
-            .ok_or(Error::InvalidDirectory)?
-            .to_owned();
         let name = match request.file_name.as_deref().map(str::trim) {
             Some(name) if valid_file_name(name) => name.to_owned(),
             Some(_) => return Err(Error::InvalidFileName),
@@ -376,6 +438,17 @@ impl Engine {
                 .unwrap_or("download")
                 .to_owned(),
         };
+        let directory = if self.inner.store.organized.as_ref() == Some(&directory) {
+            folders::child(&directory, file_folder(&name))?
+        } else if self.inner.store.private_stages.is_some() {
+            return Err(Error::InvalidDirectory);
+        } else {
+            directory
+        };
+        let directory_label = directory
+            .to_str()
+            .ok_or(Error::InvalidDirectory)?
+            .to_owned();
         let url = url.to_string();
         let requested_connections = request
             .connections
@@ -441,6 +514,7 @@ impl Engine {
                 &self.inner.store,
                 Record {
                     download: download.clone(),
+                    stage_directory: self.inner.store.private_stages.clone(),
                     queue_order: Some(order),
                     requested_connections,
                     expected_length,
@@ -753,8 +827,14 @@ impl Engine {
             return Err(Error::ReplacementMismatch);
         }
         if let Some(total) = length {
-            let written = if resume { current.download.bytes_written } else { 0 };
-            self.inner.store.check_container_space(total.saturating_sub(written))?;
+            let written = if resume {
+                current.download.bytes_written
+            } else {
+                0
+            };
+            self.inner
+                .store
+                .check_container_space(total.saturating_sub(written))?;
         }
         self.update(&mut queue, index, |record| {
             if !resume {
@@ -1027,46 +1107,83 @@ impl Engine {
         };
         let stage = stage_path(&record);
         let output = final_path(&record);
-        let already_published = stage_is_published(&record);
-        if !already_published {
-            #[cfg(target_os = "android")]
-            {
-                tokio::task::spawn_blocking(move || {
-                    let actual =
-                        read_publication_identity(&stage).map_err(invalid_missing_stage)?;
-                    if !publication_identity.matches(actual) {
-                        return Err(Error::InvalidStage);
-                    }
-                    rename_no_replace(&stage, &output).map_err(publish_error)
-                })
-                .await
-                .map_err(|_| Error::Worker)??;
-            }
-            #[cfg(not(target_os = "android"))]
-            {
-                if !tokio::fs::symlink_metadata(&stage)
-                    .await
-                    .is_ok_and(|metadata| {
-                        metadata.file_type().is_file()
-                            && metadata.len() == record.download.bytes_written
-                    })
+        // Check the category again before making a file visible. Its folder
+        // may have moved or been replaced while the transfer was running.
+        if let Some(root) = &self.inner.store.organized {
+            let dir = Path::new(&record.download.directory);
+            if dir.parent() == Some(root) {
+                if let Some(folder) = dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .filter(|s| folders::is_category(s))
                 {
-                    return Err(Error::InvalidStage);
-                }
-                tokio::fs::hard_link(&stage, &output)
-                    .await
-                    .map_err(publish_error)?;
-                let actual = read_publication_identity(&output).map_err(invalid_missing_stage)?;
-                if !publication_identity.matches(actual) {
-                    return Err(Error::InvalidStage);
+                    folders::child(root, folder)?;
                 }
             }
         }
-        sync_directory_async(PathBuf::from(&record.download.directory)).await?;
+        let published_name = if let Some(provider) = self.inner.store.publisher.clone() {
+            let download = record.download.clone();
+            let name = tokio::task::spawn_blocking(move || {
+                let actual = read_publication_identity(&stage).map_err(invalid_missing_stage)?;
+                if !publication_identity.matches(actual) {
+                    return Err(Error::InvalidStage);
+                }
+                let name = provider.publish(&download, &stage)?;
+                if !valid_file_name(&name) {
+                    return Err(Error::InvalidFileName);
+                }
+                Ok(name)
+            })
+            .await
+            .map_err(|_| Error::Worker)??;
+            Some(name)
+        } else {
+            let already_published = stage_is_published(&record);
+            if !already_published {
+                #[cfg(target_os = "android")]
+                {
+                    tokio::task::spawn_blocking(move || {
+                        let actual =
+                            read_publication_identity(&stage).map_err(invalid_missing_stage)?;
+                        if !publication_identity.matches(actual) {
+                            return Err(Error::InvalidStage);
+                        }
+                        rename_no_replace(&stage, &output).map_err(publish_error)
+                    })
+                    .await
+                    .map_err(|_| Error::Worker)??;
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    if !tokio::fs::symlink_metadata(&stage)
+                        .await
+                        .is_ok_and(|metadata| {
+                            metadata.file_type().is_file()
+                                && metadata.len() == record.download.bytes_written
+                        })
+                    {
+                        return Err(Error::InvalidStage);
+                    }
+                    tokio::fs::hard_link(&stage, &output)
+                        .await
+                        .map_err(publish_error)?;
+                    let actual =
+                        read_publication_identity(&output).map_err(invalid_missing_stage)?;
+                    if !publication_identity.matches(actual) {
+                        return Err(Error::InvalidStage);
+                    }
+                }
+            }
+            sync_directory_async(PathBuf::from(&record.download.directory)).await?;
+            None
+        };
         {
             let mut queue = self.queue();
             let index = queue.index(id)?;
             self.update(&mut queue, index, |record| {
+                if let Some(name) = published_name {
+                    record.download.file_name = name;
+                }
                 record.download.mark_completed();
             })?;
         }

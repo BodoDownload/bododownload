@@ -1,7 +1,7 @@
 //! Keep JNI work out of Slint bindings. The service receives worker completion
 //! even when Android suspends the window's event loop.
 use crate::{links, platform, App, Session};
-use bododownload_engine::{DownloadErrorCode, DownloadState, Engine};
+use bododownload_engine::{DownloadErrorCode, DownloadState, Engine, Publisher};
 use jni::{
     objects::{GlobalRef, JClass, JObject, JString},
     JNIEnv, JavaVM,
@@ -50,6 +50,154 @@ impl Activity {
         }
     }
 }
+
+impl Activity {
+    fn storage<T>(
+        &self,
+        f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<T>,
+    ) -> std::io::Result<T> {
+        let mut env = self
+            .vm
+            .attach_current_thread()
+            .map_err(std::io::Error::other)?;
+        let result = env.with_local_frame(10, |env| f(env, self.object.as_obj()));
+        result.map_err(|_| {
+            let _ = env.exception_clear();
+            std::io::Error::other(
+                "Could not access Downloads. Check storage space and access, then retry.",
+            )
+        })
+    }
+}
+
+pub(crate) fn publisher() -> Result<Arc<dyn Publisher>, Box<dyn std::error::Error>> {
+    Ok(Arc::new(Activity::current()?))
+}
+
+impl Publisher for Activity {
+    fn publish(
+        &self,
+        download: &bododownload_engine::Download,
+        stage: &std::path::Path,
+    ) -> std::io::Result<String> {
+        const SIGNATURE: &str = concat!(
+            "(Ljava/lang/String;Ljava/lang/String;",
+            "Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"
+        );
+        let folder = std::path::Path::new(&download.directory)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| std::io::Error::other("Missing download category"))?;
+        self.storage(|env, obj| {
+            let id = env.new_string(&download.id)?;
+            let source = env.new_string(stage.to_string_lossy())?;
+            let name = env.new_string(&download.file_name)?;
+            let folder = env.new_string(folder)?;
+            let result = env
+                .call_method(
+                    obj,
+                    "publishDownload",
+                    SIGNATURE,
+                    &[
+                        (&id).into(),
+                        (&source).into(),
+                        (&name).into(),
+                        (&folder).into(),
+                    ],
+                )?
+                .l()?;
+            let actual = JString::from(result);
+            let text = String::from(env.get_string(&actual)?);
+            Ok(text)
+        })
+    }
+
+    fn open(&self, id: &str) -> std::io::Result<std::fs::File> {
+        use std::os::fd::FromRawFd;
+        let fd = self.storage(|env, obj| {
+            let key = env.new_string(id)?;
+            env.call_method(
+                obj,
+                "downloadDescriptor",
+                "(Ljava/lang/String;)I",
+                &[(&key).into()],
+            )?
+            .i()
+        })?;
+        if fd < 0 {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        // detachFd transfers sole ownership of the descriptor to this File.
+        Ok(unsafe { std::fs::File::from_raw_fd(fd) })
+    }
+}
+
+fn private_file(download: &bododownload_engine::Download) -> bool {
+    std::path::Path::new(&download.directory).ends_with("downloads")
+}
+
+pub(crate) fn open_file(
+    engine: &Engine,
+    download: &bododownload_engine::Download,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let legacy = private_file(download);
+    if legacy {
+        engine
+            .completed_file(&download.id)
+            .map_err(|_| "The file was moved, changed or deleted.")?;
+    }
+    Activity::current()?.storage(|env, obj| {
+        let id = env.new_string(&download.id)?;
+        let name = env.new_string(&download.file_name)?;
+        env.call_method(
+            obj,
+            "openDownload",
+            "(Ljava/lang/String;Ljava/lang/String;Z)V",
+            &[(&id).into(), (&name).into(), legacy.into()],
+        )?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+pub(crate) fn remove(engine: &Engine, id: &str, delete: bool) -> bododownload_engine::Result<()> {
+    let download = engine.download(id)?;
+    if download.state != DownloadState::Completed || private_file(&download) {
+        return if delete {
+            engine.trash(id, platform::trash)
+        } else {
+            engine.remove(id)
+        };
+    }
+    let activity = ACTIVITY
+        .with(|slot| slot.borrow().clone())
+        .ok_or_else(|| std::io::Error::other("Activity unavailable"))?;
+    let remove = |delete: bool| {
+        activity.storage(|env, obj| {
+            let id = env.new_string(id)?;
+            let name = env.new_string(&download.file_name)?;
+            env.call_method(
+                obj,
+                "removeDownload",
+                "(Ljava/lang/String;Ljava/lang/String;JZ)V",
+                &[
+                    (&id).into(),
+                    (&name).into(),
+                    (download.bytes_written as i64).into(),
+                    delete.into(),
+                ],
+            )?;
+            Ok(())
+        })
+    };
+    if delete {
+        remove(true)?;
+    }
+    engine.remove(id)?;
+    remove(false)?;
+    Ok(())
+}
+
 pub(crate) fn icon_resolver() -> impl Fn(&str) -> Option<image::RgbaImage> {
     let activity = ACTIVITY.with(|slot| slot.borrow().clone());
     move |extension| {

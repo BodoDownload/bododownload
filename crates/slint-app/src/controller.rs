@@ -216,6 +216,15 @@ impl Controller {
                 .selected
                 .retain(|id| visible.contains(id.as_str()));
         }
+        if !s.get_focused_file().is_empty()
+            && (!self.view.selected.is_empty()
+                || !page
+                    .rows
+                    .iter()
+                    .any(|row| row.id == s.get_focused_file() && row.state == "Completed"))
+        {
+            s.set_focused_file("".into());
+        }
         s.set_chosen(self.view.selected.len() as i32);
         s.set_selected_pause(
             items
@@ -239,7 +248,7 @@ impl Controller {
         s.set_ready_size(projection::units(page.ready_bytes).into());
         s.set_bars(model(page.bars));
         s.set_groups(model(page.sections));
-        s.set_filtered(!self.view.kinds.is_empty());
+        s.set_filtered(self.view.folder.is_some() || !self.view.kinds.is_empty());
         s.set_filters(model(page.filters));
         s.set_list_height(page.height);
         s.set_phone_height(page.phone_height);
@@ -326,7 +335,7 @@ impl Controller {
                 f.set_appearance(p.appearance.into());
             }
             app.global::<Session>()
-                .set_delete_files(platform::MOBILE || p.delete_files);
+                .set_delete_files(!platform::MOBILE && p.delete_files);
             app.global::<Session>()
                 .set_connections(p.connections.clamp(1, 64));
         }
@@ -342,6 +351,9 @@ impl Controller {
         let pending = std::mem::take(&mut self.pending);
         let mut failure = None;
         for id in pending.ids {
+            #[cfg(target_os = "android")]
+            let result = crate::android::remove(&self.engine, &id, pending.files);
+            #[cfg(not(target_os = "android"))]
             let result = if pending.files {
                 self.engine.trash(&id, platform::trash)
             } else {
@@ -361,7 +373,7 @@ impl Controller {
         self.commit_removal(app)?;
         let s = app.global::<Session>();
         let mut pending = Removal {
-            files: platform::MOBILE || s.get_delete_files(),
+            files: s.get_delete_files(),
             ..Default::default()
         };
         for id in self.deleting.drain(..) {
@@ -409,9 +421,19 @@ impl Controller {
 
     fn action(&mut self, app: &App, cmd: &str, id: &str) -> Result<()> {
         let s = app.global::<Session>();
+        if matches!(cmd, "tab" | "clear-filter" | "kind" | "all-kinds") {
+            self.view.folder = None;
+            s.set_folder_view("".into());
+        }
         match cmd {
+            "focus-file" => {
+                self.anchor = Some(id.to_owned());
+                s.set_focused_file(id.into());
+                app.invoke_focus_queue();
+            }
             "tick" | "refresh" | "filter" => (),
             "tab" | "clear" => {
+                s.set_focused_file("".into());
                 self.anchor = None;
                 self.view.selected.clear();
             }
@@ -554,7 +576,7 @@ impl Controller {
                 }
                 s.set_deleting(self.deleting.len() as i32);
                 if platform::MOBILE {
-                    s.set_delete_files(true);
+                    s.set_delete_files(false);
                 }
                 s.invoke_show("Delete downloads?".into());
             }
@@ -570,16 +592,52 @@ impl Controller {
                 let pending = std::mem::take(&mut self.pending);
                 self.restoring.extend(pending.resume);
             }
-            "reveal" => {
+            "open" | "reveal" => {
                 let download = self.engine.download(id)?;
                 if download.state != State::Completed {
                     return Err("Wait for the download to finish first.".into());
                 }
-                let path = PathBuf::from(download.directory).join(download.file_name);
-                if !path.is_file() {
-                    return Err("The file has been moved or deleted.".into());
+                if cmd == "reveal" && platform::MOBILE {
+                    let row = projection::transfer(&download, false);
+                    s.invoke_dismiss();
+                    self.view.kinds.clear();
+                    self.view.selected.clear();
+                    self.view.folder = Some(download.directory);
+                    s.set_folder_view(row.category);
+                    s.set_query("".into());
+                    s.set_ready(true);
+                    s.set_focused_file(id.into());
+                } else {
+                    #[cfg(target_os = "android")]
+                    crate::android::open_file(&self.engine, &download)?;
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        let path = self
+                            .engine
+                            .completed_file(id)
+                            .map_err(|_| "The file was moved, changed or deleted.")?;
+                        #[cfg(target_os = "ios")]
+                        platform::open_file(&path)?;
+                        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                        {
+                            let weak = app.as_weak();
+                            let open = cmd == "open";
+                            tokio::task::spawn_blocking(move || {
+                                let result = if open {
+                                    platform::open_file(&path)
+                                } else {
+                                    platform::reveal(&path)
+                                };
+                                if let Err(e) = result {
+                                    let _ = weak.upgrade_in_event_loop(move |app| {
+                                        app.global::<Session>()
+                                            .invoke_act("error".into(), e.to_string().into())
+                                    });
+                                }
+                            });
+                        }
+                    }
                 }
-                platform::reveal(&path)?;
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             "browse" => {

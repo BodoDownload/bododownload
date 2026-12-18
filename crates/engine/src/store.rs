@@ -26,6 +26,9 @@ struct Queue {
 pub(crate) struct Store {
     directory: PathBuf,
     container: Option<PathBuf>,
+    pub(crate) organized: Option<PathBuf>,
+    pub(crate) private_stages: Option<PathBuf>,
+    pub(crate) publisher: Option<std::sync::Arc<dyn crate::Publisher>>,
     _lock: File,
 }
 
@@ -36,7 +39,10 @@ impl Store {
         if let Some(directory) = &self.container {
             let available = fs2::available_space(directory)?;
             if required > available {
-                return Err(Error::InsufficientSpace { required, available });
+                return Err(Error::InsufficientSpace {
+                    required,
+                    available,
+                });
             }
         }
         Ok(())
@@ -50,7 +56,24 @@ impl Store {
         directory: PathBuf,
         downloads_dir: Option<&Path>,
     ) -> Result<(Self, Vec<Record>)> {
+        Self::load(directory, downloads_dir, None, None)
+    }
+
+    pub(crate) fn load(
+        directory: PathBuf,
+        downloads_dir: Option<&Path>,
+        organized: Option<PathBuf>,
+        publisher: Option<std::sync::Arc<dyn crate::Publisher>>,
+    ) -> Result<(Self, Vec<Record>)> {
         fs::create_dir_all(&directory)?;
+        let private_stages = if downloads_dir.is_some() && organized.is_some() {
+            Some(crate::folders::child(
+                &directory.canonicalize()?,
+                "downloads",
+            )?)
+        } else {
+            None
+        };
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -69,6 +92,9 @@ impl Store {
         let store = Self {
             directory,
             container: downloads_dir.map(Path::to_owned),
+            private_stages,
+            organized,
+            publisher,
             _lock: lock,
         };
         let mut downloads = match File::open(store.directory.join("queue.json")) {
@@ -84,12 +110,8 @@ impl Store {
         };
         let mut changed = false;
         if let Some(root) = downloads_dir {
-            let root = root.to_string_lossy();
             for record in &mut downloads {
-                if record.download.directory != root {
-                    record.download.directory = root.to_string();
-                    changed = true;
-                }
+                changed |= store.rebind(record, root);
             }
         }
         downloads.retain_mut(|record| {
@@ -166,7 +188,15 @@ impl Store {
             store.save(&downloads)?;
         }
         for record in &downloads {
-            if record.download.state == DownloadState::Completed && stage_is_published(record) {
+            if record.download.state == DownloadState::Completed
+                && (stage_is_published(record)
+                    || (store.publisher.is_some()
+                        && record.stage_directory.is_some()
+                        && record.publication_identity.is_some_and(|expected| {
+                            read_publication_identity(&stage_path(record))
+                                .is_ok_and(|v| expected.matches(v))
+                        })))
+            {
                 let _ = fs::remove_file(stage_path(record));
             }
             if record.download.state == DownloadState::Canceled || record.has_dead_stage() {
@@ -174,6 +204,45 @@ impl Store {
             }
         }
         Ok((store, downloads))
+    }
+
+    // The OS may relocate the whole container. Accept only known folder names
+    // from a previous install and never recreate folders for historical rows.
+    fn rebind(&self, record: &mut Record, root: &Path) -> bool {
+        let old = std::mem::take(&mut record.download.directory);
+        let mut changed = false;
+        let target = if let Some(stages) = &self.private_stages {
+            let legacy = record.stage_directory.is_none();
+            if legacy {
+                record.download.directory = stages.to_string_lossy().into_owned();
+            }
+            if legacy
+                && (record.removal_pending
+                    || record.download.state == DownloadState::Completed
+                    || (record.ready_to_publish && stage_is_published(record)))
+            {
+                // Keep files already published by the previous app private.
+                stages.clone()
+            } else {
+                let folder = if legacy {
+                    None
+                } else {
+                    Path::new(&old)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .filter(|s| crate::folders::is_category(s))
+                };
+                if record.stage_directory.as_ref() != Some(stages) {
+                    record.stage_directory = Some(stages.clone());
+                    changed = true;
+                }
+                root.join(folder.unwrap_or_else(|| crate::file_folder(&record.download.file_name)))
+            }
+        } else {
+            root.to_owned()
+        };
+        record.download.directory = target.to_string_lossy().into_owned();
+        changed || old != record.download.directory
     }
 
     pub(crate) fn save(&self, downloads: &[Record]) -> Result<()> {
@@ -231,7 +300,11 @@ impl Store {
 }
 
 pub(crate) fn stage_path(record: &Record) -> PathBuf {
-    Path::new(&record.download.directory).join(format!(".bododownload-{}.part", record.download.id))
+    record
+        .stage_directory
+        .as_deref()
+        .unwrap_or_else(|| Path::new(&record.download.directory))
+        .join(format!(".bododownload-{}.part", record.download.id))
 }
 
 pub(crate) fn final_path(record: &Record) -> PathBuf {
@@ -239,7 +312,14 @@ pub(crate) fn final_path(record: &Record) -> PathBuf {
 }
 
 pub(crate) fn trash_path(record: &Record) -> Result<PathBuf> {
-    let directory = Path::new(&record.download.directory);
+    let directory = if record.download.state == DownloadState::Completed {
+        Path::new(&record.download.directory)
+    } else {
+        record
+            .stage_directory
+            .as_deref()
+            .unwrap_or_else(|| Path::new(&record.download.directory))
+    };
     if !directory.is_absolute() || directory.canonicalize()? != directory {
         return Err(Error::UnverifiedTrashFile);
     }
@@ -256,6 +336,29 @@ pub(crate) fn trash_path(record: &Record) -> Result<PathBuf> {
         }
         Ok(stage_path(record))
     }
+}
+
+pub(crate) fn open_regular_file(path: &Path) -> std::io::Result<fs::File> {
+    if !fs::symlink_metadata(path)?.file_type().is_file() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    Ok(file)
 }
 
 pub(crate) fn stage_is_published(record: &Record) -> bool {
@@ -436,6 +539,7 @@ mod tests {
             remote: None,
             validator: None,
             preserve_on_resume: false,
+            stage_directory: None,
             ready_to_publish: true,
             publication_identity: None,
             removal_pending: false,
@@ -474,6 +578,39 @@ mod tests {
             store.check_container_space(u64::MAX),
             Err(Error::InsufficientSpace { .. })
         ));
+    }
+
+    #[test]
+    fn mobile_upgrade_preserves_private_files_and_rebinds_new_files() {
+        let queue = tempfile::tempdir().unwrap();
+        let files = tempfile::tempdir().unwrap();
+        let root = files.path().canonicalize().unwrap();
+        let private = queue.path().canonicalize().unwrap().join("downloads");
+        fs::create_dir(&private).unwrap();
+        let (store, _) = Store::open(queue.path().to_owned()).unwrap();
+        let mut old = journaled_file(&private);
+        fs::rename(stage_path(&old), final_path(&old)).unwrap();
+        old.download.directory = "/old/container/downloads".into();
+        let mut recent = old.clone();
+        recent.download.id = Uuid::new_v4().to_string();
+        recent.download.mark_completed();
+        recent.stage_directory = Some("/old/container/downloads".into());
+        recent.download.directory = "/old/Documents/Data".into();
+        store.save(&[old, recent]).unwrap();
+        drop(store);
+        let (_, records) = Store::load(
+            queue.path().to_owned(),
+            Some(&root),
+            Some(root.clone()),
+            None,
+        )
+        .unwrap();
+        assert_eq!(records[0].download.state, DownloadState::Completed);
+        assert_eq!(fs::read(final_path(&records[0])).unwrap(), b"alpha");
+        assert!(records[0].stage_directory.is_none());
+        assert_eq!(records[1].stage_directory.as_ref(), Some(&private));
+        assert_eq!(final_path(&records[1]), root.join("Data/file.bin"));
+        assert!(!root.join("Data").exists());
     }
 
     #[test]

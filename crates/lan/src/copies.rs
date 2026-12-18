@@ -2,7 +2,6 @@ use crate::{Client, CopyQuery, KnownCopy, LanError};
 use bododownload_engine::{CompletedCandidate, Engine, Error as EngineError};
 use ring::digest::{Context as Sha256, SHA256};
 use serde::Serialize;
-use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,9 +60,10 @@ pub(crate) async fn find(engine: &Engine, query: CopyQuery) -> Result<Option<Cop
     }
     let stopped = Arc::new(AtomicBool::new(false));
     let _cancel = CancelLookup(stopped.clone());
+    let engine = engine.clone();
     // Read and hash in one worker. A dropped lookup stops it between reads.
     tokio::task::spawn_blocking(move || {
-        find_in_history(candidates, query.size_bytes, expected, &stopped)
+        find_in_history(&engine, candidates, query.size_bytes, expected, &stopped)
     })
     .await
     .map_err(|_| LanError::Unavailable)?
@@ -78,6 +78,7 @@ impl Drop for CancelLookup {
 }
 
 fn find_in_history(
+    engine: &Engine,
     candidates: Vec<CompletedCandidate>,
     size_bytes: u64,
     expected: String,
@@ -88,8 +89,7 @@ fn find_in_history(
         if stopped.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        let path = Path::new(&download.directory).join(&download.file_name);
-        let Ok(mut file) = open_regular_file(&path) else {
+        let Ok(mut file) = engine.open_completed(&download.id) else {
             continue;
         };
         let before = file.metadata()?;
@@ -135,29 +135,6 @@ fn find_in_history(
         }
     }
     Ok(None)
-}
-
-fn open_regular_file(path: &Path) -> io::Result<fs::File> {
-    if !fs::symlink_metadata(path)?.file_type().is_file() {
-        return Err(io::Error::from(io::ErrorKind::InvalidInput));
-    }
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
-    }
-    let file = options.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::from(io::ErrorKind::InvalidInput));
-    }
-    Ok(file)
 }
 
 pub async fn save_peer_copy(

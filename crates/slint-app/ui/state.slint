@@ -4,7 +4,7 @@ export struct Transfer {
     id: string, title: string, tail: string, extension: string, group: string, kind: string, state: string,
     received: string, request-mode: string, percent: int, amount: string, size: string, host: string, rate: string,
     remaining: string, short-remaining: string, error: string, expired: bool, selected: bool,
-    finished: string, folder: string, url: string, connections: int, weight: float,
+    finished: string, location: string, category: string, folder: string, url: string, connections: int, weight: float,
     top: float, phone-top: float, landed: bool, fraction: float, can-advance: bool,
 }
 
@@ -110,6 +110,14 @@ export global Session {
     in-out property <int> complete;
     in-out property <string> ready-size;
     in-out property <int> chosen;
+    in-out property <string> focused-file;
+    in-out property <string> folder-view;
+    public pure function row-action(e: PointerEvent, item: Transfer) -> string {
+        if (e.modifiers.shift) { return "range"; }
+        if (e.modifiers.control || e.modifiers.meta || root.chosen > 0) { return "toggle"; }
+        if (item.state != "Completed") { return "details"; }
+        return root.mobile-storage ? "open" : "focus-file";
+    }
     in-out property <bool> selected-pause;
     in-out property <bool> selected-resume;
     in-out property <bool> pausable;
@@ -254,13 +262,13 @@ export global Session {
         root.act("filter", "");
     }
     public pure function kind-color(kind: string) -> color {
-        return kind == "Video" ? Flow.t.k-video : kind == "Disk image" ? Flow.t.k-disk :
+        return kind == "Video" ? Flow.t.k-video : (kind == "Disk image" || kind == "App") ? Flow.t.k-disk :
           kind == "Data" ? Flow.t.k-data : kind == "Audio" ? Flow.t.k-audio :
           kind == "Document" ? Flow.t.k-document : kind == "Archive" ? Flow.t.k-archive :
           kind == "Image" ? Flow.t.k-image : Flow.t.k-other;
     }
     public pure function kind-icon(kind: string) -> image {
-        return kind == "Video" ? Icons.movie : kind == "Disk image" ? Icons.disc :
+        return kind == "Video" ? Icons.movie : kind == "App" ? Icons.desktop : kind == "Disk image" ? Icons.disc :
           kind == "Data" ? Icons.table : kind == "Audio" ? Icons.music :
           kind == "Document" ? Icons.file-text : kind == "Archive" ? Icons.zip :
           kind == "Image" ? Icons.photo : Icons.file;

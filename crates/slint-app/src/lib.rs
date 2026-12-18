@@ -5,9 +5,9 @@ mod android;
 mod browser_host;
 pub mod commands;
 mod controller;
-mod file_icons;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop;
+mod file_icons;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[path = "../../../src-tauri/src/incoming.rs"]
 mod incoming;
@@ -53,11 +53,21 @@ fn create_window(
     let downloads = downloads.canonicalize()?;
     #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
     let folders = store_folders::Folders::restore(&state);
-    let engine = if platform::MOBILE {
-        Engine::open_in_container(state.clone(), &downloads)?
+    let downloads = if platform::MOBILE {
+        downloads
     } else {
-        Engine::open(state.clone())?
+        let root = downloads.join("BodoDownload");
+        std::fs::create_dir_all(&root)?;
+        if root.canonicalize()? != root {
+            return Err("The download folder is a link.".into());
+        }
+        root
     };
+    #[cfg(target_os = "android")]
+    let publisher = Some(android::publisher()?);
+    #[cfg(not(target_os = "android"))]
+    let publisher = None;
+    let engine = Engine::open_organized(state.clone(), &downloads, platform::MOBILE, publisher)?;
     #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
     FOLDERS.with(|slot| {
         let _ = slot.set(folders.for_queue(&engine));
@@ -65,7 +75,7 @@ fn create_window(
     let app = App::new()?;
     #[cfg(target_os = "ios")]
     if native {
-        ios::connect(&app, &downloads)?;
+        ios::connect(&app, &downloads, &state)?;
     }
     #[cfg(target_os = "android")]
     {
@@ -75,7 +85,7 @@ fn create_window(
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let _ = native;
-    file_icons::connect(&app);
+    file_icons::connect(&app, &engine);
     links::connect(&app, engine.clone());
     #[cfg(feature = "production")]
     if native && !cfg!(debug_assertions) && !platform::tester_build() {

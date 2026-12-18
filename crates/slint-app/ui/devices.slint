@@ -50,7 +50,7 @@ export component Devices inherits Rectangle {
     toggle := Toggle {
         y: root.after-peers + (Session.receiving && !Session.mobile-storage ? 62px : 0px); title: "Accept from paired devices";
         note: !Session.receiving ? "Off. You can still send downloads." : Session.mobile-storage ?
-            "Keep BodoDownload open. Files save in the app." : "Paired devices can start downloads here.";
+            "Keep BodoDownload open. Files save by type." : "Paired devices can start downloads here.";
         on: Session.receiving;
         change => { Session.network(Session.receiving ? "disable" : "enable",""); }
     }

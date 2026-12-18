@@ -54,10 +54,12 @@ impl Source {
 
 type Request = (Source, oneshot::Sender<Option<RgbaImage>>);
 
-pub(crate) fn connect(app: &App) {
+pub(crate) fn connect(app: &App, _engine: &bododownload_engine::Engine) {
     let (send, requests) = mpsc::sync_channel::<Request>(CAPACITY);
     #[cfg(target_os = "android")]
     let handler = crate::android::icon_resolver();
+    #[cfg(target_os = "android")]
+    let engine = _engine.clone();
     #[cfg(target_os = "macos")]
     let handler = macos::handler;
     #[cfg(windows)]
@@ -80,10 +82,17 @@ pub(crate) fn connect(app: &App) {
                     continue;
                 }
                 let icon = match source {
-                    Source::Installer { path, .. } => {
-                        std::panic::catch_unwind(|| embedded::read(&path))
-                            .ok()
-                            .flatten()
+                    Source::Installer { path, id: _id } => {
+                        #[cfg(target_os = "android")]
+                        let file = engine.open_completed(&_id).ok();
+                        std::panic::catch_unwind(|| {
+                            #[cfg(target_os = "android")]
+                            return embedded::read_file(file?, &path);
+                            #[cfg(not(target_os = "android"))]
+                            embedded::read(&path)
+                        })
+                        .ok()
+                        .flatten()
                     }
                     Source::Handler(ext) => handler(&ext),
                 };

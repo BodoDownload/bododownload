@@ -376,6 +376,7 @@ mod tests {
             remote: None,
             validator: None,
             preserve_on_resume: false,
+            stage_directory: None,
             ready_to_publish: false,
             publication_identity: None,
             removal_pending: false,

@@ -73,6 +73,7 @@ component Row inherits Rectangle {
     opacity: entry;
     transform-scale: Flow.reduced ? 1 : 0.98 + entry * 0.02;
     accessible-role: list-item; accessible-label: item.title + item.tail + ", " + item.state;
+    accessible-action-default => { Session.act(root.done ? "open" : "details",root.item.id); }
     private property <duration> settle: Flow.row-move;
     private property <bool> under: Session.swiped == item.id;
     changed under => { if (!self.under) { self.shift = 0px; } }
@@ -84,7 +85,7 @@ component Row inherits Rectangle {
             width: Curves.swipe-open-px * 1px;
             Glyph {
                 size: 22px; y: 13px;
-                source: plate.x < 0px ? Icons.trash : root.done ? (Session.mobile-storage ? Icons.save : Icons.folder) :
+                source: plate.x < 0px ? Icons.trash : root.done ? Icons.folder :
                     root.item.can-advance ? Icons.to-front : Icons.copy;
                 colorize: plate.x < 0px ? (Flow.t.mono ? Flow.t.bg : #fff) : Flow.t.on-chrome;
                 transform-scale: abs(plate.x) > root.width * Curves.swipe-full-ratio ? 1.12 : 1;
@@ -93,7 +94,7 @@ component Row inherits Rectangle {
             Label {
                 y: 39px; font-size: 11px; font-weight: 600;
                 color: plate.x < 0px ? (Flow.t.mono ? Flow.t.bg : #fff) : Flow.t.on-chrome;
-                text: plate.x < 0px ? "Delete" : root.done ? (Session.mobile-storage ? "Save" : "Folder") :
+                text: plate.x < 0px ? "Delete" : root.done ? "Folder" :
                     root.item.can-advance ? "Next" : "Link";
             }
             TouchArea { clicked => { root.swipe(); } }
@@ -128,7 +129,8 @@ component Row inherits Rectangle {
         x: root.shift; y: Flow.reduced ? 0px : (1 - root.entry) * 6px;
         width: parent.width; height: parent.height;
         border-radius: root.border-radius; clip: true;
-        background: root.failed ? Flow.t.tint : Flow.t.surface;
+        background: root.failed ? Flow.t.tint : root.done && Session.focused-file == root.item.id ?
+            Flow.t.accent.mix(Flow.t.surface,0.78) : Flow.t.surface;
         backdrop-blur: Flow.t.glass;
         animate x { duration: body.pressed ? 0ms : Flow.reduced ? Flow.fade : root.settle; easing: Curves.ease-drawer; }
         Rectangle { background: Flow.t.accent; opacity: root.flash; }
@@ -150,7 +152,7 @@ component Row inherits Rectangle {
         property <length> gap: Flow.phone ? 12px : 16px;
         content := Rectangle {
             x: tile.x + tile.width + parent.gap;
-            width: max(0px, pct.x - self.x - (pct.text != "" ? parent.gap : 0px));
+            width: max(0px, pct.x - self.x - (root.done ? more.width : 0px) - (pct.text != "" ? parent.gap : 0px));
             private property <bool> multiline: root.failed && self.width < 350px && !root.item.expired;
             height: multiline ? 55px : 39px; clip: true;
             Filename { x: 0; y: 0; stem: root.item.title; tail: root.item.tail; }
@@ -184,7 +186,7 @@ component Row inherits Rectangle {
                     root.item.state == "Preparing" ? root.item.host + " · checking the link…" :
                     root.item.state == "Pausing" ? "Pausing…" :
                     root.item.state == "Finalizing" ? "Finalizing…    " + root.item.amount :
-                    (root.item.state == "Canceled" ? "Canceled" : root.item.size) + "    " + root.item.host;
+                    (root.item.state == "Canceled" ? "Canceled" : root.item.size) + "    " + (root.done ? root.item.category : root.item.host);
                 color: root.failed ? Flow.t.danger-ink : Flow.t.secondary;
                 font-weight: root.failed ? 600 : 500;
             }
@@ -197,7 +199,8 @@ component Row inherits Rectangle {
         }
         FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
         body := TouchArea {
-            x: tile.x + tile.width; width: button.x - self.x;
+            x: root.done && Session.chosen == 0 ? 0px : tile.x + tile.width;
+            width: (root.done ? more.x : button.x) - self.x;
             private property <bool> sliding;
             private property <duration> last-time;
             private property <float> velocity;
@@ -207,6 +210,13 @@ component Row inherits Rectangle {
             property <length> finger: self.absolute-position.x + self.mouse-x;
             private property <bool> held;
             private property <string> activate;
+            private property <string> pressed-id;
+            private property <bool> refocused;
+            double-clicked => {
+                if (!self.sliding && self.refocused && self.activate == "focus-file" && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
+                    Session.act("open",root.item.id);
+                }
+            }
             pointer-event(e) => {
                 if (Session.dragging) { self.held = true; }
                 Session.mouse(e,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
@@ -216,7 +226,9 @@ component Row inherits Rectangle {
                     self.origin = self.finger; self.last-x = self.origin; self.base = plate.x;
                     if (Flow.phone) { Session.swiped = root.item.id; }
                     Flow.keyboard = false;
-                    self.activate = e.modifiers.shift ? "range" : (e.modifiers.control || e.modifiers.meta || Session.chosen > 0) ? "toggle" : "details";
+                    self.pressed-id = root.item.id;
+                    self.refocused = Session.focused-file == root.item.id;
+                    self.activate = Session.row-action(e,root.item);
                     if (e.button == PointerEventButton.right) {
                         self.held = true;
                         Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
@@ -241,30 +253,36 @@ component Row inherits Rectangle {
                 if (e.kind == PointerEventKind.cancel) { root.shift = 0px; }
             }
             clicked => {
-                if (!self.sliding && !self.held) {
-                    if (root.shift != 0px) { root.shift = 0px; }
+                if (!self.sliding && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
+                    if (root.shift != 0px) { self.held = true; root.shift = 0px; }
                     else { Session.act(self.activate, root.item.id); }
                 }
             }
         }
         Timer {
-            running: body.pressed && Flow.phone && !body.sliding && !body.held;
+            running: body.pressed && (Flow.phone || Session.mobile-storage) && !body.sliding && !body.held;
             interval: Curves.long-press-ms * 1ms;
-            triggered => { body.held = true; Session.act("menu", root.item.id); }
+            triggered => { body.held = true; Session.act(root.done && Session.mobile-storage ? "toggle" : "menu", root.item.id); }
+        }
+        more := Action {
+            visible: root.done;
+            x: button.x - self.width; height: Flow.phone ? 44px : 40px;
+            icon: Icons.dots; label: "More actions";
+            clicked => { Session.menu(root.item.id, self.absolute-position.x, self.absolute-position.y + self.height); }
         }
         button := Action {
             visible: !root.unavailable;
             x: parent.width - self.width - (Flow.phone ? 10px : 14px);
-            height: root.paused || root.failed ? 44px : 36px;
+            height: root.paused || root.failed || (root.done && Flow.phone) ? 44px : 36px;
             icon-size: root.paused || root.failed ? 20px : 18px;
             icon: root.paused ? Icons.play : root.failed ? (root.item.expired ? Icons.link : Icons.retry) :
-                root.done ? (Session.mobile-storage ? Icons.save : Icons.folder) : Icons.pause;
+                root.done ? Icons.folder : Icons.pause;
             base: root.paused || root.failed ? Flow.t.chrome : root.done ? Flow.fill : transparent;
             tint: root.paused || root.failed ? Flow.t.on-chrome : Flow.t.ink;
             hoverable: !root.paused && !root.failed;
             label: self.tip + " " + root.item.title + root.item.tail;
             tip: root.paused ? "Resume" : root.failed ? (root.item.expired ? "Paste a fresh link" : "Retry") :
-                root.done ? (Session.mobile-storage ? "Save to Files" : "Show in folder") : "Pause";
+                root.done ? "Show in folder" : "Pause";
             clicked => { Session.act(root.done ? "reveal" : root.item.expired ? "fresh" :
                 root.paused || root.failed ? "resume" : "pause", root.item.id); }
         }

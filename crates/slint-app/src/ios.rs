@@ -14,13 +14,19 @@ unsafe extern "C" {
     fn bodo_scan();
 }
 
-pub fn connect(app: &App, downloads: &Path) -> std::io::Result<()> {
+fn exclude_from_backup(downloads: &Path) -> std::io::Result<()> {
     let path = CString::new(downloads.as_os_str().as_encoded_bytes())?;
     if !unsafe { bodo_exclude_downloads(path.as_ptr()) } {
         return Err(std::io::Error::other(
             "Could not exclude the downloads folder from backups",
         ));
     }
+    Ok(())
+}
+
+pub fn connect(app: &App, downloads: &Path, state: &Path) -> std::io::Result<()> {
+    exclude_from_backup(downloads)?;
+    exclude_from_backup(&state.join("downloads"))?;
     WINDOW.with(|slot| slot.replace(Some(app.as_weak())));
     Ok(())
 }

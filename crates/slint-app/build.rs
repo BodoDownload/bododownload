@@ -51,6 +51,7 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
         println!("cargo:rerun-if-changed=mobile/ios/export.m");
         println!("cargo:rerun-if-changed=mobile/ios/scan.m");
+        println!("cargo:rustc-link-lib=framework=QuickLook");
         println!("cargo:rustc-link-lib=framework=AVFoundation");
         cc::Build::new()
             .file("mobile/ios/export.m")

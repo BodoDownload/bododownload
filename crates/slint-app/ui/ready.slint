@@ -21,7 +21,7 @@ component Record inherits Rectangle {
     in property <Transfer> item;
     in property <bool> header;
     height: header ? 44px : 64px;
-    background: !header && item.selected ? Flow.t.accent.with-alpha(0.22) : transparent;
+    background: !header && (item.selected || Session.focused-file == item.id) ? Flow.t.accent.with-alpha(0.22) : transparent;
     private property <bool> show-kind: !Flow.phone && self.width > 780px;
     private property <bool> show-host: !Flow.phone && self.width > 960px;
     private property <length> gap: Flow.phone ? 8px : 12px;
@@ -38,45 +38,63 @@ component Record inherits Rectangle {
         x: root.edge + 52px; width: root.file-end - self.x;
         Filename { y: 12px; width: parent.width; stem: root.item.title; tail: root.item.tail;
             size: 14.5px; tracking: 0px; }
-        Label { y: 34px; width: parent.width; text: Session.mobile-storage ? "App storage" : root.item.folder;
+        Label { y: 34px; width: parent.width; text: (size.visible ? "" : root.item.size + " · ") + root.item.category;
             color: Flow.t.mute; font-size: 12px; }
+    }
+    accessible-role: list-item;
+    accessible-label: header ? "Files" : item.title + item.tail;
+    accessible-action-default => { if (!root.header) { Session.act("open",root.item.id); } }
+    if !header: Rectangle {
+        x: 0; width: parent.width - (Flow.phone ? 96px : 92px);
         FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
         body := TouchArea {
+            x: Session.chosen == 0 ? 0px : root.edge + 52px;
+            width: parent.width - self.x;
             private property <bool> held;
             private property <string> activate;
-            clicked => { if (!self.held) { Session.act(self.activate, root.item.id); } }
+            private property <string> pressed-id;
+            private property <bool> refocused;
+            double-clicked => {
+                if (self.refocused && self.activate == "focus-file" && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
+                    Session.act("open",root.item.id);
+                }
+            }
+            clicked => { if (!self.held && !Session.dragging && self.pressed-id == root.item.id) { Session.act(self.activate, root.item.id); } }
             pointer-event(e) => {
                 if (Session.dragging) { self.held = true; }
                 Session.mouse(e,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
                 if (e.kind == PointerEventKind.down) {
-                Flow.keyboard = false;
-                self.activate = e.modifiers.shift ? "range" : (e.modifiers.control || e.modifiers.meta || Session.chosen > 0) ? "toggle" : "details";
-                self.held = e.button == PointerEventButton.right;
-                if (self.held) { Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
-            } }
+                    Flow.keyboard = false;
+                    self.pressed-id = root.item.id;
+                    self.refocused = Session.focused-file == root.item.id;
+                    self.activate = Session.row-action(e,root.item);
+                    self.held = e.button == PointerEventButton.right;
+                    if (self.held) { Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                }
+            }
         }
         Timer {
-            running: body.pressed && Flow.phone && !body.held;
+            running: body.pressed && (Flow.phone || Session.mobile-storage) && !body.held;
             interval: Curves.long-press-ms * 1ms;
-            triggered => { body.held = true; Session.act("menu", root.item.id); }
+            triggered => { body.held = true; Session.act(Session.mobile-storage ? "toggle" : "menu", root.item.id); }
         }
     }
     kind := Column { x: size.x - (root.show-kind ? 122px : 0px);
         width: 110px; visible: root.show-kind; title: "Kind"; value: root.item.kind; header: root.header; }
-    size := Column { x: from.x - self.width - root.gap; width: Flow.phone ? 72px : 90px;
-        title: "Size"; value: root.item.size; header: root.header; }
+    size := Column { x: from.x - self.width - root.gap; width: Flow.phone ? (parent.width < 360px ? 0px : 62px) : 90px;
+        visible: self.width > 0px; title: "Size"; value: root.item.size; header: root.header; }
     from := Column { x: finished.x - (root.show-host ? 182px : 0px);
         width: 170px; visible: root.show-host; title: "From"; value: root.item.host; header: root.header; }
-    finished := Column { x: parent.width - (Flow.phone ? 54px : 248px);
+    finished := Column { x: parent.width - (Flow.phone ? 96px : 248px);
         width: 130px; visible: !Flow.phone; title: "Finished"; value: root.item.finished; header: root.header; }
     if !header: Action {
-        x: parent.width - (Flow.phone ? 48px : 50px); base: Flow.fill;
-        label: Session.mobile-storage ? "Save to Files" : "Show in folder";
-        icon: Session.mobile-storage ? Icons.save : Icons.folder;
+        x: parent.width - (Flow.phone ? 48px : 50px); height: Flow.phone ? 44px : 36px; base: Flow.fill;
+        label: "Show in folder";
+        icon: Icons.folder;
         clicked => { Session.act("reveal", root.item.id); }
     }
-    if !header && !Flow.phone: Action {
-        x: parent.width - 92px; icon: Icons.dots; label: "More actions";
+    if !header: Action {
+        x: parent.width - 92px; height: Flow.phone ? 44px : 36px; icon: Icons.dots; label: "More actions";
         clicked => { Session.menu(root.item.id, self.absolute-position.x, self.absolute-position.y + self.height); }
     }
 }
@@ -85,9 +103,12 @@ export component Ready inherits Rectangle {
     out property <length> rows-top: table.y + 44px;
     height: table.y + table.height;
     public function search() { query.focus(); }
-    Label { x: 0; y: 0; text: "Ready"; font-size: 40px; font-weight: 600; letter-spacing: -1.6px; }
+    Label { x: 0; y: 0; text: Session.folder-view == "" ? "Ready" : Session.folder-view; width: Flow.phone ? parent.width : parent.width - 245px; font-size: 40px; font-weight: 600; letter-spacing: -1.6px; }
     Label { x: 0; y: 51px; font-size: 14px; color: Flow.t.secondary;
-        font-family: "Geist Tabular"; text: Session.complete + (Session.complete == 1 ? " file · " : " files · ") + Session.ready-size; }
+        font-family: "Geist Tabular"; width: Flow.phone ? parent.width : parent.width - 245px;
+        text: Session.folder-view == "Private downloads" ? "BodoDownload" :
+            Session.folder-view != "" ? (Session.ios ? "Files" : "Downloads") + " / BodoDownload / " + Session.folder-view :
+            Session.complete + (Session.complete == 1 ? " file · " : " files · ") + Session.ready-size; }
     query := Field {
         width: Flow.phone ? parent.width : 240px; x: parent.width - self.width;
         y: Flow.phone ? 82px : 30px; height: Flow.phone ? 44px : 40px;

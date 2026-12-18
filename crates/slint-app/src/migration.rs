@@ -357,7 +357,7 @@ mod tests {
         let queue = json!({"version":1, "downloads":[{
             "download":{"id":id, "url":url, "fileName":"sprint.zip", "directory": downloads,
               "state":"paused", "bytesWritten":4, "totalBytes":8, "speedBps":0, "connections":0,
-              "segments":[{"start":0,"end":7,"written":4}]},
+              "segments":[{"start":0,"end":8,"written":4}]},
             "requested_connections":8, "validator":{"resource":url,"etag":"\"fixture\"","length":8},
             "preserve_on_resume":false, "ready_to_publish":false
         }]});
@@ -368,6 +368,7 @@ mod tests {
             let item = engine.download(id).unwrap();
             assert_eq!(item.state, DownloadState::Paused);
             assert_eq!(item.bytes_written, 4);
+            assert_eq!(item.segments[0].end, 8);
             assert_eq!(item.segments[0].written, 4);
             assert_eq!(Path::new(&item.directory), downloads);
             assert_eq!(fs::read(&part).unwrap(), b"abcd0000");

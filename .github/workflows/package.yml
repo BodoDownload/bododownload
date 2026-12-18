@@ -125,6 +125,12 @@ jobs:
               exit 1
             fi
             printf 'Built %s (%s bytes)\n' "$package" "$(wc -c < "$package")"
+            if [[ "$BUNDLE" == deb && "$GITHUB_REF" == refs/heads/development ]]; then
+              dpkg-deb -x "$package" "$RUNNER_TEMP/installed"
+              product="$(node -p 'require("./src-tauri/tauri.dev.conf.json").productName')"
+              test -s "$RUNNER_TEMP/installed/usr/lib/$product/BodoDownload Extension/manifest.json"
+              test -x "$RUNNER_TEMP/installed/usr/bin/bododownload-dev"
+            fi
             cp "$package" "$RUNNER_TEMP/package/"
           done
           git diff --exit-code -- Cargo.lock pnpm-lock.yaml

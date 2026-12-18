@@ -21,6 +21,7 @@ fn main() {
         .unwrap_or_default();
     for (key, var) in [
         ("identifier", "BODO_APP_ID"),
+        ("productName", "BODO_PRODUCT_NAME"),
         ("version", "BODO_APP_VERSION"),
     ] {
         let value = overrides[key]
@@ -28,9 +29,11 @@ fn main() {
             .unwrap_or_else(|| base[key].as_str().unwrap());
         assert!(
             !value.is_empty()
-                && value
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+                && value.bytes().all(|b| {
+                    b.is_ascii_alphanumeric()
+                        || b".-+".contains(&b)
+                        || (key == "productName" && b == b' ')
+                })
         );
         println!("cargo:rustc-env={var}={value}");
     }

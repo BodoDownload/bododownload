@@ -17,16 +17,20 @@ fn store() -> Option<&'static str> {
 }
 
 // Tauri bundles the extension as a resource next to the executable (Windows),
-// in Contents/Resources (macOS) or under /usr/lib/<executable> (Debian).
+// in Contents/Resources (macOS) or under /usr/lib/<product name> (Debian).
 fn folder() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
+    bundled_folder(&exe)
+}
+
+fn bundled_folder(exe: &std::path::Path) -> Option<PathBuf> {
     let bin = exe.parent()?;
     #[cfg(target_os = "macos")]
     let root = bin.parent()?.join("Resources");
     #[cfg(windows)]
     let root = bin.to_owned();
     #[cfg(target_os = "linux")]
-    let root = bin.parent()?.join("lib").join(exe.file_name()?);
+    let root = bin.parent()?.join("lib").join(env!("BODO_PRODUCT_NAME"));
     let path = root.join("BodoDownload Extension");
     path.join("manifest.json").is_file().then_some(path)
 }
@@ -82,6 +86,19 @@ pub(super) fn open(show_folder: bool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn debian_uses_the_product_name_for_resources() {
+        let temp = tempfile::tempdir().unwrap();
+        let prefix = temp.path().join("usr");
+        let exe = prefix.join("bin/bododownload");
+        let folder = prefix.join("lib/BodoDownload/BodoDownload Extension");
+        assert_eq!(bundled_folder(&exe), None);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("manifest.json"), "{}").unwrap();
+        assert_eq!(bundled_folder(&exe), Some(folder));
+    }
+
     #[test]
     fn store_listing_matches_the_native_host_origin() {
         let url = "https://chromewebstore.google.com/detail/bododownload/kkeibjlcjfamjfmbkabdkfihmlebfkjc";

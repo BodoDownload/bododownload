@@ -9,6 +9,14 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Resolve the default viewer icon for local downloads without enumerating installed apps. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="*/*" />
+        </intent>
+    </queries>
+
     <application android:label="BodoDownload" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:extractNativeLibs="true" android:icon="@mipmap/ic_launcher">

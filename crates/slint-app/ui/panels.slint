@@ -219,15 +219,16 @@ export component Panels inherits Rectangle {
         duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : root.sliding ? Flow.drawer : Flow.modal;
         easing: root.sliding ? Curves.ease-drawer : Curves.ease-out;
     }
-    visible: progress > 0 || showing;
+    // Read the scrim while hidden too, so its first opening starts at zero.
+    private property <float> shade: root.showing && !root.page ? 1 : 0;
+    animate shade { duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.modal; easing: Curves.ease-out; }
+    visible: shade > 0 || progress > 0 || showing;
     private property <string> selected-panel: showing ? Session.panel : "";
     changed selected-panel => {
         if (root.showing) { scroll.content-y = 0px; }
     }
     Rectangle {
-        private property <float> shade: root.showing && !root.page ? 1 : 0;
-        animate shade { duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.modal; easing: Curves.ease-out; }
-        background: #00000047; opacity: shade;
+        background: #00000047; opacity: root.shade;
         TouchArea { clicked => { Session.dismiss(); } } }
     panel := Rectangle {
         width: root.page ? parent.width : root.drawer ? min(parent.width, 420px) :

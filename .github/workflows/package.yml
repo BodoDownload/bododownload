@@ -146,9 +146,8 @@ jobs:
 
   android:
     name: Package and launch Android ARM64
-    # GitHub's Apple Silicon runners can't run the emulator, so pull requests build and check the
-    # APK there and montana's runs on `main` also launch it.
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'macos-26' }}
+    # Build on Linux alongside Apple jobs. Montana also launches the APK on an ARM64 emulator.
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
       ANDROID_NDK_VERSION: '30.0.16248370'
@@ -173,7 +172,7 @@ jobs:
           HOSTED: ${{ runner.environment == 'github-hosted' }}
         run: |
           if [ "$HOSTED" = true ]; then
-            [ -x "${JAVA_HOME:-}/bin/javac" ] || JAVA_HOME="${JAVA_HOME_21_arm64:-${JAVA_HOME_17_arm64:-}}"
+            [ -x "${JAVA_HOME:-}/bin/javac" ] || JAVA_HOME="${JAVA_HOME_21_X64:-${JAVA_HOME_21_arm64:-${JAVA_HOME_17_X64:-${JAVA_HOME_17_arm64:-}}}}"
             { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ANDROID_NDK_VERSION" \
               "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" > "$RUNNER_TEMP/sdkmanager.log" \
               || { tail -40 "$RUNNER_TEMP/sdkmanager.log"; exit 1; }

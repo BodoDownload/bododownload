@@ -13,7 +13,7 @@ if [[ $CONFIGURATION = release || $CONFIGURATION = Release ]]; then
     profile=release
     args+=(--release)
 fi
-export TAURI_CONFIG="{\"version\":\"$MARKETING_VERSION\"}"
+export TAURI_CONFIG="{\"version\":\"$MARKETING_VERSION\",\"identifier\":\"$PRODUCT_BUNDLE_IDENTIFIER\"}"
 unset SDKROOT CFLAGS CXXFLAGS LDFLAGS
 cargo rustc --locked --features production --lib --crate-type staticlib --target "$target" ${args[@]+"${args[@]}"}
 output="$SRCROOT/Externals/arm64/$CONFIGURATION"

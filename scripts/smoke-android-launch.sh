@@ -12,6 +12,10 @@ apk=${1:-}
 
 package=com.bododownload.client
 launcher="$package/.MainActivity"
+if [[ ${BODO_TESTER:-false} == true ]]; then
+  package+=.dev
+  launcher="$package/com.bododownload.client.MainActivity"
+fi
 launcher_full="$package/com.bododownload.client.slint.DownloadActivity"
 
 device() {

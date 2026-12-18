@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Android packaging runs on macOS. Use a runner-local SDK when available,
-# otherwise unpack the pinned NDK into this job's disposable directory.
+# Hosted Linux installs via sdkmanager. Only macOS has a pinned archive fallback.
 set -euo pipefail
 ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
 if [[ ! -f "$ndk/source.properties" ]]; then
+    if [[ "$(uname -s)" != Darwin ]]; then
+        echo "Install ndk;$ANDROID_NDK_VERSION with sdkmanager before building." >&2
+        exit 1
+    fi
     work=$(mktemp -d "${RUNNER_TEMP:?}/slint-ndk.XXXXXX")
     archive=android-ndk-r30-darwin.zip
     url="https://dl.google.com/android/repository/$archive"

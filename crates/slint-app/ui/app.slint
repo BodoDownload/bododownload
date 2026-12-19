@@ -53,6 +53,10 @@ component NoticeBar inherits RisingBar {
 
 export component App inherits Window {
     title: "BodoDownload";
+    // Android 11+ reports the presented IME frame separately from layout insets.
+    in property <int> keyboard-inset-px: -1;
+    private property <length> keyboard-height: keyboard-inset-px < 0
+        ? self.virtual-keyboard-size.height : keyboard-inset-px * 1phx;
     icon: @image-url("../../../design/brand/app-icon.svg");
     background: Flow.t.wall;
     default-font-family: "Geist";
@@ -142,7 +146,7 @@ export component App inherits Window {
         Rectangle {
             x: root.safe-area-insets.left; y: root.safe-area-insets.top;
             width: parent.width - root.safe-area-insets.left - root.safe-area-insets.right;
-            height: parent.height - root.safe-area-insets.top - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
+            height: parent.height - root.safe-area-insets.top - max(root.safe-area-insets.bottom, root.keyboard-height);
             property <length> bar-height: Flow.phone ? 0px : 72px;
             property <length> list-top: Session.ready ? ready.absolute-position.y + ready.rows-top :
                 queue.absolute-position.y + queue.pending-height;

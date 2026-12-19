@@ -302,6 +302,21 @@ pub fn disconnect() {
     WINDOW.with(|cell| cell.replace(None));
 }
 #[no_mangle]
+pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_keyboardInset(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    pixels: jni::sys::jint,
+) {
+    let _ = slint::invoke_from_event_loop(move || {
+        WINDOW.with(|cell| {
+            if let Some(app) = cell.borrow().as_ref().and_then(|w| w.upgrade()) {
+                app.set_keyboard_inset_px(pixels);
+            }
+        });
+    });
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,

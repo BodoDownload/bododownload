@@ -23,6 +23,7 @@
         android:extractNativeLibs="true" android:icon="@mipmap/ic_launcher">
         <activity android:name=".DownloadActivity" android:exported="true"
             android:launchMode="singleTask"
+            android:enableOnBackInvokedCallback="true"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|density|uiMode"
             android:windowSoftInputMode="adjustResize">
             <meta-data android:name="android.app.lib_name" android:value="bododownload_slint" />

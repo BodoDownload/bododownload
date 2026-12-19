@@ -28,6 +28,7 @@ public final class DownloadActivity extends NativeActivity {
     private String shared;
     static volatile boolean attached;
     static native void event(String action, String value);
+    static native void keyboardInset(int pixels);
     private boolean asked;
 
     @Override protected void onCreate(Bundle state) {
@@ -38,10 +39,22 @@ public final class DownloadActivity extends NativeActivity {
             checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != 0) {
             requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 105);
         }
+    }
+
+    private void attachWindow() {
+        if (isFinishing() || isDestroyed()) return;
+        attached = true;
+        // Slint installs a default Back callback while attaching its input
+        // view. Register ours afterwards at normal priority so the keyboard
+        // can still consume Back first, even when no Slint item has focus.
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         }
+        if (Build.VERSION.SDK_INT >= 30) {
+            new KeyboardInsets(findViewById(android.R.id.content));
+        }
+        deliverShare();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -134,8 +147,7 @@ public final class DownloadActivity extends NativeActivity {
                     }
                     break;
                 case "attach":
-                    attached = true;
-                    deliverShare();
+                    attachWindow();
                     break;
                 case "scan":
                     if (checkSelfPermission(android.Manifest.permission.CAMERA) == 0)

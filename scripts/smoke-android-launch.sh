@@ -49,49 +49,77 @@ diagnostics() {
 }
 trap diagnostics EXIT
 
-foreground_pid() {
-  local pid activities
+foreground_instance() {
+  local pid activities record
   pid="$(device shell pidof "$package" | tr -d '\r')" || return 1
   [[ $pid =~ ^[0-9]+$ ]] || return 1
   activities="$(device shell dumpsys activity activities)" || return 1
-  awk -v short="$launcher" -v full="$launcher_full" -v relative="$package/.slint.DownloadActivity" '
+  record="$(awk -v short="$launcher" -v full="$launcher_full" -v relative="$package/.slint.DownloadActivity" '
+    function activity() {
+      if (match($0, /ActivityRecord[{][^ ]+/)) return substr($0, RSTART, RLENGTH)
+      return ""
+    }
     /topResumedActivity=/ {
       has_top = 1
-      if (index($0, " " short " ") || index($0, " " full " ") || index($0, " " relative " ")) top = 1
+      if (index($0, " " short " ") || index($0, " " full " ") || index($0, " " relative " ")) top = activity()
     }
     /mResumedActivity[:=]/ {
-      if (index($0, " " short " ") || index($0, " " full " ") || index($0, " " relative " ")) resumed = 1
+      if (index($0, " " short " ") || index($0, " " full " ") || index($0, " " relative " ")) resumed = activity()
     }
-    END { exit !(has_top ? top : resumed) }
-  ' <<< "$activities" || return 1
-  printf '%s\n' "$pid"
+    END { print (has_top ? top : resumed) }
+  ' <<< "$activities")" || return 1
+  [[ -n $record ]] || return 1
+  printf '%s %s\n' "$pid" "$record"
+}
+
+# Use the same intent as the home screen. Only the initial launch may stop the process.
+launch_app() {
+  with_timeout 30 adb -s "$ANDROID_SERIAL" shell am start "$@" -W \
+    -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n "$launcher"
 }
 
 device logcat -b main -b system -b crash -c
 device install -g "$apk"
 device shell input keyevent KEYCODE_WAKEUP
 device shell wm dismiss-keyguard
-launch="$(with_timeout 30 adb -s "$ANDROID_SERIAL" shell am start -S -W -n "$launcher")" ||
+launch="$(launch_app -S)" ||
   fail 'Android did not finish launching BodoDownload.'
 printf '%s\n' "$launch"
 if ! awk '/^Status: ok\r?$/ { launched = 1 } END { exit !launched }' <<< "$launch"; then
   fail 'Android did not report a successful launch for MainActivity.'
 fi
 
-pid=''
+instance=''
 for (( attempt = 0; attempt < 15; attempt++ )); do
-  if pid="$(foreground_pid)"; then
+  if instance="$(foreground_instance)"; then
     break
   fi
   sleep 1
 done
-[[ -n $pid ]] || fail 'BodoDownload never reached the foreground with a live process.'
+[[ -n $instance ]] || fail 'BodoDownload never reached the foreground with a live process.'
 
 for (( elapsed = 0; elapsed < 5; elapsed++ )); do
   sleep 1
-  observed="$(foreground_pid)" || fail 'BodoDownload left the foreground during startup.'
-  [[ $observed == "$pid" ]] || fail 'The BodoDownload process restarted during startup.'
+  observed="$(foreground_instance)" || fail 'BodoDownload left the foreground during startup.'
+  [[ $observed == "$instance" ]] || fail 'BodoDownload restarted during startup.'
 done
+# A second NativeActivity in the same process can fail to open the queue
+# without crashing. Check the resumed activity itself after each quick return.
+for key in BACK HOME; do
+  device shell input keyevent "KEYCODE_$key"
+  for (( attempt = 0; attempt < 30; attempt++ )); do
+    if ! foreground_instance >/dev/null; then break; fi
+    sleep 0.1
+  done
+  (( attempt < 30 )) || fail "$key did not background BodoDownload."
+  launch_app || fail "Could not reopen after $key."
+  for (( attempt = 0; attempt < 30; attempt++ )); do
+    if observed="$(foreground_instance)"; then break; fi
+    sleep 0.1
+  done
+  [[ $observed == "$instance" ]] || fail "Reopening after $key lost the original activity."
+done
+
 crash_log="$(device logcat -b crash -d -t 300)"
 if awk -v package="$package" '
   index($0, "Process: " package ",") || index($0, ">>> " package " <<<") {
@@ -101,4 +129,4 @@ if awk -v package="$package" '
 ' <<< "$crash_log"; then
   fail 'Android recorded a BodoDownload crash during startup.'
 fi
-printf 'BodoDownload MainActivity remained in the foreground (PID %s).\n' "$pid"
+printf 'BodoDownload resumed its original activity after Back and Home (PID %s).\n' "${instance%% *}"

@@ -61,7 +61,7 @@ pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slin
                         .with(|slot| slot.get().unwrap().remember(dir.to_string_lossy().as_ref()))
                     {
                         s.set_busy(false);
-                        s.set_message(error.into());
+                        s.invoke_announce(error.into(), false);
                         return;
                     }
                     s.set_destination(dir.to_string_lossy().into_owned().into());
@@ -117,7 +117,7 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
         theme.set_appearance(main.global::<Flow>().get_appearance());
         theme.set_choice(main.global::<Flow>().get_choice());
         theme.set_reduced(main.global::<Flow>().get_reduced());
-        s.set_message("".into());
+        s.invoke_clear_notice();
         s.set_more_options(false);
         s.set_destination(owner.get_default_dir());
         s.set_streams(owner.get_connections());
@@ -222,7 +222,7 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>) {
                     }
                     app.invoke_browser("poll".into());
                 }
-                Err(e) => s.set_message(e.to_string().into()),
+                Err(e) => s.invoke_announce(e.to_string().into(), false),
             }
         });
     });

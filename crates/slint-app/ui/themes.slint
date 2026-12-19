@@ -1,5 +1,5 @@
 import { Flow, Icons, Curves } from "flow.slint";
-import { Session } from "state.slint";
+import { Session, Setting } from "state.slint";
 import { Label, Glyph } from "controls.slint";
 
 export component ThemePicker inherits Rectangle {
@@ -14,7 +14,7 @@ export component ThemePicker inherits Rectangle {
     height: caption.y + caption.height;
     caption := Label {
         x: root.ring; y: root.ring + ceil(Flow.themes.length / root.columns) * (root.tile + root.spacing);
-        text: root.hovered == "" ? Flow.t.name : root.hovered; font-size: 13px; color: Flow.t.secondary;
+        text: Session.setting != Setting.theme || root.hovered == "" ? Flow.t.name : root.hovered; font-size: 13px; color: Flow.t.secondary;
     }
     for theme[index] in Flow.themes: Rectangle {
         private property <bool> on: index == Flow.index;
@@ -58,7 +58,7 @@ export component ThemePicker inherits Rectangle {
             mouse-cursor: pointer;
             clicked => { Flow.keyboard = false; parent.choose(); }
             changed has-hover => {
-                if (self.has-hover) { root.hovered = theme.name; }
+                if (self.has-hover && Session.setting == Setting.theme) { root.hovered = theme.name; }
                 else if (root.hovered == theme.name) { root.hovered = ""; }
             }
         }

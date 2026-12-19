@@ -3,8 +3,8 @@ import { Session, Setting } from "state.slint";
 import { Action, Label, Glyph } from "controls.slint";
 
 export global SettingsStyle {
-    out property <color> paper: Flow.t.dark && Flow.t.glass == 0px ? Flow.t.sheet : Flow.t.bg;
-    out property <color> surface: Flow.t.dark ? Flow.fill : Flow.t.surface;
+    out property <color> paper: Flow.t.settings-paper;
+    out property <color> surface: Flow.t.settings-surface;
     out property <length> row: 49px;
     out property <length> inset: 15px;
     public pure function title(kind: Setting) -> string {

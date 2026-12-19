@@ -56,12 +56,29 @@ fn mobile_bars_and_queue_keep_their_layout_during_changes() {
     assert!(leaving.y > clear.y);
     settle();
 
-    s.set_message("Removed 1 download".into());
-    s.set_undo(true);
+    // Confirming removal while an earlier message is up used to swap
+    // the label in place, even for two consecutive identical removals.
+    let remove = || s.invoke_announce("Removed 1 download".into(), true);
+    s.set_swapping(true);
+    remove();
+    frame(0);
+    frame(48);
+    let entering = position("Undo");
+    s.set_swapping(false);
     settle();
     let undo = position("Undo");
-    s.set_undo(false);
-    s.set_message("".into());
+    assert!(entering.y > undo.y);
+    s.invoke_clear_notice();
+    remove();
+    frame(0);
+    frame(64);
+    assert!(position("Undo").y > undo.y);
+    frame(140);
+    frame(48);
+    assert!(position("Undo").y > undo.y);
+    settle();
+    assert_eq!(position("Undo"), undo);
+    s.invoke_clear_notice();
     frame(0);
     assert_eq!(position("Undo"), undo);
     frame(64);

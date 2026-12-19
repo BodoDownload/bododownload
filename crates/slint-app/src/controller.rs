@@ -1,32 +1,22 @@
 use crate::{
     models, platform,
+    preferences::PreferenceStore,
     projection::{self, View},
     App, Flow, Session, Transfer,
 };
 use bododownload_engine::{
     AddRequest, Download, DownloadState as State, Engine, QueueEdge, QueueMove,
 };
-use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{
     cell::RefCell,
     collections::{HashSet, VecDeque},
-    fs,
     path::PathBuf,
     rc::Rc,
     time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-#[derive(Serialize, Deserialize)]
-struct Preferences {
-    theme: String,
-    appearance: String,
-    connections: i32,
-    #[serde(default)]
-    delete_files: bool,
-}
 
 #[derive(Default)]
 struct Removal {
@@ -50,7 +40,7 @@ struct Controller {
     view: View,
     rows: Rc<VecModel<Transfer>>,
     history: VecDeque<u64>,
-    preferences: PathBuf,
+    preferences: PreferenceStore,
     deleting: Vec<String>,
     anchor: Option<String>,
     drag_base: Option<HashSet<String>>,
@@ -91,17 +81,20 @@ impl Controller {
         let s = app.global::<Session>();
         if s.get_undo() {
             let action = self.pending.verb();
-            s.set_message(format!("{message} · {action} {}", self.pending.ids.len()).into());
+            s.invoke_announce(
+                format!("{message} · {action} {}", self.pending.ids.len()).into(),
+                true,
+            );
             return;
         }
-        s.set_message(message.into());
+        s.invoke_announce(message.into(), false);
         let weak = app.as_weak();
         self.toast.start(
             slint::TimerMode::SingleShot,
             Duration::from_secs(5),
             move || {
                 if let Some(app) = weak.upgrade() {
-                    app.global::<Session>().set_message("".into());
+                    app.global::<Session>().invoke_clear_notice();
                 }
             },
         );
@@ -322,54 +315,11 @@ impl Controller {
         }
     }
 
-    fn save(&self, app: &App) -> Result<()> {
-        let f = app.global::<Flow>();
-        let theme = f
-            .get_themes()
-            .row_data(f.get_choice() as usize)
-            .ok_or("Unknown theme")?;
-        let prefs = Preferences {
-            theme: theme.key.to_string(),
-            appearance: f.get_appearance().to_string(),
-            connections: app.global::<Session>().get_connections(),
-            delete_files: app.global::<Session>().get_delete_files(),
-        };
-        let mut file = tempfile::NamedTempFile::new_in(self.preferences.parent().unwrap())?;
-        serde_json::to_writer(file.as_file_mut(), &prefs)?;
-        file.as_file().sync_all()?;
-        file.persist(&self.preferences)?;
-        Ok(())
-    }
-
-    fn restore(&self, app: &App) {
-        let f = app.global::<Flow>();
-        f.set_reduced(platform::reduced_motion());
-        if let Some(p) = fs::read(&self.preferences)
-            .ok()
-            .and_then(|data| serde_json::from_slice::<Preferences>(&data).ok())
-        {
-            let index = f
-                .get_themes()
-                .iter()
-                .position(|t| t.key.as_str() == p.theme)
-                .unwrap_or_default();
-            f.set_choice(index as i32);
-            if matches!(p.appearance.as_str(), "dark" | "light" | "auto") {
-                f.set_appearance(p.appearance.into());
-            }
-            app.global::<Session>()
-                .set_delete_files(!platform::MOBILE && p.delete_files);
-            app.global::<Session>()
-                .set_connections(p.connections.clamp(1, 64));
-        }
-    }
-
     fn commit_removal(&mut self, app: &App) -> Result<()> {
         self.undo.stop();
         let s = app.global::<Session>();
         if s.get_undo() {
-            s.set_undo(false);
-            s.set_message("".into());
+            s.invoke_clear_notice();
         }
         let pending = std::mem::take(&mut self.pending);
         let mut failure = None;
@@ -419,15 +369,15 @@ impl Controller {
         self.view.selected.clear();
         self.toast.stop();
         let count = pending.ids.len();
-        s.set_message(
+        s.invoke_announce(
             format!(
                 "{} {count} download{}",
                 pending.verb(),
                 if count == 1 { "" } else { "s" }
             )
             .into(),
+            true,
         );
-        s.set_undo(true);
         self.pending = pending;
         let weak = app.as_weak();
         self.undo.start(
@@ -614,14 +564,13 @@ impl Controller {
                 s.invoke_show("Delete downloads?".into());
             }
             "confirm" => {
-                self.save(app)?;
+                self.preferences.save(app)?;
                 self.remove_later(app)?;
             }
             "commit" => self.commit_removal(app)?,
             "undo" => {
                 self.undo.stop();
-                s.set_message("".into());
-                s.set_undo(false);
+                s.invoke_clear_notice();
                 let pending = std::mem::take(&mut self.pending);
                 self.restoring.extend(pending.resume);
             }
@@ -783,7 +732,7 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
     let controller = Rc::new(RefCell::new(Controller {
         engine: engine.clone(),
         rows,
-        preferences,
+        preferences: PreferenceStore::open(app, preferences),
         view: View::default(),
         history: VecDeque::new(),
         deleting: Vec::new(),
@@ -795,7 +744,6 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
         tick: Timer::default(),
         toast: Timer::default(),
     }));
-    controller.borrow().restore(app);
     controller.borrow_mut().sync(app, "init");
     let weak = app.as_weak();
     let c = controller.clone();
@@ -869,7 +817,7 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
     s.on_settings_changed(move || {
         if let Some(app) = weak.upgrade() {
             let state = controller.borrow();
-            if let Err(e) = state.save(&app) {
+            if let Err(e) = state.preferences.save(&app) {
                 state.notify(&app, &e.to_string());
             }
         }

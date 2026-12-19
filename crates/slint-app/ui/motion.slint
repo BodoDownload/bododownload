@@ -7,8 +7,11 @@ export global Motion {
     public pure function slide(showing: bool, dragged: bool) -> easing {
         return showing ? Curves.ease-drawer : dragged ? Curves.ease-out : Easing.ease-in-out;
     }
+    public pure function feedback-duration(normal: duration) -> duration {
+        return Flow.reduced ? Flow.fade : normal;
+    }
     public pure function duration(normal: duration) -> duration {
-        return Session.instant ? 0ms : Flow.reduced ? Flow.fade : normal;
+        return Session.instant ? 0ms : root.feedback-duration(normal);
     }
 }
 
@@ -46,8 +49,9 @@ export component SheetLayer inherits Rectangle {
 export component RisingBar inherits Rectangle {
     in property <bool> showing;
     in property <length> anchor;
+    in property <duration> timing: Motion.duration(Flow.toast);
     out property <float> progress: showing ? 1 : 0;
-    animate progress { duration: Motion.duration(Flow.toast); easing: Curves.ease-toast; }
+    animate progress { duration: root.timing; easing: Curves.ease-toast; }
     visible: progress > 0;
     opacity: progress;
     y: anchor - self.height + (Flow.reduced ? 0px : (1 - progress) * 1.4 * self.height);

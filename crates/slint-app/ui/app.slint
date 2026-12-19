@@ -1,6 +1,6 @@
-import { ContentScroll, RisingBar } from "motion.slint";
-import { Flow, Icons, Curves } from "flow.slint";
-import { Session, Setting, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command } from "state.slint";
+import { ContentScroll, Motion, RisingBar } from "motion.slint";
+import { Flow, Icons, Curves, ThemeTransition } from "flow.slint";
+import { Notice, Session, Setting, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command } from "state.slint";
 import { Label, Action, Glyph, Pill } from "controls.slint";
 import { Tabs, TopBar, Hero, Paste } from "header.slint";
 import { Queue } from "queue.slint";
@@ -14,7 +14,6 @@ import { Commands } from "commands.slint";
 export { Flow, Session, Setting, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command }
 
 struct SelectionState { count: int, pause: bool, resume: bool }
-struct NoticeState { message: string, undo: bool }
 
 component SelectionAction inherits Action {
     in property <bool> available;
@@ -25,6 +24,30 @@ component SelectionAction inherits Action {
     visible: self.width > 0px;
     enabled: available && Session.chosen > 0;
     tint: Flow.t.on-chrome;
+}
+
+component NoticeBar inherits RisingBar {
+    in property <length> available;
+    // Hold the outgoing label, action and size until the bar is hidden.
+    // Only the most recent notice can own the Undo action.
+    private property <Notice> current: Session.notice;
+    private property <Notice> displayed;
+    private property <bool> hidden: self.progress == 0;
+    private property <bool> replacing: current.message != "" && displayed.id != current.id;
+    changed current => { if (self.hidden) { self.displayed = self.current; } }
+    changed hidden => { if (self.hidden) { self.displayed = self.current; } }
+    showing: current.message != "" && !replacing;
+    // A layout/keyboard change may coincide with an async notification.
+    timing: Motion.feedback-duration(replacing ? Flow.menu : Flow.toast);
+    width: min(available * 0.92, 480px, measure.preferred-width + (displayed.undo ? 136px : 64px));
+    height: 52px; border-radius: 26px; background: Flow.t.chrome;
+    Glyph { x: 16px; source: Icons.info; colorize: Flow.t.accent; }
+    measure := Label { visible: false; text: root.displayed.message; font-size: 14px; }
+    Label { x: 46px; width: parent.width - (root.displayed.undo ? 124px : 60px); height: parent.height;
+        color: Flow.t.on-chrome; font-size: 14px; text: root.displayed.message; wrap: word-wrap; }
+    if root.displayed.undo: Pill { x: parent.width - 76px; width: 68px; caption: "Undo"; tint: Flow.t.on-chrome;
+        enabled: root.showing && Session.undo; opacity: 1;
+        clicked => { if (root.showing) { Session.act("undo",""); } } }
 }
 
 export component App inherits Window {
@@ -66,6 +89,7 @@ export component App inherits Window {
         Session.link = clipboard.text;
         clipboard.text = "";
     }
+    ThemeTransition { immediate: Session.instant; }
     clipboard := TextInput { width: 0; height: 0; single-line: true; }
     copy := TextInput { width: 0; height: 0; read-only: true; }
     if Session.compact: FocusScope {
@@ -229,22 +253,7 @@ export component App inherits Window {
                 inset: Flow.phone ? 16px : 24px;
                 sheet-width: Flow.phone ? self.width : min(self.width, 420px);
             }
-            toast := RisingBar {
-                private property <NoticeState> current: { message: Session.message, undo: Session.undo };
-                private property <NoticeState> displayed: current;
-                changed current => { if (self.current.message != "") { self.displayed = self.current; } }
-                showing: current.message != "";
-                anchor: parent.height - (Flow.phone ? 90px : 28px);
-                width: min(parent.width * 0.92, 480px, measure.preferred-width + (displayed.undo ? 136px : 64px));
-                height: 52px; border-radius: 26px; background: Flow.t.chrome;
-                Glyph { x: 16px; source: Icons.info; colorize: Flow.t.accent; }
-                measure := Label { visible: false; text: toast.displayed.message; font-size: 14px; }
-                Label { x: 46px; width: parent.width - (toast.displayed.undo ? 124px : 60px); height: parent.height;
-                    color: Flow.t.on-chrome; font-size: 14px; text: toast.displayed.message; wrap: word-wrap; }
-                if toast.displayed.undo: Pill { x: parent.width - 76px; width: 68px; caption: "Undo"; tint: Flow.t.on-chrome;
-                    enabled: Session.undo; opacity: 1;
-                    clicked => { Session.act("undo",""); } }
-            }
+            NoticeBar { available: parent.width; anchor: parent.height - (Flow.phone ? 90px : 28px); }
             UpdatePrompt { }
             if !Flow.phone: Rectangle {
                 private property <string> message: Session.tooltip;

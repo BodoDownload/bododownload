@@ -252,9 +252,26 @@ fn settings_controls_and_back_navigation() {
         flow.set_reduced(false);
         overview();
         assert_eq!(app.global::<Flow>().get_appearance(), "dark");
-        click("Theme");
-        click("Lime");
-        overview();
+        // Resolve the surface's color for each theme before blending.
+        // Switching between dark, glass and light must start on the old pixel.
+        for name in ["Aurora", "Lime"] {
+            click("Theme");
+            let paper = || flow.get_t().settings_paper;
+            let before = paper();
+            let start = center("Close Theme");
+            press_and_release(center(name));
+            frame(0);
+            overview();
+            assert_eq!(center("Close Theme"), start);
+            assert_eq!(paper(), before);
+            frame(64);
+            let intermediate = paper();
+            assert!(center("Close Theme").y > start.y);
+            settle();
+            assert_eq!(flow.get_t().name, name);
+            assert_ne!(intermediate, before);
+            assert_ne!(intermediate, paper());
+        }
         assert_eq!(app.global::<Flow>().get_appearance(), "light");
         if mobile {
             assert!(

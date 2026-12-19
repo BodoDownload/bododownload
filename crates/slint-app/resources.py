@@ -99,6 +99,7 @@ glass = re.search(r"blur\((\d+)px\)", tokens["glass"]["blur"])[1]
 themes = tokens["theme"]["list"]
 kinds = tokens["theme"]["kindHue"]
 fields = list(themes[0]["color"]) + ["chrome", "on-chrome", "secondary", "tint", "wall-fill", "bar-fill"]
+fields += ["settings-paper", "settings-surface"]
 fields += ["k-" + kind for kind in kinds]
 lines.append("export struct Theme { name: string, key: string, dark: bool, mono: bool, partner: int, wall: brush, glass: length,")
 lines.extend(f"{f}: color," for f in fields)
@@ -118,6 +119,10 @@ for i, theme in enumerate(themes):
                   "wall": gradient, "wall-fill": wall_fill(ink, bg), "bar-fill": wall_fill(ink, bg, True), "chrome": mix(ink, bg, .14) if dark else ink,
                   "on-chrome": ink if dark else bg, "secondary": mix(ink, bg, .76),
                   "tint": mix(palette["danger"], palette["surface"], .14)})
+    # Resolve these roles before interpolation. Picking a new role partway
+    # through a dark or glass transition would briefly show the wrong color.
+    attrs["settings-paper"] = attrs["sheet"] if dark and not theme.get("glass") else attrs["bg"]
+    attrs["settings-surface"] = f'({attrs["ink"]}).with-alpha(0.06)' if dark else attrs["surface"]
     for kind, index in kinds.items():
         fallback = (color(theme["hues"][index]) if index >= 0 and index < len(theme["hues"])
                     else mix(ink, palette["surface"], .10) if index < 0 else color(palette["surface"]))
@@ -127,7 +132,7 @@ lines += ["];", "in-out property <int> choice;", 'in-out property <string> appea
           "out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;",
           'private property <bool> dark: appearance == "auto" ? system-dark : appearance == "dark";',
           "out property <int> index: themes[choice].dark == dark ? choice : themes[choice].partner;",
-          "out property <Theme> t: themes[index];",
+          "in-out property <Theme> t: themes[index];",
           "out property <color> fill: t.ink.with-alpha(0.06);",
           "out property <color> wall-fill: t.glass > 0px ? fill : t.wall-fill;",
           "out property <color> hover: t.ink.with-alpha(0.11);",
@@ -143,4 +148,19 @@ for key, curve in {"toast": "cubic-bezier(0.25, 0.1, 0.25, 1)", **tokens["ease"]
 for key, value in tokens["gesture"].items():
     lines.append(f'out property <float> {key.replace("_", "-")}: {value};')
 lines.append("}")
+# Globals cannot own animations. A single window-level component animates
+# the palette so all controls see the same colors on every frame. Keep the
+# original swatch model untouched and use its metadata immediately.
+lines += ["export component ThemeTransition {",
+          "in property <bool> immediate;",
+          "private property <Theme> selected: Flow.themes[Flow.index];"]
+for field in fields:
+    lines.append(f"private property <color> paint-{field}: selected.{field};")
+lines.append("animate " + ", ".join("paint-" + f for f in fields)
+             + " { enabled: !root.immediate; duration: Flow.fade; easing: Easing.ease-in-out; }")
+lines.append("private property <Theme> painted: {")
+lines.extend(f"{f}: selected.{f}," for f in ["name", "key", "dark", "mono", "partner", "wall", "glass"])
+lines.extend(f"{f}: paint-{f}," for f in fields)
+lines += ["};", "init => { Flow.t = self.painted; }",
+          "changed painted => { Flow.t = self.painted; }", "}"]
 (out / "flow.slint").write_text("\n".join(lines), encoding="utf-8")

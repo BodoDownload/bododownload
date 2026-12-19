@@ -91,13 +91,23 @@ fn held_queue_to_ready_and_undo() {
     assert!(s.get_opened());
     assert_eq!(s.get_panel(), "Settings");
     s.set_setting(Setting::Connections);
+    s.set_setting_draft(6.);
+    s.invoke_dismiss();
+    s.set_setting(Setting::Connections);
     s.set_setting_draft(9.);
     s.invoke_dismiss();
-    let preferences: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(root.path().join("state/flow-preferences.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(preferences["connections"], 9);
+    let prefs_path = root.path().join("state/flow-preferences.json");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let saved = std::fs::read(&prefs_path)
+            .ok()
+            .map(|data| serde_json::from_slice::<serde_json::Value>(&data).unwrap());
+        if saved.is_some_and(|prefs| prefs["connections"] == 9) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "settings were not persisted");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     s.set_setting(Setting::Downloads);
     s.invoke_choose_number(2.);
     s.set_setting(Setting::Speed);

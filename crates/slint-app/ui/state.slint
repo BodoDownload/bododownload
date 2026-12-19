@@ -20,6 +20,8 @@ export struct Peer { id: string, name: string, address: string, outgoing: bool, 
 export struct Sent { id: string, title: string, note: string, percent: float }
 export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, download-on, sort-by }
 
+export struct Notice { id: int, message: string, undo: bool }
+
 export global Session {
     pure callback artwork(Transfer) -> [image];
     in-out property <bool> sample;
@@ -154,8 +156,16 @@ export global Session {
     in-out property <float> phone-height;
     in-out property <bool> quiet: true;
     in-out property <[Transfer]> leaving;
-    in-out property <string> message;
-    in-out property <bool> undo;
+    // Each announcement is an event, even if its text matches the last one.
+    out property <Notice> notice;
+    out property <string> message: notice.message;
+    out property <bool> undo: notice.undo;
+    public function announce(message: string, undo: bool) {
+        root.notice = { id: root.notice.id + 1, message: message, undo: undo };
+    }
+    public function clear-notice() {
+        root.notice = { id: root.notice.id, message: "", undo: false };
+    }
     in-out property <string> panel;
     in-out property <Setting> setting;
     // Only stage a complete, valid number. Escape and presets discard the draft.

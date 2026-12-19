@@ -1,7 +1,8 @@
 import { Flow, Icons, Curves } from "flow.slint";
-import { Session } from "state.slint";
+import { Session, Setting } from "state.slint";
 import { Action, Label, Field, Pill, Stepper, Tile } from "controls.slint";
-import { Settings } from "settings.slint";
+import { Settings, SettingsSheet } from "settings.slint";
+import { SettingsStyle } from "settings-controls.slint";
 import { PairDevice, RemovePeer } from "devices.slint";
 
 component FormLabel inherits Label {
@@ -213,12 +214,9 @@ component Confirm inherits Rectangle {
 }
 
 export component Panels inherits Rectangle {
-    private property <bool> drawer: Session.in-settings || Session.panel == "Details";
+    private property <bool> settings: Session.panel == "Settings";
+    private property <bool> drawer: settings || Session.panel == "Details";
     private property <bool> page: Flow.phone && Session.panel != "Delete downloads?";
-    function close() {
-        if (Session.settings-detail) { Session.close-panel(); } else { Session.dismiss(); }
-    }
-    private property <bool> back: page || Session.settings-detail;
     private property <bool> sliding: page || drawer;
     private property <bool> showing: Session.opened && Session.panel != "Actions";
     private property <float> progress: showing ? 1 : 0;
@@ -234,12 +232,12 @@ export component Panels inherits Rectangle {
     changed selected-panel => {
         if (root.showing) {
             scroll.content-y = 0px;
-            if (Session.in-settings) { navigation.focus(); }
+            if (root.settings && Session.setting == Setting.none) { navigation.focus(); }
         }
     }
     Rectangle {
         background: #00000047; opacity: root.shade;
-        TouchArea { clicked => { root.close(); } } }
+        TouchArea { clicked => { Session.dismiss(); } } }
     panel := Rectangle {
         width: root.page ? parent.width : root.drawer ? min(parent.width, 420px) :
             min(Session.panel == "New download" ? 520px : 460px, parent.width - 32px);
@@ -248,33 +246,34 @@ export component Panels inherits Rectangle {
         opacity: Flow.reduced || !root.sliding ? root.progress : 1;
         transform-scale: Flow.reduced || root.sliding ? 1 : 0.97 + root.progress * 0.03;
         border-radius: root.sliding ? 0px : 22px; clip: true;
-        background: root.page ? Flow.t.bg : Flow.t.sheet;
+        background: root.settings ? SettingsStyle.paper : root.page ? Flow.t.bg : Flow.t.sheet;
         drop-shadow-color: root.drawer && !root.page ? #00000024 : transparent;
         drop-shadow-offset-x: -24px; drop-shadow-blur: 48px;
         private property <length> pad: root.page ? 16px : 24px;
         TouchArea {}
         navigation := Action {
-            x: root.back ? panel.pad : parent.width - 54px; y: root.page ? 12px : 18px;
+            enabled: Session.setting == Setting.none; opacity: 1;
+            x: root.page ? panel.pad : parent.width - 54px; y: root.page ? 12px : 18px;
             height: root.page ? 44px : 36px; base: Flow.fill;
-            label: root.back ? "Back" : "Close"; icon: root.back ? Icons.back : Icons.close;
+            label: root.page ? "Back" : "Close"; icon: root.page ? Icons.back : Icons.close;
             clicked => { Session.dismiss(); }
         }
         Label {
-            x: root.page ? 70px : Session.settings-detail ? panel.pad + 48px : panel.pad;
+            x: root.page ? 70px : panel.pad;
             y: root.page ? 15px : 17px; height: 38px; width: parent.width - self.x - (root.page ? panel.pad : 62px);
             text: Session.panel; font-size: !root.page && root.drawer ? 20px : 22px; letter-spacing: -0.02 * self.font-size; font-weight: 600;
         }
-        if !root.page && Session.settings-detail: Action {
-            x: parent.width - 54px; y: 18px; base: Flow.fill; label: "Close"; icon: Icons.close;
-            clicked => { root.close(); }
-        }
         scroll := Flickable {
-            x: panel.pad - 4px; y: root.page ? 70px : Session.in-settings ? 66px : 76px;
+            interactive: Session.setting == Setting.none;
+            x: panel.pad - 4px; y: root.page ? 70px : root.settings ? 66px : 76px;
             width: parent.width - 2 * self.x; height: parent.height - self.y;
             content-width: self.width; content-height: max(self.height, contents.height + (root.page ? 40px : 28px));
+            changed content-height => {
+                if (root.settings) { scroll.content-y = clamp(scroll.content-y, scroll.height - scroll.content-height, 0px); }
+            }
             contents := VerticalLayout {
                 x: 4px; y: 0; width: scroll.width - 8px; height: self.preferred-height;
-                if Session.in-settings: Settings {}
+                if root.settings: Settings {}
                 if Session.panel == "Pair a device": PairDevice {}
                 if Session.panel == "Remove device?": RemovePeer {}
                 if Session.panel == "Details": Details {}
@@ -282,5 +281,6 @@ export component Panels inherits Rectangle {
                 if Session.panel == "New download" || Session.panel == "Use a fresh link": NewDownload {}
             }
         }
+        if root.settings: SettingsSheet { inset: panel.pad; }
     }
 }

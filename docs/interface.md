@@ -14,7 +14,7 @@ The full spec lives in [design/README.md](../design/README.md), with every value
 
 | Role | Direction |
 | --- | --- |
-| Theme | Lime (cream `#F3F1EA`, ink `#111110`, lime `#C6F36C`) by day, Lime Night after dark. Auto follows the system. Settings offers 19 themes in colour, gradient, and monochrome groups. |
+| Theme | Lime (cream `#F3F1EA`, ink `#111110`, lime `#C6F36C`) by day, Lime Night after dark. Auto follows the system. The Theme sheet shows all 19 colour, gradient, and monochrome swatches. |
 | File kinds | Each kind (video, disk image, document, audio, archive, data, image, installer) has a colour and a Tabler icon. Rows fill in that colour as bytes arrive. |
 | Transfer states | Paused and failed rows use a striped fill. Failed rows tint red and show the cause. Every state also has words or an icon label. |
 | Typography | Geist for text, Geist Mono for figures, bundled with the app. Tabular figures for bytes, rates, and estimates. |
@@ -81,9 +81,13 @@ Use concise instructions beside the failed item and preserve that item in the qu
 
 ### Configure
 
-Settings opens with **Downloads**. Change how many downloads run at once, set connections per file for new downloads, or set a shared speed limit in MB/s. Choose ∞ to remove the limit. The engine defaults to eight connections and accepts up to 64. The server or file may support fewer. New download has a per-file override under Download options.
+Settings groups rows under **Downloads**, **Appearance**, and **Integrations**. Each row shows its icon, name, current value, and down chevron. Selecting any row opens a bottom sheet inside the drawer or phone page, keeping the list in place.
 
-**Preferences** opens a section in the same drawer or phone page. Appearance shows Auto, Light, Dark and all theme groups. Browser extension appears on supported desktop builds. Devices contains pairing, receiving and the desktop destination for received files. Back and Escape go up one level. The desktop close button closes the drawer.
+**Downloads** uses the same editor for simultaneous downloads, connections per file, and the shared speed limit. Pick a preset to save and close, or type directly in the last row. Enter, closing the sheet, swiping down, tapping outside, and Android Back save a valid entry. Escape cancels the edit. A blank, incomplete, or invalid entry leaves the previous setting intact.
+
+Choose **Unlimited** to remove the speed limit. The engine defaults to eight connections and accepts up to 64. The server or file may support fewer. The connection setting affects new downloads. New download has a per-file override under Download options.
+
+**Appearance** offers Mode (Auto, Light, or Dark) and Theme. **Integrations** includes browser setup on supported desktop builds and device pairing, receiving, and the desktop destination for received files.
 
 Desktop saves to `Downloads/BodoDownload/<type>` by default and respects custom destinations.
 

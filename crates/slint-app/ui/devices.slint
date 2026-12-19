@@ -1,4 +1,5 @@
 import { Flow, Icons, Curves } from "flow.slint";
+import { SettingsStyle, ChoiceList, Choice, Hint } from "settings-controls.slint";
 import { Session } from "state.slint";
 import { Label, Action, Pill, Glyph, Field } from "controls.slint";
 
@@ -48,9 +49,7 @@ export component Devices inherits VerticalLayout {
     }
     for peer in Session.peers: Rectangle {
         height: 56px;
-        background: Flow.t.surface; border-radius: 16px;
-        Rectangle { width: parent.width + 2px; height: parent.height + 2px;
-            border-width: 1px; border-radius: 17px; border-color: Flow.line; }
+        background: SettingsStyle.surface; border-radius: 16px;
         Rectangle { x: 10px; width: 38px; height: 38px; border-radius: 12px; background: Flow.fill;
             opacity: peer.problem == "" ? 1 : 0.5;
             Glyph { source: peer.phone ? Icons.phone : Icons.laptop; size: 20px; } }
@@ -69,13 +68,19 @@ export component Devices inherits VerticalLayout {
             Session.code = ""; Session.invite = ""; Session.show("Pair a device");
         }
     }
-    Rectangle { height: 12px; Rectangle { height: 1px; background: Flow.line; } }
-    Toggle {
-        height: 64px; title: "Accept from paired devices";
-        note: !Session.receiving ? "You can still send downloads." : Session.mobile-storage ?
+    ChoiceList {
+        for receive[i] in [false, true]: Choice {
+            title: receive ? "Send and receive" : "Send only";
+            selected: Session.receiving == receive; divider: i > 0;
+            enabled: !Session.network-busy;
+            picked => {
+                if (!self.selected) { Session.network(receive ? "enable" : "disable", ""); }
+            }
+        }
+    }
+    Hint {
+        text: !Session.receiving ? "These devices can’t start downloads here." : Session.mobile-storage ?
             "Keep BodoDownload open. Files save by type." : "Paired devices can start downloads here.";
-        on: Session.receiving;
-        change => { Session.network(Session.receiving ? "disable" : "enable",""); }
     }
     if Session.receiving && !Session.mobile-storage: Rectangle {
         height: 48px;

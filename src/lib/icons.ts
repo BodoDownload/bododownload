@@ -8,6 +8,7 @@ export { default as IconOpen } from '@tabler/icons-svelte-runes/icons/arrow-up-r
 export { default as IconClose } from '@tabler/icons-svelte-runes/icons/x';
 export { default as IconCancel } from '@tabler/icons-svelte-runes/icons/circle-x';
 export { default as IconCheck } from '@tabler/icons-svelte-runes/icons/check';
+export { default as IconChevronDown } from '@tabler/icons-svelte-runes/icons/chevron-down';
 export { default as IconChevron } from '@tabler/icons-svelte-runes/icons/chevron-right';
 export { default as IconMinus } from '@tabler/icons-svelte-runes/icons/minus';
 export { default as IconPlus } from '@tabler/icons-svelte-runes/icons/plus';

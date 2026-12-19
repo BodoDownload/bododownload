@@ -1,5 +1,5 @@
 import { Flow, Icons, Curves } from "flow.slint";
-import { Session, Transfer, Section, Filter, Pending, Peer, Sent, Command } from "state.slint";
+import { Session, Setting, Transfer, Section, Filter, Pending, Peer, Sent, Command } from "state.slint";
 import { Label, Action, Glyph, Pill } from "controls.slint";
 import { Tabs, TopBar, Hero, Paste } from "header.slint";
 import { Queue } from "queue.slint";
@@ -9,7 +9,7 @@ import { Panels } from "panels.slint";
 import { BrowserOffer } from "offer.slint";
 import { UpdatePrompt } from "update.slint";
 import { Commands } from "commands.slint";
-export { Flow, Session, Transfer, Section, Filter, Pending, Peer, Sent, Command }
+export { Flow, Session, Setting, Transfer, Section, Filter, Pending, Peer, Sent, Command }
 
 export component App inherits Window {
     title: "BodoDownload";
@@ -71,6 +71,7 @@ export component App inherits Window {
             }
             if (event.text == Key.Escape) {
                 if (Session.tracking) { Session.end-drag(true); }
+                else if (Session.setting != Setting.none) { Session.cancel-setting(); }
                 else if (Session.opened) { Session.dismiss(); }
                 else { Session.act("clear",""); }
                 return accept;

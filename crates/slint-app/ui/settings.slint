@@ -1,206 +1,233 @@
-import { Flow, Icons } from "flow.slint";
-import { Session } from "state.slint";
+import { Flow, Icons, Curves } from "flow.slint";
+import { Session, Setting } from "state.slint";
 import { ThemePicker } from "themes.slint";
 import { Devices } from "devices.slint";
-import { Action, Pill, Label, Glyph, Stepper } from "controls.slint";
+import { Action, Pill, Label, SheetHandle } from "controls.slint";
+import { SettingsStyle, SettingsGroup, SettingRow, ChoiceList, ChoiceRow, Choice, Hint } from "settings-controls.slint";
 
-component Heading inherits Label {
-    height: 30px; font-size: 12px; font-weight: 600;
-    color: Flow.t.mute; letter-spacing: 0.72px;
-}
-
-component Description inherits Rectangle {
-    in property <image> icon;
-    in property <string> title;
-    in property <string> note;
-    height: detail.y + detail.height;
-    Glyph { x: 0; y: 1px; source: root.icon; size: 19px; }
-    name := Label {
-        x: 30px; y: 0; width: parent.width - self.x; height: self.preferred-height;
-        text: root.title; font-weight: 600; wrap: word-wrap;
+export component Settings inherits VerticalLayout {
+    alignment: start; spacing: 22px;
+    SettingsGroup {
+        heading: "DOWNLOADS";
+        SettingRow { kind: downloads; icon: Icons.layers; value: Session.limit; divider: false; }
+        SettingRow { kind: connections; icon: Icons.streams; value: Session.connections; }
+        SettingRow { kind: speed; icon: Icons.gauge;
+            value: Session.speed-limit == 0 ? "Unlimited" : Session.speed-limit + " MB/s"; }
     }
-    detail := Label {
-        x: name.x; y: name.height + 3px; width: name.width; height: self.preferred-height;
-        text: root.note; font-size: 13px; color: Flow.t.mute; wrap: word-wrap;
+    SettingsGroup {
+        heading: "APPEARANCE";
+        SettingRow { kind: mode; icon: Icons.desktop; divider: false;
+            value: Flow.appearance == "auto" ? "Auto" : Flow.appearance == "light" ? "Light" : "Dark"; }
+        SettingRow { kind: theme; icon: Icons.palette; value: Flow.t.name; }
     }
-}
-
-component CountSetting inherits Rectangle {
-    in property <image> icon;
-    in property <string> title;
-    in property <string> note;
-    in property <int> value;
-    in property <int> most;
-    callback change(int);
-    height: max(description.height, count.height) + 24px;
-    description := Description {
-        x: 0; width: count.x - 12px;
-        title: root.title; note: root.note; icon: root.icon;
-    }
-    count := Stepper {
-        x: parent.width - self.width; large: Flow.phone || Session.mobile-storage;
-        control-label: root.title; value: root.value; most: root.most;
-        change(n) => { root.change(n); }
-    }
-}
-
-component Segment inherits Action {
-    in property <bool> selected;
-    in property <int> index;
-    in property <int> count;
-    in property <length> available;
-    x: 3px + index * (self.width + 2px); width: (available - 4px) / count - 2px;
-    height: Flow.phone || Session.mobile-storage ? 44px : 34px; border-radius: 9px; caption-size: 13px;
-    base: selected ? Flow.t.surface : transparent;
-    hoverable: !selected; tint: selected ? Flow.t.ink : Flow.t.secondary;
-    drop-shadow-color: selected ? #00000024 : transparent;
-    drop-shadow-offset-y: 1px; drop-shadow-blur: 2px;
-}
-
-component Segments inherits Rectangle {
-    height: Flow.phone || Session.mobile-storage ? 50px : 40px;
-    background: Flow.fill; border-radius: 12px;
-}
-
-component Speed inherits FocusScope {
-    height: options.y + options.height;
-    description := Description {
-        y: 12px; icon: Icons.gauge; title: "Speed limit"; note: "MB/s across all downloads.";
-    }
-    private property <bool> custom: Session.speed-limit != 0 && Session.speed-limit != 10 && Session.speed-limit != 50;
-    private property <bool> editing;
-    function commit() {
-        if (root.editing && other.text != "") { Session.act("speed", other.text); }
-        root.editing = false;
-    }
-    options := Segments {
-        y: description.y + description.height + 12px;
-        for limit[i] in [0,10,50,-1]: Segment {
-            index: i; available: parent.width; count: 4;
-            visible: i != 3 || !(root.custom || root.editing);
-            selected: !root.editing && Session.speed-limit == limit;
-            icon: Icons.infinity; icon-size: i == 0 ? 18px : 0px;
-            label: i == 0 ? "No speed limit" : i == 3 ? "Custom speed limit" : limit + " MB/s";
-            caption: i == 0 ? "" : i == 3 ? "Custom" : limit;
-            clicked => {
-                if (i == 3) { root.editing = true; other.text = ""; other.focus(); }
-                else { root.editing = false; Session.act("speed",limit); }
-            }
+    SettingsGroup {
+        heading: "INTEGRATIONS";
+        if Session.browser-enabled: SettingRow {
+            kind: browser; icon: Icons.browser; value: "Set up"; divider: false;
         }
-        Rectangle {
-            visible: root.custom || root.editing;
-            width: (parent.width - 12px) / 4; x: parent.width - self.width - 3px;
-            height: parent.height - 6px; border-radius: 9px; background: Flow.t.surface;
-            border-color: Flow.t.ink; border-width: other.has-focus ? 2px : 0px;
-            Label { visible: !other.has-focus || other.text == ""; font-size: 14px;
-                text: other.has-focus ? "MB/s" : Session.speed-limit; color: other.has-focus ? Flow.t.mute : Flow.t.ink; }
-            other := TextInput {
-                horizontal-alignment: center; vertical-alignment: center; color: self.has-focus ? Flow.t.ink : transparent;
-                accessible-label: "Custom speed limit in MB/s";
-                font-size: 14px; single-line: true; input-type: decimal;
-                changed has-focus => {
-                    if (self.has-focus) {
-                        if (root.custom) { self.text = Session.speed-limit; self.select-all(); }
-                        root.editing = true;
-                    } else { root.commit(); }
+        SettingRow {
+            kind: devices; icon: Icons.devices; divider: Session.browser-enabled;
+            value: Session.peers.length == 0 ? "None paired" : Session.peers.length + " paired";
+        }
+    }
+}
+
+component NumberSetting inherits VerticalLayout {
+    in property <Setting> kind;
+    private property <bool> speed: kind == Setting.speed;
+    private property <float> amount: kind == Setting.downloads ? Session.limit :
+        kind == Setting.connections ? Session.connections : Session.speed-limit;
+    private property <int> maximum: speed ? 100000 : kind == Setting.downloads ? 20 : 64;
+    private property <[int]> presets: speed ? [0, 10, 50] : kind == Setting.downloads ? [1, 2, 3, 4] : [1, 4, 8, 16];
+    // TextInput, is-float and to-float share the platform decimal separator.
+    private property <string> input: field.text;
+    private property <bool> incomplete: input.ends-with(".") || input.ends-with(",");
+    private property <float> number: input.is-float() ? input.to-float() : -1;
+    private property <bool> valid: !incomplete && number >= (speed ? 0.1 : 1) && number <= maximum &&
+        (speed ? round(number * 10) / 10 == number : round(number) == number);
+    private property <bool> attempted;
+    private property <float> selected: input == "" ? amount : valid ? number : -1;
+    pure function preset(n: float) -> bool {
+        return n == root.presets[0] || n == root.presets[1] || n == root.presets[2] ||
+            (root.presets.length > 3 && n == root.presets[3]);
+    }
+    function load() {
+        field.text = root.preset(root.amount) ? "" : root.amount;
+        if (!Session.mobile-storage && !Flow.phone) { field.focus(); field.select-all(); }
+    }
+    init => { root.load(); }
+    changed kind => { root.load(); }
+    spacing: 10px;
+    ChoiceList {
+        for value[i] in root.presets: Choice {
+            title: value == 0 ? "Unlimited" : root.speed ? value + " MB/s" : value;
+            selected: root.selected == value; divider: i > 0;
+            picked => { Session.choose-number(value); }
+        }
+        ChoiceRow {
+            selected: root.valid && !root.preset(root.number);
+            border-width: field.has-focus && Flow.keyboard ? 2px : 0px;
+            border-color: Flow.t.ink; border-radius: 9px;
+            TouchArea {
+                mouse-cursor: text;
+                clicked => { field.focus(); field.select-all(); }
+            }
+            if field.text == "": Label {
+                x: SettingsStyle.inset; width: field.width; font-size: 14.5px; color: Flow.t.secondary;
+                text: root.speed ? "Enter speed" : "Enter 1–" + root.maximum;
+            }
+            if root.speed: Hint {
+                x: parent.width - self.width - 47px; text: "MB/s";
+            }
+            field := TextInput {
+                x: SettingsStyle.inset; width: parent.width - self.x - (root.speed ? 98px : 50px);
+                height: parent.height; color: Flow.t.ink;
+                selection-background-color: Flow.t.accent; selection-foreground-color: Flow.t.on-accent;
+                accessible-label: "Custom " + SettingsStyle.title(root.kind);
+                font-size: 16px; font-weight: 600; single-line: true; vertical-alignment: center;
+                input-type: root.speed ? InputType.decimal : InputType.number;
+                edited => {
+                    root.attempted = false;
+                    Session.setting-draft = root.valid ? root.number : -1;
                 }
-                accepted => { root.commit(); root.focus(); }
+                accepted => {
+                    if (root.valid || self.text == "") { Session.dismiss(); }
+                    else { root.attempted = true; }
+                }
             }
         }
     }
-}
-
-component SectionLink inherits Action {
-    in property <string> title;
-    in property <string> note;
-    width: 100%; height: description.height + 24px; border-radius: 12px;
-    icon-size: 0px; label: title; accessible-description: note; tip: "";
-    description := Description {
-        x: 0; width: parent.width - 32px; icon: root.icon; title: root.title; note: root.note;
-    }
-    Glyph { x: parent.width - self.width; source: Icons.chevron; colorize: Flow.t.mute; }
-    clicked => { Session.show(root.title); }
-}
-
-component Overview inherits VerticalLayout {
-    alignment: start;
-    Heading { text: "DOWNLOADS"; }
-    CountSetting { icon: Icons.layers; title: "Downloads at once"; note: "The rest wait in Up next.";
-        value: Session.limit; most: 20; change(n) => { Session.act("limit", n); } }
-    CountSetting { icon: Icons.streams; title: "Connections per file"; note: "For new downloads only.";
-        value: Session.connections; most: 64; change(n) => { Session.connections = n; Session.settings-changed(); } }
-    Speed {}
-    Rectangle { height: 40px; Rectangle { height: 1px; background: Flow.line; } }
-    Heading { text: "PREFERENCES"; }
-    SectionLink {
-        icon: Icons.palette; title: "Appearance";
-        note: (Flow.appearance == "auto" ? "Auto" : Flow.appearance == "dark" ? "Dark" : "Light") + " · " + Flow.t.name;
-    }
-    if Session.browser-enabled: SectionLink {
-        icon: Icons.browser; title: "Browser extension"; note: "Send downloads from your browser";
-    }
-    SectionLink {
-        icon: Icons.devices; title: "Devices";
-        note: Session.peers.length == 0 ? "Pair a phone, tablet or computer" :
-            Session.peers.length == 1 ? "1 paired device" : Session.peers.length + " paired devices";
+    if input != "" && !valid && (attempted || !incomplete): Hint {
+        text: root.speed ? "Enter 0.1 to 100,000 MB/s with up to one decimal place." :
+            "Enter a whole number from 1 to " + root.maximum + ".";
     }
 }
 
-component Appearance inherits VerticalLayout {
-    alignment: start;
-    Heading { text: "MODE"; }
-    Segments {
-        for mode[i] in ["auto", "light", "dark"]: Segment {
-            index: i; available: parent.width; count: 3; icon-size: 16px;
-            selected: Flow.appearance == mode;
-            icon: i == 0 ? Icons.desktop : i == 1 ? Icons.sun : Icons.moon;
-            caption: i == 0 ? "Auto" : i == 1 ? "Light" : "Dark";
-            clicked => { Flow.appearance = mode; Session.settings-changed(); }
+component ModeSetting inherits ChoiceList {
+    for mode[i] in ["auto", "light", "dark"]: Choice {
+        title: i == 0 ? "Auto" : i == 1 ? "Light" : "Dark";
+        icon: i == 0 ? Icons.desktop : i == 1 ? Icons.sun : Icons.moon;
+        selected: Flow.appearance == mode; divider: i > 0;
+        picked => {
+            let dark = i == 0 ? Flow.system-dark : i == 2;
+            let theme = Flow.themes[Flow.choice];
+            if (theme.dark != dark && theme.partner == Flow.choice) { Flow.choice = 0; }
+            Flow.appearance = mode;
+            Session.settings-changed();
+            Session.dismiss();
         }
     }
-    Rectangle { height: 20px; }
-    Rectangle {
-        height: 30px;
-        Heading { x: 0; text: "THEME"; }
-        Label { x: parent.width - self.preferred-width; text: Flow.t.name; font-size: 14px; font-weight: 600; }
-    }
-    ThemePicker {}
 }
 
 component BrowserExtension inherits VerticalLayout {
-    private property <bool> setup: Session.extension-folder != "";
-    private property <bool> connected: Session.browsers != "";
-    alignment: start; spacing: 14px; padding-top: 10px;
-    Label {
-        text: root.connected ? Session.browsers : "Connect this copy of BodoDownload to your browser.";
-        wrap: word-wrap; color: Flow.t.secondary; font-size: 14px;
+    private property <bool> registered: Session.browsers != "";
+    private property <bool> bundled: Session.extension-folder != "";
+    private property <bool> manual;
+    private property <bool> folder: registered && bundled && (manual || !Session.extension-store);
+    alignment: start; spacing: 10px;
+    if registered && bundled && Session.extension-store: ChoiceList {
+        Choice { title: "Chrome Web Store"; divider: false; selected: !root.folder; picked => { root.manual = false; } }
+        Choice { title: "Included folder"; selected: root.folder; picked => { root.manual = true; } }
     }
-    if !root.connected || Session.extension-store || !root.setup: Pill {
+    Hint {
+        text: !root.registered ? "Connect this copy of BodoDownload to your browser." :
+            root.folder ? "Turn on Developer mode on your browser’s Extensions page. Choose Load unpacked and select the BodoDownload Extension folder." : Session.browsers;
+    }
+    Pill {
         width: parent.width; height: 44px;
-        caption: !root.connected ? "Connect" : Session.extension-store ? "Chrome Web Store" : "Get extension";
-        trailing-icon: true; icon: Icons.external; icon-size: root.connected ? 17px : 0px;
-        clicked => { Session.browser(root.connected ? "extension" : "register"); }
+        caption: !root.registered ? "Connect" : root.folder ? "Show folder" : Session.extension-store ? "Open Chrome Web Store" : "Get extension";
+        trailing-icon: !root.folder; icon: root.folder ? Icons.folder : Icons.external;
+        icon-size: root.registered ? 17px : 0px;
+        clicked => { Session.browser(!root.registered ? "register" : root.folder ? "extension-folder" : "extension"); }
     }
-    if root.setup: VerticalLayout {
-        alignment: start; spacing: 14px; padding-top: 10px;
-        if Session.extension-store: Rectangle { height: 1px; background: Flow.line; }
-        Label { text: "Install from the included folder"; font-weight: 600; wrap: word-wrap; }
-        Label { font-size: 14px; color: Flow.t.secondary; wrap: word-wrap;
-            text: "1. Open your browser’s Extensions page and turn on Developer mode."; }
-        Label { font-size: 14px; color: Flow.t.secondary; wrap: word-wrap;
-            text: "2. Choose Load unpacked and select the BodoDownload Extension folder."; }
-        Pill { width: parent.width; height: 44px; icon-size: 17px; icon: Icons.folder;
-            caption: "Show folder"; clicked => { Session.browser("extension-folder"); } }
-        TextInput { read-only: true; wrap: word-wrap; font-size: 13px;
-            accessible-label: "Extension folder"; color: Flow.t.secondary; text: Session.extension-folder;
-            changed has-focus => { if (self.has-focus) { self.select-all(); } } }
-    }
+    if root.folder: TextInput { read-only: true; wrap: word-wrap; font-size: 13px;
+        accessible-label: "Extension folder"; color: Flow.t.secondary; text: Session.extension-folder;
+        changed has-focus => { if (self.has-focus) { self.select-all(); } } }
 }
 
-export component Settings inherits VerticalLayout {
-    alignment: start;
-    if Session.panel == "Settings": Overview {}
-    if Session.panel == "Appearance": Appearance {}
-    if Session.panel == "Browser extension": BrowserExtension {}
-    if Session.panel == "Devices": Devices {}
+export component SettingsSheet inherits Rectangle {
+    in property <length> inset;
+    private property <Setting> active: Session.setting;
+    // Keep the outgoing content in place until it has slid out of view.
+    private property <Setting> kind: active;
+    private property <bool> showing: active != Setting.none;
+    private property <float> progress: showing ? 1 : 0;
+    private property <length> offset;
+    private property <bool> numeric: kind == Setting.downloads || kind == Setting.connections || kind == Setting.speed;
+    private property <string> note: kind == Setting.downloads ? "Other downloads wait in Up next." :
+        kind == Setting.connections ? "Applies to new downloads. Servers may allow fewer connections." :
+        kind == Setting.speed ? "Shared across all downloads." : "";
+    animate progress {
+        duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : root.showing ? Flow.sheet : Flow.modal;
+        easing: Curves.ease-drawer;
+    }
+    animate offset { duration: grab.pressed || Flow.reduced ? 0ms : Flow.sheet; easing: Curves.ease-drawer; }
+    changed active => {
+        if (root.showing) {
+            root.kind = root.active;
+            root.offset = 0px;
+            scroll.content-y = 0px;
+            if (!root.numeric || Session.mobile-storage || Flow.phone) { close.focus(); }
+        }
+    }
+    visible: progress > 0 || showing;
+    Rectangle {
+        background: #0000005c;
+        opacity: root.progress * clamp(1 - root.offset / sheet.height, 0, 1);
+        TouchArea { clicked => { if (root.showing) { Session.dismiss(); } } }
+    }
+    sheet := Rectangle {
+        width: parent.width;
+        height: min(parent.height, scroll.y + body.height + 22px);
+        y: parent.height - self.height * (Flow.reduced ? 1 : root.progress) + root.offset * root.progress;
+        opacity: Flow.reduced ? root.progress : 1;
+        background: SettingsStyle.paper;
+        border-radius: 23px; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+        drop-shadow-color: #00000021; drop-shadow-offset-y: -5px; drop-shadow-blur: 30px;
+        TouchArea {}
+        Rectangle { y: 9px; width: 36px; height: 4px; border-radius: 2px; background: Flow.t.ink.with-alpha(0.21); }
+        title := Label {
+            x: root.inset; y: 25px; width: parent.width - 2 * self.x - 48px;
+            height: max(25px,self.preferred-height); wrap: word-wrap;
+            text: SettingsStyle.title(root.kind); font-size: 19px; font-weight: 600; letter-spacing: -0.5px;
+        }
+        description := Hint {
+            x: title.x; y: title.y + title.height;
+            width: title.width; text: root.note;
+            height: root.note == "" ? 0px : max(18px, self.preferred-height) + 4px;
+        }
+        grab := SheetHandle {
+            enabled: root.showing; height: scroll.y;
+            sheet-height: sheet.height; offset <=> root.offset;
+            dismissed => { Session.dismiss(); }
+        }
+        close := Action {
+            x: parent.width - root.inset - self.width; y: 18px;
+            height: Flow.phone || Session.mobile-storage ? 44px : 36px;
+            label: "Close " + title.text; tip: ""; base: Flow.fill;
+            icon: Icons.close; icon-size: 16px; enabled: root.showing;
+            clicked => { Session.dismiss(); }
+        }
+        scroll := Flickable {
+            x: root.inset; y: description.y + description.height + 16px;
+            width: parent.width - 2 * self.x; height: max(0px, parent.height - self.y);
+            content-width: self.width; content-height: max(self.height, body.height + 22px);
+            function fit() {
+                let end = self.height - self.content-height;
+                self.content-y = root.numeric ? end : clamp(self.content-y, end, 0px);
+            }
+            changed height => { self.fit(); }
+            changed content-height => { self.fit(); }
+            body := VerticalLayout {
+                x: 0; y: 0; width: scroll.width; height: self.preferred-height;
+                if root.visible && root.numeric: NumberSetting { kind: root.kind; }
+                if root.visible && root.kind == Setting.mode: ModeSetting {}
+                if root.visible && root.kind == Setting.theme: ThemePicker {}
+                if root.visible && root.kind == Setting.browser: BrowserExtension {}
+                if root.visible && root.kind == Setting.devices: Devices {}
+            }
+        }
+    }
+    // An outgoing sheet must not accept another selection or dismiss its parent.
+    if !showing: TouchArea {}
 }

@@ -73,7 +73,7 @@ cargo run --locked --example screens -- target/samples.json target/frames deskto
 cargo run --locked --example screens -- target/samples.json target/frames phone-motion
 ```
 
-Use `desktop`, `phone`, `phone-narrow`, `phone-dark`, `ready`, `settings`, `add`, `menu`, `details`, `pair`, `select`, `pending`, `browser` or `browser-expanded`. For individual settings sections, use `settings-appearance`, `settings-extension`, `settings-devices` or `settings-devices-peers`. Prefix a view with `phone-` to see its phone layout. Set `BODO_NATIVE_SNAPSHOT=1` to use the host window and renderer. The integration test uses two temporary queues, an isolated LAN host and a deterministic loopback HTTP response. It verifies file contents on both sides.
+Use `desktop`, `phone`, `phone-narrow`, `phone-dark`, `ready`, `settings`, `add`, `menu`, `details`, `pair`, `select`, `pending`, `browser` or `browser-expanded`. For individual settings sheets, use `settings-count`, `settings-connections`, `settings-speed`, `settings-mode`, `settings-appearance` (theme picker), `settings-extension`, `settings-devices` or `settings-devices-peers`. Prefix a view with `phone-` to see its phone layout. Set `BODO_NATIVE_SNAPSHOT=1` to use the host window and renderer. The integration test uses two temporary queues, an isolated LAN host and a deterministic loopback HTTP response. It verifies file contents on both sides.
 
 ## What this port covers
 

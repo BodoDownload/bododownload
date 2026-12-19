@@ -1,0 +1,134 @@
+import { Flow, Icons } from "flow.slint";
+import { Session, Setting } from "state.slint";
+import { Action, Label, Glyph } from "controls.slint";
+
+export global SettingsStyle {
+    out property <color> paper: Flow.t.dark && Flow.t.glass == 0px ? Flow.t.sheet : Flow.t.bg;
+    out property <color> surface: Flow.t.dark ? Flow.fill : Flow.t.surface;
+    out property <length> row: 49px;
+    out property <length> inset: 15px;
+    public pure function title(kind: Setting) -> string {
+        return kind == Setting.downloads ? "Downloads at once" :
+            kind == Setting.connections ? "Connections per file" :
+            kind == Setting.speed ? "Speed limit" :
+            kind == Setting.mode ? "Mode" :
+            kind == Setting.theme ? "Theme" :
+            kind == Setting.browser ? "Browser extension" :
+            kind == Setting.devices ? "Devices" : "";
+    }
+}
+
+export component ChoiceList inherits Rectangle {
+    background: SettingsStyle.surface;
+    border-radius: 16px; clip: true;
+    height: stack.height;
+    stack := VerticalLayout {
+        x: 0; y: 0; width: parent.width; height: self.preferred-height;
+        alignment: start;
+        @children
+    }
+}
+
+export component SettingsGroup inherits Rectangle {
+    in property <string> heading;
+    height: surface.y + surface.height;
+    Label {
+        x: 3px; y: 0; height: 18px;
+        text: root.heading; font-size: 12px; font-weight: 600;
+        color: Flow.t.mute; letter-spacing: 0.66px;
+    }
+    surface := ChoiceList { y: 27px; @children }
+}
+
+export component SettingRow inherits Rectangle {
+    in property <Setting> kind;
+    in property <image> icon;
+    in property <string> value;
+    in property <bool> divider: true;
+    private property <string> title: SettingsStyle.title(kind);
+    private property <bool> active: Session.setting == kind;
+    private property <bool> narrow: self.width < 320px;
+    private property <length> inset: narrow ? 10px : 14px;
+    height: max(56px, name.preferred-height + 16px);
+    changed active => {
+        if (!root.active && Session.setting == Setting.none && Session.opened && Session.panel == "Settings") {
+            header.focus();
+        }
+    }
+    if divider: Rectangle {
+        x: name.x; y: 0; width: parent.width - self.x - root.inset;
+        height: 1px; background: Flow.line;
+    }
+    header := Action {
+        width: parent.width; height: parent.height;
+        label: root.title; tip: ""; icon-size: 0px; border-radius: 10px;
+        accessible-description: root.value;
+        accessible-expandable: true; accessible-expanded: root.active;
+        enabled: Session.setting == Setting.none;
+        opacity: 1;
+        clicked => { Session.setting = root.kind; }
+    }
+    glyph := Glyph {
+        x: root.inset; size: root.narrow ? 17px : 19px;
+        source: root.icon; colorize: Flow.t.secondary;
+    }
+    name := Label {
+        x: glyph.x + glyph.width + (root.narrow ? 8px : 12px);
+        width: summary.x - self.x - 8px; height: parent.height;
+        text: root.title; font-size: root.narrow ? 13.5px : 14.5px;
+        font-weight: 600; wrap: word-wrap;
+    }
+    summary := Label {
+        x: arrow.x - self.width - (root.narrow ? 5px : 10px);
+        width: min(self.preferred-width, root.width * 0.42); height: parent.height;
+        text: root.value; color: Flow.t.secondary;
+        horizontal-alignment: right; font-size: name.font-size - 1px;
+    }
+    arrow := Glyph {
+        x: root.width - root.inset - self.width;
+        source: Icons.chevron-down; size: 16px; colorize: Flow.t.mute;
+    }
+}
+
+export component ChoiceMark inherits Rectangle {
+    in property <bool> selected;
+    width: 20px; height: self.width; border-radius: self.width / 2;
+    background: selected ? Flow.t.accent : transparent;
+    border-width: selected ? 0px : 1.5px; border-color: Flow.t.ink.with-alpha(0.26);
+    if selected: Glyph { source: Icons.check; colorize: Flow.t.on-accent; size: 14px; }
+}
+
+export component ChoiceRow inherits Rectangle {
+    in property <bool> selected;
+    in property <bool> divider: true;
+    height: SettingsStyle.row;
+    @children
+    if divider: Rectangle {
+        x: SettingsStyle.inset; y: 0; width: parent.width - 2 * self.x; height: 1px; background: Flow.line;
+    }
+    ChoiceMark { x: parent.width - SettingsStyle.inset - self.width; selected: root.selected; }
+}
+
+export component Choice inherits ChoiceRow {
+    in property <string> title;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    callback picked;
+    Action {
+        width: parent.width; height: parent.height; border-radius: 8px;
+        label: root.title; tip: ""; icon-size: 0px;
+        accessible-checkable: true; accessible-checked: root.selected;
+        enabled: root.enabled;
+        clicked => { root.picked(); }
+        if root.icon.width > 0: Glyph { x: SettingsStyle.inset; source: root.icon; size: 16px; }
+        Label {
+            x: SettingsStyle.inset + (root.icon.width > 0 ? 27px : 0px);
+            width: parent.width - self.x - 48px;
+            text: root.title; font-size: 14.5px; font-weight: root.selected ? 600 : 500;
+        }
+    }
+}
+
+export component Hint inherits Label {
+    font-size: 13px; wrap: word-wrap; color: Flow.t.secondary;
+}

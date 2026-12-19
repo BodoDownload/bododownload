@@ -1,6 +1,6 @@
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session } from "state.slint";
-import { Glyph, Label } from "controls.slint";
+import { Glyph, Label, SheetHandle } from "controls.slint";
 
 export component Commands inherits Rectangle {
     private property <bool> showing: Session.opened && Session.panel == "Actions";
@@ -71,26 +71,11 @@ export component Commands inherits Rectangle {
             font-weight: 600; font-size: Flow.phone ? 13px : 12px; color: Flow.t.mute;
             horizontal-alignment: Flow.phone ? center : TextHorizontalAlignment.left;
         }
-        grab := TouchArea {
+        grab := SheetHandle {
             enabled: Flow.phone && root.showing;
-            y: 0; height: 62px;
-            private property <duration> last-time;
-            private property <float> velocity;
-            moved => {
-                if (self.pressed) {
-                    self.velocity = ((self.mouse-y - self.pressed-y)/1px) / max(1,(animation-tick() - self.last-time) / 1ms);
-                    self.last-time = animation-tick();
-                    root.offset = max(0px,root.offset + self.mouse-y - self.pressed-y);
-                }
-            }
-            changed pressed => {
-                if (self.pressed) { self.last-time = animation-tick(); self.velocity = 0; }
-                else {
-                    if (root.offset > menu.height * Curves.sheet-dismiss-ratio ||
-                        (root.offset > 8px && self.velocity > Curves.sheet-fling-px-per-ms && animation-tick() - self.last-time < 80ms)) { Session.dismiss(); }
-                    else { root.offset = 0px; }
-                }
-            }
+            height: 62px; sheet-height: menu.height;
+            offset <=> root.offset;
+            dismissed => { Session.dismiss(); }
         }
         if !Flow.phone: Rectangle {
             y: parent.height - 46px; height: 1px; width: parent.width - 28px; background: Flow.line;

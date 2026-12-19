@@ -2,7 +2,7 @@
 use bododownload_engine::{Download, Settings};
 use bododownload_slint::{
     projection::{project, View},
-    App, Flow, Session,
+    App, Flow, Session, Setting,
 };
 use slint::{ComponentHandle, LogicalSize, Timer};
 use std::{fs::File, io::BufWriter, path::PathBuf, time::Duration};
@@ -109,21 +109,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.invoke_show("Details".into());
     }
     if screen.contains("settings") {
-        let section = if screen.contains("appearance") {
-            "Appearance"
-        } else if screen.contains("extension") {
-            s.set_browsers("Works with Chrome, Chromium, Edge, Brave and Vivaldi".into());
-            s.set_extension_store(!screen.contains("unpacked"));
-            s.set_extension_folder(
-                "/Applications/BodoDownload.app/Contents/Resources/BodoDownload Extension".into(),
-            );
-            "Browser extension"
-        } else if screen.contains("devices") {
-            "Devices"
-        } else {
-            "Settings"
-        };
-        s.invoke_show(section.into());
+        s.invoke_show("Settings".into());
+        s.set_extension_store(!screen.contains("unpacked"));
+        s.set_extension_folder(
+            "/Applications/BodoDownload.app/Contents/Resources/BodoDownload Extension".into(),
+        );
+        for (key, setting) in [
+            ("count", Setting::Downloads),
+            ("connections", Setting::Connections),
+            ("speed", Setting::Speed),
+            ("mode", Setting::Mode),
+            ("appearance", Setting::Theme),
+            ("extension", Setting::Browser),
+            ("devices", Setting::Devices),
+        ] {
+            if screen.contains(key) {
+                s.set_setting(setting);
+                break;
+            }
+        }
     }
     if screen.contains("add") {
         s.invoke_options();

@@ -124,7 +124,8 @@ for i, theme in enumerate(themes):
         attrs["k-" + kind] = theme.get("kinds", {}).get(kind, fallback)
     lines.append("{" + ", ".join(f"{key}: {value}" for key, value in attrs.items()) + "},")
 lines += ["];", "in-out property <int> choice;", 'in-out property <string> appearance: "auto";',
-          'private property <bool> dark: appearance == "auto" ? Palette.color-scheme == ColorScheme.dark : appearance == "dark";',
+          "out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;",
+          'private property <bool> dark: appearance == "auto" ? system-dark : appearance == "dark";',
           "out property <int> index: themes[choice].dark == dark ? choice : themes[choice].partner;",
           "out property <Theme> t: themes[index];",
           "out property <color> fill: t.ink.with-alpha(0.06);",
@@ -133,9 +134,6 @@ lines += ["];", "in-out property <int> choice;", 'in-out property <string> appea
           "out property <color> line: t.ink.with-alpha(0.09);",
           "in-out property <bool> reduced;", "in-out property <bool> keyboard;",
           "in-out property <bool> phone;"]
-for group in ("color", "grad", "mono"):
-    indices = [i for i, theme in enumerate(themes) if theme["group"] == group]
-    lines.append(f"out property <[int]> group-{group}: {indices};")
 # Older checkouts predate the named fade, toggle, modal and toast tokens.
 for key, ms in {"fade": 150, "toggle": 160, "modal": 200, **tokens["duration"]}.items():
     lines.append(f'out property <duration> {key.replace("_", "-")}: {ms}ms;')

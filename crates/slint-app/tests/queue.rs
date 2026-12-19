@@ -1,5 +1,5 @@
 //! Exercise the Slint callbacks, persisted engine and transfer worker together.
-use bododownload_slint::{create_app, Session};
+use bododownload_slint::{create_app, Session, Setting};
 use slint::{ComponentHandle, Model, Timer, TimerMode};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -83,16 +83,29 @@ fn held_queue_to_ready_and_undo() {
     app.show().unwrap();
     let s = app.global::<Session>();
     s.invoke_show("Settings".into());
-    s.invoke_show("Devices".into());
+    s.set_setting(Setting::Devices);
     s.invoke_show("Pair a device".into());
     s.invoke_dismiss();
-    assert_eq!(s.get_panel(), "Devices");
+    assert_eq!(s.get_setting(), Setting::Devices);
     s.invoke_dismiss();
     assert!(s.get_opened());
     assert_eq!(s.get_panel(), "Settings");
+    s.set_setting(Setting::Connections);
+    s.set_setting_draft(9.);
+    s.invoke_dismiss();
+    let preferences: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(root.path().join("state/flow-preferences.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preferences["connections"], 9);
+    s.set_setting(Setting::Downloads);
+    s.invoke_choose_number(2.);
+    s.set_setting(Setting::Speed);
+    s.set_setting_draft(2.5);
+    s.invoke_dismiss();
+    assert_eq!(s.get_speed_limit(), 2.5);
     s.invoke_dismiss();
     assert!(!s.get_opened());
-    s.invoke_act("limit".into(), "2".into());
     s.invoke_act("speed".into(), "12,5".into());
     assert_eq!(s.get_limit(), 2);
     assert_eq!(s.get_speed_limit(), 12.5);

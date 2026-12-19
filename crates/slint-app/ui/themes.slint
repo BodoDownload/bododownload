@@ -2,35 +2,38 @@ import { Flow, Icons, Curves } from "flow.slint";
 import { Session } from "state.slint";
 import { Label, Glyph } from "controls.slint";
 
-component Swatches inherits Rectangle {
-    in property <[int]> indices;
-    in property <string> title;
-    private property <int> columns: max(1, floor((self.width + 10px) / 54px));
-    private property <length> tile: (self.width + 10px) / columns - 10px;
-    height: 36px + ceil(indices.length / columns) * (tile + 10px) - 10px;
-    Label { x: 0; y: 8px; text: root.title; font-size: 14px; font-weight: 600; }
-    for index[i] in indices: Rectangle {
+export component ThemePicker inherits Rectangle {
+    // Reserve the selection ring on all four sides inside the scroll viewport.
+    private property <length> ring: 4px;
+    private property <length> spacing: 11px;
+    private property <length> available: self.width - 2 * ring;
+    private property <int> columns: max(1, floor((available + spacing) / (44px + spacing)));
+    private property <length> tile: min(54px, (available + spacing) / columns - spacing);
+    private property <length> gap: (available - columns * tile) / max(1, columns - 1);
+    private property <string> hovered;
+    height: caption.y + caption.height;
+    caption := Label {
+        x: root.ring; y: root.ring + ceil(Flow.themes.length / root.columns) * (root.tile + root.spacing);
+        text: root.hovered == "" ? Flow.t.name : root.hovered; font-size: 13px; color: Flow.t.secondary;
+    }
+    for theme[index] in Flow.themes: Rectangle {
         private property <bool> on: index == Flow.index;
-        private property <bool> fresh: !Session.instant;
-        private property <float> enter: fresh ? 0 : 1;
-        Timer {
-            running: parent.fresh;
-            interval: Flow.reduced ? 1ms : 1ms + 60ms * (1 - Math.pow(0.7,min(i,6)));
-            triggered => { parent.fresh = false; }
-        }
-        animate enter { duration: Flow.reduced ? Flow.fade : Flow.row-enter; easing: Curves.ease-out; }
-        opacity: enter;
-        transform-scale: Flow.reduced ? 1 : hit.pressed ? 0.95 : 0.92 + enter * 0.08;
-        x: mod(i, root.columns) * (root.tile + 10px);
-        y: 36px + floor(i / root.columns) * (root.tile + 10px);
+        transform-scale: hit.pressed && !Flow.reduced ? 0.95 : 1;
+        animate transform-scale { duration: Flow.press; easing: Curves.ease-out; }
+        x: root.ring + mod(index, root.columns) * (root.tile + root.gap);
+        y: root.ring + floor(index / root.columns) * (root.tile + root.spacing);
         width: root.tile; height: root.tile; border-radius: 14px;
-        background: Flow.themes[index].wall;
+        background: theme.wall;
         border-color: Flow.t.ink.with-alpha(0.16); border-width: on ? 0px : 1px;
-        accessible-role: button; accessible-label: Flow.themes[index].name;
+        accessible-role: button; accessible-label: theme.name;
+        accessible-checkable: true; accessible-checked: on;
         function choose() {
             Flow.choice = index;
-            if (Flow.appearance != "auto") { Flow.appearance = Flow.themes[index].dark ? "dark" : "light"; }
+            if (Flow.appearance != "auto" || Flow.system-dark != theme.dark) {
+                Flow.appearance = theme.dark ? "dark" : "light";
+            }
             Session.settings-changed();
+            Session.dismiss();
         }
         accessible-action-default => { self.choose(); }
         focus := FocusScope {
@@ -42,26 +45,22 @@ component Swatches inherits Rectangle {
             }
         }
         if on || (focus.has-focus && Flow.keyboard): Rectangle {
-            x: -4px; y: -4px; width: parent.width + 8px; height: self.width; border-radius: 18px;
+            x: -root.ring; y: -root.ring; width: parent.width + 2 * root.ring;
+            height: self.width; border-radius: parent.border-radius + root.ring;
             border-width: 2px; border-color: Flow.t.ink;
         }
         Rectangle {
             x: parent.width - 19.5px; y: self.x; width: 15px; height: 15px; border-radius: 7.5px;
-            border-color: #ffffffe6; border-width: 1.5px; background: Flow.themes[index].accent;
+            border-color: #ffffffe6; border-width: 1.5px; background: theme.accent;
         }
-        if on: Glyph { source: Icons.check; colorize: Flow.themes[index].ink; }
-        hit := TouchArea { mouse-cursor: pointer; clicked => { Flow.keyboard = false; parent.choose(); } }
-    }
-}
-
-export component ThemePicker inherits VerticalLayout {
-    alignment: start;
-    spacing: 14px;
-    Swatches { title: "Colour"; indices: Flow.group-color; }
-    Swatches { title: "Gradient"; indices: Flow.group-grad; }
-    Swatches { title: "Monochrome"; indices: Flow.group-mono; }
-    if Flow.appearance == "auto": Label {
-        font-size: 13px; wrap: word-wrap; color: Flow.t.mute;
-        text: "Auto pairs Lime with Lime Night and Mono with Mono Dark to follow your system.";
+        if on: Glyph { source: Icons.check; colorize: theme.ink; }
+        hit := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Flow.keyboard = false; parent.choose(); }
+            changed has-hover => {
+                if (self.has-hover) { root.hovered = theme.name; }
+                else if (root.hovered == theme.name) { root.hovered = ""; }
+            }
+        }
     }
 }

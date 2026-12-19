@@ -16,6 +16,8 @@ export struct Command { key: string, label: string, shortcut: string }
 export struct Pending {id: string, url: string, host: string, error: string}
 export struct Peer { id: string, name: string, address: string, outgoing: bool, phone: bool, mutual: bool, available: string, problem: string }
 export struct Sent { id: string, title: string, note: string, percent: float }
+export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices }
+
 export global Session {
     pure callback artwork(Transfer) -> [image];
     in-out property <bool> sample;
@@ -153,8 +155,24 @@ export global Session {
     in-out property <string> message;
     in-out property <bool> undo;
     in-out property <string> panel;
-    out property <bool> settings-detail: panel == "Appearance" || panel == "Browser extension" || panel == "Devices";
-    out property <bool> in-settings: panel == "Settings" || settings-detail;
+    in-out property <Setting> setting;
+    // Only stage a complete, valid number. Escape and presets discard the draft.
+    in-out property <float> setting-draft: -1;
+    public function cancel-setting() {
+        root.setting = Setting.none;
+        root.setting-draft = -1;
+        root.tooltip = "";
+    }
+    public function choose-number(n: float) {
+        let kind = root.setting;
+        root.cancel-setting();
+        if (kind == Setting.downloads && n != root.limit) { root.act("limit", n); }
+        if (kind == Setting.speed && n != root.speed-limit) { root.act("speed", n); }
+        if (kind == Setting.connections && n != root.connections) {
+            root.connections = round(n);
+            root.settings-changed();
+        }
+    }
     in-out property <bool> opened;
     in-out property <bool> delete-files;
     in-out property <int> deleting;
@@ -223,7 +241,7 @@ export global Session {
     callback submit();
     callback settings-changed();
     public function show(view: string) {
-        root.tooltip = "";
+        root.cancel-setting();
         if (view == "Settings" && !root.sample) {
             if (root.auto-register) { root.browser("register"); }
             root.network("refresh","");
@@ -235,11 +253,14 @@ export global Session {
         if (root.busy) { return; }
         if (root.panel == "Pair a device" || root.panel == "Remove device?") {
             root.invite = ""; root.show-code = false; root.code = "";
-            root.show("Devices"); return;
-        }
-        if (root.settings-detail) {
-            root.tooltip = "";
             root.panel = "Settings";
+            root.setting = Setting.devices;
+            root.tooltip = "";
+            return;
+        }
+        if (root.panel == "Settings" && root.setting != Setting.none) {
+            if (root.setting-draft > 0) { root.choose-number(root.setting-draft); }
+            else { root.cancel-setting(); }
             return;
         }
         root.close-panel();

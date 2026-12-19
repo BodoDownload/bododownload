@@ -28,6 +28,7 @@ component SelectionAction inherits Action {
 
 component NoticeBar inherits RisingBar {
     in property <length> available;
+    in property <bool> in-panel;
     // Hold the outgoing label, action and size until the bar is hidden.
     // Only the most recent notice can own the Undo action.
     private property <Notice> current: Session.notice;
@@ -36,7 +37,7 @@ component NoticeBar inherits RisingBar {
     private property <bool> replacing: current.message != "" && displayed.id != current.id;
     changed current => { if (self.hidden) { self.displayed = self.current; } }
     changed hidden => { if (self.hidden) { self.displayed = self.current; } }
-    showing: current.message != "" && !replacing;
+    showing: current.message != "" && current.in-panel == in-panel && !replacing;
     // A layout/keyboard change may coincide with an async notification.
     timing: Motion.feedback-duration(replacing ? Flow.menu : Flow.toast);
     width: min(available * 0.92, 480px, measure.preferred-width + (displayed.undo ? 136px : 64px));
@@ -191,17 +192,21 @@ export component App inherits Window {
                 }
             }
             if !Flow.phone: TopBar { y: 0; scrolled: scroll.content-y < 0px; }
-            if Flow.phone: Rectangle {
+            if Flow.phone && Flow.t.glass == 0px: Rectangle {
                 y: parent.height - 120px; height: 120px;
-                if Flow.t.glass == 0px: Rectangle {
-                    background: @linear-gradient(0deg, Flow.t.bg 35%, Flow.t.bg.with-alpha(0) 100%);
-                }
-                RisingBar {
-                    showing: Session.chosen == 0; anchor: parent.height - 14px;
-                    height: tabs.height; width: parent.width - 28px;
-                    tabs := Tabs { width: parent.width;
-                        drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047; }
-                }
+                background: @linear-gradient(0deg, Flow.t.bg 35%, Flow.t.bg.with-alpha(0) 100%);
+            }
+            // The queue owns its notices. A moving bar passes behind the
+            // dock, and opening a menu must never cover its actions with Undo.
+            NoticeBar {
+                available: parent.width;
+                anchor: Flow.phone ? parent.height - 90px : min(parent.height - 28px, selection.y - 14px);
+            }
+            if Flow.phone: RisingBar {
+                showing: Session.chosen == 0; anchor: parent.height - 14px;
+                height: tabs.height; width: parent.width - 28px;
+                tabs := Tabs { width: parent.width;
+                    drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047; }
             }
             selection := RisingBar {
                 private property <SelectionState> current: {
@@ -248,12 +253,13 @@ export component App inherits Window {
                 border-radius: 6px; border-width: 1px; border-color: Flow.t.accent; background: Flow.t.accent.with-alpha(0.14);
             }
             Panels {}
+            // Errors raised by the open form still belong above that form.
+            NoticeBar { in-panel: true; available: parent.width; anchor: parent.height - (Flow.phone ? 90px : 28px); }
             Commands {}
             if !Session.opened && !Session.compact: SettingsSheet {
                 inset: Flow.phone ? 16px : 24px;
                 sheet-width: Flow.phone ? self.width : min(self.width, 420px);
             }
-            NoticeBar { available: parent.width; anchor: parent.height - (Flow.phone ? 90px : 28px); }
             UpdatePrompt { }
             if !Flow.phone: Rectangle {
                 private property <string> message: Session.tooltip;

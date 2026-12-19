@@ -2,7 +2,7 @@
 //! is invisible to tests that wait for the interface to settle.
 #![cfg(debug_assertions)]
 
-use bododownload_slint::{App, Section, Session, Transfer};
+use bododownload_slint::{App, Command, Section, Session, Transfer};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -85,6 +85,35 @@ fn mobile_bars_and_queue_keep_their_layout_during_changes() {
     let leaving = position("Undo");
     assert_eq!(leaving.x, undo.x);
     assert!(leaving.y > undo.y);
+    settle();
+
+    // The action sheet must look identical with or without a pending Undo.
+    // Sample the actual action's location, independent of the screen size.
+    remove();
+    settle();
+    s.set_commands(
+        [Command {
+            key: "copy".into(),
+            label: "Copy link".into(),
+            ..Default::default()
+        }]
+        .into(),
+    );
+    s.invoke_show("Actions".into());
+    settle();
+    let actions = || {
+        let pixels = app.window().take_snapshot().unwrap();
+        let start = position("Copy link").y as usize * pixels.width() as usize;
+        pixels.as_slice()[start..].to_vec()
+    };
+    let with_undo = actions();
+    s.invoke_clear_notice();
+    settle();
+    assert!(
+        with_undo == actions(),
+        "Undo covered the next file's actions"
+    );
+    s.invoke_dismiss();
     settle();
 
     // Starting the first transfer expands the limit picker above the list.

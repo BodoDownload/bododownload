@@ -20,7 +20,7 @@ export struct Peer { id: string, name: string, address: string, outgoing: bool, 
 export struct Sent { id: string, title: string, note: string, percent: float }
 export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, download-on, sort-by }
 
-export struct Notice { id: int, message: string, undo: bool }
+export struct Notice { id: int, message: string, undo: bool, in-panel: bool }
 
 export global Session {
     pure callback artwork(Transfer) -> [image];
@@ -161,10 +161,10 @@ export global Session {
     out property <string> message: notice.message;
     out property <bool> undo: notice.undo;
     public function announce(message: string, undo: bool) {
-        root.notice = { id: root.notice.id + 1, message: message, undo: undo };
+        root.notice = { id: root.notice.id + 1, message: message, undo: undo, in-panel: root.opened };
     }
     public function clear-notice() {
-        root.notice = { id: root.notice.id, message: "", undo: false };
+        root.notice = { id: root.notice.id, message: "", undo: false, in-panel: false };
     }
     in-out property <string> panel;
     in-out property <Setting> setting;

@@ -39,11 +39,13 @@ fn settings_controls_and_back_navigation() {
     let log = actions.clone();
     s.on_browser(move |cmd| log.borrow_mut().push(("browser".into(), cmd.to_string())));
     app.show().unwrap();
+    let frame = |ms| {
+        mock_elapsed_time(Duration::from_millis(ms));
+        app.window().take_snapshot().unwrap();
+    };
     let settle = || {
-        for ms in [0, 500] {
-            mock_elapsed_time(Duration::from_millis(ms));
-            app.window().take_snapshot().unwrap();
-        }
+        frame(0);
+        frame(500);
     };
     let center = |label: &str| {
         let control = ElementHandle::find_by_accessible_label(&app, label)
@@ -53,7 +55,7 @@ fn settings_controls_and_back_navigation() {
         let size = control.size();
         LogicalPosition::new(origin.x + size.width / 2., origin.y + size.height / 2.)
     };
-    let tap = |position| {
+    let press_and_release = |position| {
         let button = PointerEventButton::Left;
         app.window()
             .dispatch_event(WindowEvent::PointerMoved { position });
@@ -61,21 +63,28 @@ fn settings_controls_and_back_navigation() {
             .dispatch_event(WindowEvent::PointerPressed { position, button });
         app.window()
             .dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let tap = |position| {
+        press_and_release(position);
         settle();
     };
     let click = |label: &str| tap(center(label));
-    let swipe_down = |close: &str| {
+    let swipe_down = |close: &str, step: f32, interval| {
         let mut position = center(close);
         position.x -= 120.;
         let button = PointerEventButton::Left;
         app.window()
             .dispatch_event(WindowEvent::PointerPressed { position, button });
         for _ in 0..4 {
-            position.y += 32.;
-            mock_elapsed_time(Duration::from_millis(16));
+            position.y += step;
+            mock_elapsed_time(Duration::from_millis(interval));
             app.window()
                 .dispatch_event(WindowEvent::PointerMoved { position });
             app.window().take_snapshot().unwrap();
+            assert!(
+                (center(close).y - position.y).abs() < 1.,
+                "sheet must follow the finger"
+            );
         }
         app.window()
             .dispatch_event(WindowEvent::PointerReleased { position, button });
@@ -106,8 +115,24 @@ fn settings_controls_and_back_navigation() {
         let original = center("Speed limit");
         click("Downloads at once");
         assert_eq!(s.get_setting(), Setting::Downloads);
-        click("4");
+        // Commit on release, but let the same sheet travel out of view.
+        let close = "Close Downloads at once";
+        let start = center(close).y;
+        press_and_release(center("4"));
+        frame(0);
         overview();
+        assert_eq!(s.get_limit(), 4);
+        assert_eq!(center(close).y, start);
+        frame(48);
+        let early = center(close).y;
+        assert!(early > start && early < start + (height - start) * 0.25);
+        frame(112);
+        let middle = center(close).y;
+        assert!(middle > early && middle < height);
+        settle();
+        assert!(ElementHandle::find_by_accessible_label(&app, close)
+            .next()
+            .is_none());
         click("Speed limit");
         click("50 MB/s");
         overview();
@@ -193,7 +218,11 @@ fn settings_controls_and_back_navigation() {
         click("Custom Speed limit");
         key("3".into());
         key(".".into());
-        swipe_down("Close Speed limit");
+        let origin = center("Close Speed limit");
+        swipe_down("Close Speed limit", 3., 48);
+        assert_eq!(s.get_setting(), Setting::Speed);
+        assert_eq!(center("Close Speed limit"), origin);
+        swipe_down("Close Speed limit", 32., 16);
         overview();
         assert_eq!(
             s.get_speed_limit(),
@@ -203,12 +232,24 @@ fn settings_controls_and_back_navigation() {
         click("Speed limit");
         click("Custom Speed limit");
         key("8".into());
-        swipe_down("Close Speed limit");
+        let origin = center("Close Speed limit");
+        swipe_down("Close Speed limit", 3., 48);
+        assert_eq!(s.get_setting(), Setting::Speed);
+        assert_eq!(center("Close Speed limit"), origin);
+        swipe_down("Close Speed limit", 32., 16);
         overview();
         assert_eq!(s.get_speed_limit(), 8.);
 
+        let flow = app.global::<Flow>();
+        flow.set_reduced(true);
         click("Mode");
-        click("Dark");
+        let mode = center("Close Mode");
+        press_and_release(center("Dark"));
+        frame(0);
+        frame(48);
+        assert_eq!(center("Close Mode"), mode, "reduced motion only fades");
+        settle();
+        flow.set_reduced(false);
         overview();
         assert_eq!(app.global::<Flow>().get_appearance(), "dark");
         click("Theme");

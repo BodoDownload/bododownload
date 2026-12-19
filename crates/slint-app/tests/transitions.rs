@@ -1,0 +1,115 @@
+//! Sample intermediate frames. A jump that corrects itself by the last frame
+//! is invisible to tests that wait for the interface to settle.
+#![cfg(debug_assertions)]
+
+use bododownload_slint::{App, Section, Session, Transfer};
+use i_slint_backend_testing::{
+    mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
+};
+use slint::{ComponentHandle, LogicalSize, Model, VecModel};
+use std::{rc::Rc, time::Duration};
+
+#[test]
+fn mobile_bars_and_queue_keep_their_layout_during_changes() {
+    slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
+        renderer_name: Some("software".into()),
+        mock_time: true,
+        threading: true,
+        ..Default::default()
+    })))
+    .unwrap();
+    let app = App::new().unwrap();
+    let s = app.global::<Session>();
+    s.set_sample(true);
+    s.set_mobile_storage(true);
+    app.show().unwrap();
+    app.window().set_size(LogicalSize::new(390., 844.));
+    let frame = |ms| {
+        mock_elapsed_time(Duration::from_millis(ms));
+        app.window().take_snapshot().unwrap();
+    };
+    let settle = || {
+        frame(0);
+        frame(500);
+    };
+    let position = |label: &str| {
+        ElementHandle::find_by_accessible_label(&app, label)
+            .next()
+            .unwrap_or_else(|| panic!("Missing {label}"))
+            .absolute_position()
+    };
+
+    s.set_total(3);
+    s.set_chosen(2);
+    s.set_selected_pause(true);
+    s.set_selected_resume(true);
+    settle();
+    let clear = position("Clear selection");
+    s.set_chosen(0);
+    s.set_selected_pause(false);
+    s.set_selected_resume(false);
+    frame(0);
+    assert_eq!(position("Clear selection"), clear);
+    frame(64);
+    let leaving = position("Clear selection");
+    assert_eq!(leaving.x, clear.x);
+    assert!(leaving.y > clear.y);
+    settle();
+
+    s.set_message("Removed 1 download".into());
+    s.set_undo(true);
+    settle();
+    let undo = position("Undo");
+    s.set_undo(false);
+    s.set_message("".into());
+    frame(0);
+    assert_eq!(position("Undo"), undo);
+    frame(64);
+    let leaving = position("Undo");
+    assert_eq!(leaving.x, undo.x);
+    assert!(leaving.y > undo.y);
+    settle();
+
+    // Starting the first transfer expands the limit picker above the list.
+    // Its height must be counted once, even as the row changes groups.
+    let group = |name: &str| {
+        s.set_groups(
+            [Section {
+                name: name.into(),
+                count: 1,
+                ..Default::default()
+            }]
+            .as_slice()
+            .into(),
+        )
+    };
+    let transfer = |state: &str, top| Transfer {
+        id: "test".into(),
+        title: "sample".into(),
+        tail: ".mp4".into(),
+        group: state.into(),
+        state: state.into(),
+        phone_top: top,
+        ..Default::default()
+    };
+    s.set_total(1);
+    s.set_limit(3);
+    s.set_phone_height(104.);
+    let rows = Rc::new(VecModel::from(vec![transfer("Paused", 38.)]));
+    s.set_rows(rows.clone().into());
+    group("Paused");
+    settle();
+    let mut last_y = position("sample.mp4, Paused").y;
+    s.set_active(1);
+    s.set_phone_height(112.);
+    group("Downloading");
+    rows.set_row_data(0, transfer("Downloading", 46.));
+    for dt in [0, 48, 48, 48, 48, 48, 48, 200] {
+        frame(dt);
+        let header = position("Select Downloading").y;
+        let row = position("sample.mp4, Downloading").y;
+        assert!(header >= s.get_row_origin(), "limit picker overlaps header");
+        assert!(row > header && row >= last_y);
+        last_y = row;
+    }
+}

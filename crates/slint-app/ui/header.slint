@@ -1,3 +1,4 @@
+import { Reveal } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session } from "state.slint";
 import { Label, Glyph, Action, Field } from "controls.slint";
@@ -77,9 +78,7 @@ export component Hero inherits Rectangle {
     private property <bool> has-stats: Flow.phone ? Session.total > 0 : Session.bars.length > 0;
     private property <length> available: max(1px, self.width - title-x - (Flow.phone && Session.bars.length > 0 ? 60px : 0px));
     private property <length> head: min(Flow.phone ? 64px : 88px, available / Session.headline-em);
-    height: inset + mark + (has-stats ? (Flow.phone ? 46px : 40px) : 0px)
-            + (Flow.phone && Session.bars.length > 0 ? 26px : 0px);
-    animate height { duration: Session.swapping || Flow.reduced ? 0ms : Flow.row-enter; easing: Curves.ease-out; }
+    height: inset + mark + metrics.height;
     Image {
         x: 0; y: root.inset; width: root.mark; height: root.mark; image-fit: contain;
         source: Flow.t.mono ? @image-url("../../../design/brand/app-icon-mono.svg") : @image-url("../../../design/brand/app-icon.svg");
@@ -128,34 +127,40 @@ export component Hero inherits Rectangle {
         base: Flow.t.chrome; tint: Flow.t.on-chrome;
         clicked => { Session.act(Session.pausable ? "pause-all" : "resume-all", ""); }
     }
-    if has-stats: Rectangle {
-        x: Flow.phone ? 0px : root.title-x - 4px; y: root.inset + root.mark + 16px;
-        height: Flow.phone ? 30px : 24px;
-        property <length> gap: Flow.phone ? 6px : 16px;
-        a := Stat { x: 0; icon: Icons.clock; value: Session.clock; narrow: root.width < 326px; }
-        b := Stat { x: a.width == 0px ? 0px : a.width + parent.gap; icon: Icons.gauge; value: Session.rate; narrow: root.width < 326px; }
-        c := Stat { x: b.x + (b.width == 0px ? 0px : b.width + parent.gap); icon: Icons.down;
-            narrow: root.width < 326px; value: Flow.phone && Session.active == 0 ? Session.unfinished-left : Session.left; }
-        if Flow.phone && Session.active == 0: Stat {
-            x: c.width == 0px ? 0px : c.width + parent.gap;
-            icon: Session.bars.length > 0 ? Icons.stack : Icons.check;
-            value: Session.bars.length > 0 ? Session.bars.length : Session.complete;
+    metrics := Reveal {
+        y: root.inset + root.mark;
+        extent: (root.has-stats ? (Flow.phone ? 46px : 40px) : 0px)
+            + (Flow.phone && Session.bars.length > 0 ? 26px : 0px);
+        fade: false;
+        if root.has-stats: Rectangle {
+            x: Flow.phone ? 0px : root.title-x - 4px; y: 16px;
+            height: Flow.phone ? 30px : 24px;
+            property <length> gap: Flow.phone ? 6px : 16px;
+            a := Stat { x: 0; icon: Icons.clock; value: Session.clock; narrow: root.width < 326px; }
+            b := Stat { x: a.width == 0px ? 0px : a.width + parent.gap; icon: Icons.gauge; value: Session.rate; narrow: root.width < 326px; }
+            c := Stat { x: b.x + (b.width == 0px ? 0px : b.width + parent.gap); icon: Icons.down;
+                narrow: root.width < 326px; value: Flow.phone && Session.active == 0 ? Session.unfinished-left : Session.left; }
+            if Flow.phone && Session.active == 0: Stat {
+                x: c.x + (c.width == 0px ? 0px : c.width + parent.gap);
+                icon: Session.bars.length > 0 ? Icons.stack : Icons.check;
+                value: Session.bars.length > 0 ? Session.bars.length : Session.complete;
+            }
         }
-    }
-    if Flow.phone && Session.bars.length > 0: Rectangle {
-        y: parent.height - 10px; height: 10px; border-radius: 5px; clip: true;
-        HorizontalLayout {
-            spacing: 2px;
-            for item in Session.bars: Rectangle {
-                horizontal-stretch: item.weight;
-                background: Flow.wall-fill;
-                Rectangle {
-                    x: 0; width: parent.width * item.fraction;
-                    clip: true;
-                    background: item.state == "Failed" ? Flow.t.danger : item.state == "Paused" ? transparent : Session.kind-color(item.kind);
-                    if item.state == "Paused": Image { x: 0; y: 0; width: 1024px; height: 10px;
-                        colorize: Session.kind-color(item.kind); source: Icons.small-stripes; }
-                    animate width { duration: Flow.reduced ? 0ms : 1000ms; easing: linear; }
+        if Flow.phone && Session.bars.length > 0: Rectangle {
+            y: metrics.extent - 10px; height: 10px; border-radius: 5px; clip: true;
+            HorizontalLayout {
+                spacing: 2px;
+                for item in Session.bars: Rectangle {
+                    horizontal-stretch: item.weight;
+                    background: Flow.wall-fill;
+                    Rectangle {
+                        x: 0; width: parent.width * item.fraction;
+                        clip: true;
+                        background: item.state == "Failed" ? Flow.t.danger : item.state == "Paused" ? transparent : Session.kind-color(item.kind);
+                        if item.state == "Paused": Image { x: 0; y: 0; width: 1024px; height: 10px;
+                            colorize: Session.kind-color(item.kind); source: Icons.small-stripes; }
+                        animate width { duration: Flow.reduced ? 0ms : 1000ms; easing: linear; }
+                    }
                 }
             }
         }

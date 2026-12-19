@@ -1,23 +1,22 @@
+import { SheetLayer } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session } from "state.slint";
 import { Glyph, Label, SheetHandle } from "controls.slint";
 
-export component Commands inherits Rectangle {
-    private property <bool> showing: Session.opened && Session.panel == "Actions";
+export component Commands inherits SheetLayer {
+    showing: Session.opened && Session.panel == "Actions";
     private property <bool> bulk: !Flow.phone && Session.chosen > 1 && Session.detail.selected;
+    // Acting on a selection can clear it while the menu is still visible.
+    private property <string> title: bulk ? Session.chosen + " selected" : Session.detail.title + Session.detail.tail;
+    private property <string> displayed-title: title;
+    changed title => { if (root.showing) { root.displayed-title = root.title; } }
     private property <int> count: Session.commands.length;
     private property <int> current: 0;
-    private property <float> progress: showing ? 1 : 0;
-    private property <length> offset: 0px;
-    animate progress {
-        duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.phone ? Flow.sheet : Flow.menu;
-        easing: Flow.phone ? Curves.ease-drawer : Curves.ease-out;
-    }
-    animate offset { duration: grab.pressed || Flow.reduced ? 0ms : Flow.sheet; easing: Curves.ease-drawer; }
     changed showing => {
-        if (showing) { root.current = 0; root.offset = 0px; keys.focus(); }
+        if (root.showing) { root.displayed-title = root.title; root.current = 0; keys.focus(); }
     }
-    visible: progress > 0 || showing;
+    popover: !Flow.phone; scrim: Flow.phone ? #00000047 : transparent;
+    sheet-height: menu.height; dragging: grab.pressed;
     function choose(i: int) {
         if (root.showing && i >= 0 && i < root.count) {
             Session.dismiss();
@@ -38,11 +37,6 @@ export component Commands inherits Rectangle {
             return accept;
         }
     }
-    Rectangle {
-        background: Flow.phone ? #00000047 : transparent;
-        opacity: root.progress * clamp(1 - root.offset / menu.height,0,1);
-        TouchArea { enabled: root.showing; clicked => { Session.dismiss(); } }
-    }
     menu := Rectangle {
         private property <bool> left: Session.menu-x + self.width > parent.width - 8px;
         private property <bool> up: Session.menu-y + self.height > parent.height - 8px;
@@ -50,7 +44,7 @@ export component Commands inherits Rectangle {
         width: Flow.phone ? parent.width : 252px;
         height: Flow.phone ? 164px : 51px + root.count * 34px;
         x: Flow.phone ? 0px : max(8px, Session.menu-x - (left ? self.width : 0px));
-        y: Flow.phone ? parent.height - self.height * (Flow.reduced ? 1 : root.progress) + root.offset * root.progress :
+        y: Flow.phone ? root.sheet-y :
             max(8px, Session.menu-y - (up ? self.height : 0px));
         background: Flow.t.sheet;
         border-radius: Flow.phone ? 28px : 14px;
@@ -67,7 +61,7 @@ export component Commands inherits Rectangle {
         Label {
             x: Flow.phone ? 20px : 16px; y: Flow.phone ? 25px : 6px;
             width: parent.width - 2 * self.x; height: 28px;
-            text: root.bulk ? Session.chosen + " selected" : Session.detail.title + Session.detail.tail;
+            text: root.displayed-title;
             font-weight: 600; font-size: Flow.phone ? 13px : 12px; color: Flow.t.mute;
             horizontal-alignment: Flow.phone ? center : TextHorizontalAlignment.left;
         }

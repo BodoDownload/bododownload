@@ -1,5 +1,5 @@
 use crate::{
-    platform,
+    models, platform,
     projection::{self, View},
     App, Flow, Session, Transfer,
 };
@@ -114,17 +114,7 @@ impl Controller {
         if self.view.ready || quiet {
             s.set_quiet(true);
             s.set_leaving(ModelRc::default());
-            if self.rows.row_count() == next.len()
-                && self.rows.iter().zip(&next).all(|(a, b)| a.id == b.id)
-            {
-                for (i, row) in next.into_iter().enumerate() {
-                    if self.rows.row_data(i).as_ref() != Some(&row) {
-                        self.rows.set_row_data(i, row);
-                    }
-                }
-            } else {
-                self.rows.set_vec(next);
-            }
+            models::reconcile(&self.rows, next, |a, b| a.id == b.id);
             return;
         }
         let mut indices: std::collections::HashMap<_, _> = next
@@ -257,24 +247,46 @@ impl Controller {
         s.set_left(page.left.into());
         s.set_unfinished_left(page.unfinished_left.into());
         s.set_ready_size(projection::units(page.ready_bytes).into());
-        s.set_bars(model(page.bars));
-        s.set_groups(model(page.sections));
+        models::update(
+            s.get_bars(),
+            page.bars,
+            |a, b| a.id == b.id,
+            |m| s.set_bars(m),
+        );
+        models::update(
+            s.get_groups(),
+            page.sections,
+            |a, b| a.name == b.name,
+            |m| s.set_groups(m),
+        );
         s.set_filtered(self.view.folder.is_some() || !self.view.kinds.is_empty());
-        s.set_filters(model(page.filters));
+        models::update(
+            s.get_filters(),
+            page.filters,
+            |a, b| a.kind == b.kind,
+            |m| s.set_filters(m),
+        );
         s.set_list_height(page.height);
         s.set_phone_height(page.phone_height);
         self.update_rows(app, page.rows, matches!(action, "init" | "tab" | "filter"));
         if s.get_opened() && s.get_panel() == "Details" {
             if let Some(d) = items.iter().find(|d| d.id == s.get_detail().id.as_str()) {
                 s.set_detail(projection::transfer(d, self.view.selected.contains(&d.id)));
-                s.set_coverage(model(projection::coverage(d)));
+                models::update(
+                    s.get_coverage(),
+                    projection::coverage(d),
+                    |_, _| true,
+                    |m| s.set_coverage(m),
+                );
             } else {
                 s.invoke_dismiss();
             }
         }
         if page.active == 0 {
             self.history.clear();
-            s.set_history(ModelRc::default());
+            if s.get_history().row_count() > 0 {
+                s.set_history(ModelRc::default());
+            }
         } else if action == "tick" || action == "init" {
             self.history.push_back(page.speed);
             if self.history.len() > 40 {
@@ -290,7 +302,7 @@ impl Controller {
             } else {
                 Vec::new()
             };
-            s.set_history(model(points));
+            models::update(s.get_history(), points, |_, _| true, |m| s.set_history(m));
         }
         if page.active > 0 || self.engine.has_running_transfers() || !self.restoring.is_empty() {
             if !self.tick.running() {

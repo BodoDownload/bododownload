@@ -1,3 +1,4 @@
+import { Reveal } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { SettingsStyle, ChoiceList, Choice, Hint } from "settings-controls.slint";
 import { Session } from "state.slint";
@@ -166,10 +167,9 @@ export component PairDevice inherits Rectangle {
     }
 }
 
-export component SentJobs inherits Rectangle {
-    height: Session.sent.length == 0 ? 0px : 38px + Session.sent.length * 74px + (Flow.phone ? 14px : 20px);
-    animate height { duration: Session.swapping || Flow.reduced ? 0ms : Flow.row-enter; easing: Curves.ease-out; }
-    clip: true;
+export component SentJobs inherits Reveal {
+    extent: Session.sent.length == 0 ? 0px : 38px + Session.sent.length * 74px + (Flow.phone ? 14px : 20px);
+    fade: false;
     if Session.sent.length > 0: Label { x: 12px; y: 4px; text: "On your other devices   " + Session.sent.length;
         font-size: 13px; font-weight: 600; color: Flow.t.secondary; }
     for item[i] in Session.sent: Rectangle {

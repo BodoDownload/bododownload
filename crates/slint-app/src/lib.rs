@@ -27,6 +27,7 @@ thread_local! {
 }
 #[cfg(target_os = "macos")]
 mod macos;
+mod models;
 mod network;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod offer;

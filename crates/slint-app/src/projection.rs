@@ -1,4 +1,4 @@
-use crate::{Filter, Section, Transfer};
+use crate::{Filter, ProgressSegment, Section, Transfer};
 use bododownload_engine::{Download, DownloadErrorCode, DownloadState as State, Settings};
 use chrono::{DateTime, Local};
 use std::collections::{BTreeMap, HashSet};
@@ -204,11 +204,6 @@ pub fn transfer(d: &Download, selected: bool) -> Transfer {
         url: d.url.as_str().into(),
         connections: d.connections as i32,
         finished: stamp(d.completed_at_ms).into(),
-        weight: (d.total_bytes.unwrap_or_default() as f32 / 1e8).max(8.),
-        fraction: d
-            .total_bytes
-            .filter(|n| *n > 0)
-            .map_or(0., |n| (d.bytes_written as f32 / n as f32).min(1.)),
         ..Default::default()
     }
 }
@@ -263,7 +258,7 @@ pub struct View {
 pub struct Page {
     pub rows: Vec<Transfer>,
     pub sections: Vec<Section>,
-    pub bars: Vec<Transfer>,
+    pub bars: Vec<ProgressSegment>,
     pub filters: Vec<Filter>,
     pub height: f32,
     pub phone_height: f32,
@@ -298,7 +293,16 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
         }
         if index != 4 {
             unfinished = unfinished.saturating_add(left(d));
-            page.bars.push(transfer(d, false));
+            page.bars.push(ProgressSegment {
+                id: d.id.as_str().into(),
+                kind: kind(&d.file_name).into(),
+                state: format!("{:?}", d.state).into(),
+                weight: (d.total_bytes.unwrap_or_default() as f32 / 1e8).max(8.),
+                fraction: d
+                    .total_bytes
+                    .filter(|n| *n > 0)
+                    .map_or(0., |n| (d.bytes_written as f32 / n as f32).min(1.)),
+            });
         }
         if d.state == State::Completed {
             page.complete += 1;

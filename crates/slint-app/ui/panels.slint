@@ -1,3 +1,4 @@
+import { ContentScroll, Motion, Reveal } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session, Setting } from "state.slint";
 import { Action, Label, Field, Pill, Tile, Filename } from "controls.slint";
@@ -8,6 +9,8 @@ import { PairDevice, RemovePeer } from "devices.slint";
 component FormLabel inherits Label {
     font-size: 13px; font-weight: 600; color: Flow.t.secondary; x: 0;
 }
+
+struct LinkSummary { name: string, kind: string, note: string }
 
 component NewDownload inherits Rectangle {
     private property <bool> refresh: Session.panel == "Use a fresh link";
@@ -23,16 +26,24 @@ component NewDownload inherits Rectangle {
         label: "Paste link"; base: Flow.fill; clicked => { url.paste-link(); } }
     private property <string> checked-link: Session.link + "|" + Session.target;
     changed checked-link => { Session.check-link(); }
-    private property <bool> preview: !refresh && Session.preview-note != "" && Session.target == "";
-    if preview: Rectangle {
-        y: 78px; height: 58px; border-radius: 12px; background: Flow.fill;
-        if Session.preview-name != "": Tile { x: 10px; height: 36px; kind: Session.preview-kind; }
-        Label { x: 58px; y: 8px; width: parent.width - 70px; font-size: 14px; font-weight: 600; text: Session.preview-name; }
-        Label { x: Session.preview-name == "" ? 12px : 58px; y: Session.preview-name == "" ? 8px : 30px;
-            width: parent.width - self.x - 10px; height: Session.preview-name == "" ? 42px : 20px;
-            font-size: 12.5px; wrap: word-wrap; color: Flow.t.secondary; text: Session.preview-note; }
+    private property <LinkSummary> current: {
+        name: Session.preview-name, kind: Session.preview-kind, note: Session.preview-note
+    };
+    private property <LinkSummary> displayed: current;
+    changed current => { if (self.current.note != "") { self.displayed = self.current; } }
+    private property <bool> preview: !refresh && current.note != "" && Session.target == "";
+    summary := Reveal {
+        y: 78px; expanded: root.preview; extent: 68px;
+        Rectangle {
+            y: 0px; height: 58px; border-radius: 12px; background: Flow.fill;
+            if root.displayed.name != "": Tile { x: 10px; height: 36px; kind: root.displayed.kind; }
+            Label { x: 58px; y: 8px; width: parent.width - 70px; font-size: 14px; font-weight: 600; text: root.displayed.name; }
+            Label { x: root.displayed.name == "" ? 12px : 58px; y: root.displayed.name == "" ? 8px : 30px;
+                width: parent.width - self.x - 10px; height: root.displayed.name == "" ? 42px : 20px;
+                font-size: 12.5px; wrap: word-wrap; color: Flow.t.secondary; text: root.displayed.note; }
+        }
     }
-    private property <length> below: root.preview ? 68px : 0px;
+    private property <length> below: summary.height;
     private property <bool> devices: !refresh && Session.targets.length > 0;
     private property <length> destination-y: root.below + 86px +
         (root.devices ? target.height + 18px + (Session.target != "" ? 42px : 0px) : 0px);
@@ -66,15 +77,15 @@ component NewDownload inherits Rectangle {
         icon: root.expanded ? Icons.down : Icons.chevron; icon-size: 16px;
         caption: "Download options"; clicked => { root.expanded = !root.expanded; }
     }
-    if !refresh && expanded: Rectangle {
-        y: more.y + 48px; height: 150px;
+    options := Reveal {
+        y: more.y + 48px; expanded: !root.refresh && root.expanded; extent: 162px;
         FormLabel { y: 0; text: "File name (optional)"; }
         Field { y: 24px; value <=> Session.filename; hint: Session.preview-name == "" ? "File name" : Session.preview-name; submitted => { Session.submit(); } }
         FileConnections { y: 86px; }
     }
     if !Flow.phone: Pill { x: 0; y: submit.y; height: submit.height; caption: "Cancel"; clicked => { Session.dismiss(); } }
     submit := Pill {
-        y: root.refresh ? 96px : more.y + (root.expanded ? 222px : 60px);
+        y: root.refresh ? 96px : more.y + 60px + options.height;
         width: Flow.phone ? parent.width : Session.target == "" ? 176px : parent.width - 124px; x: parent.width - self.width;
         height: Flow.phone ? 52px : 44px; base: Flow.t.chrome; tint: Flow.t.on-chrome;
         hoverable: false; caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : "Start download";
@@ -203,12 +214,12 @@ export component Panels inherits Rectangle {
     private property <bool> showing: Session.opened && Session.panel != "Actions";
     private property <float> progress: showing ? 1 : 0;
     animate progress {
-        duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : root.sliding ? Flow.drawer : Flow.modal;
-        easing: root.sliding ? Curves.ease-drawer : Curves.ease-out;
+        duration: Motion.duration(root.sliding ? Flow.drawer : Flow.modal);
+        easing: root.sliding ? Motion.slide(root.showing, false) : Curves.ease-out;
     }
     // Read the scrim while hidden too, so its first opening starts at zero.
     private property <float> shade: root.showing && !root.page ? 1 : 0;
-    animate shade { duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.modal; easing: Curves.ease-out; }
+    animate shade { duration: Motion.duration(Flow.modal); easing: Curves.ease-out; }
     visible: shade > 0 || progress > 0 || showing;
     private property <string> selected-panel: showing ? Session.panel : "";
     changed selected-panel => {
@@ -251,14 +262,11 @@ export component Panels inherits Rectangle {
             font-size: !root.page && (root.drawer || (Session.panel == "Delete downloads?" && panel.width < 320px)) ? 20px : 22px;
             letter-spacing: -0.02 * self.font-size; font-weight: 600;
         }
-        scroll := Flickable {
+        scroll := ContentScroll {
             interactive: Session.setting == Setting.none;
             x: panel.pad - 4px; y: root.page ? 70px : root.settings ? 66px : 76px;
             width: parent.width - 2 * self.x; height: parent.height - self.y;
             content-width: self.width; content-height: max(self.height, contents.height + (root.page ? 40px : 28px));
-            changed content-height => {
-                if (root.settings) { scroll.content-y = clamp(scroll.content-y, scroll.height - scroll.content-height, 0px); }
-            }
             contents := VerticalLayout {
                 x: 4px; y: 0; width: scroll.width - 8px; height: self.preferred-height;
                 if root.settings: Settings {}
@@ -270,5 +278,6 @@ export component Panels inherits Rectangle {
             }
         }
         if Session.opened && (root.settings || Session.panel == "New download"): SettingsSheet { inset: panel.pad; }
+        if !root.showing: TouchArea {}
     }
 }

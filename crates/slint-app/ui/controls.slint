@@ -100,18 +100,31 @@ export component SheetHandle inherits TouchArea {
     in-out property <length> offset;
     callback dismissed;
     y: 0;
+    // The handle moves with the sheet. Keep the gesture in window
+    // coordinates so multiple events in one rendered frame cannot add up.
+    private property <length> origin;
+    private property <length> previous;
     private property <duration> last-time;
     private property <float> velocity;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            self.previous = self.absolute-position.y + self.mouse-y;
+            self.origin = self.previous - root.offset;
+            self.last-time = animation-tick();
+            self.velocity = 0;
+        }
+    }
     moved => {
         if (self.pressed) {
-            self.velocity = ((self.mouse-y - self.pressed-y)/1px) / max(1,(animation-tick() - self.last-time) / 1ms);
+            let finger = self.absolute-position.y + self.mouse-y;
+            self.velocity = ((finger - self.previous)/1px) / max(1,(animation-tick() - self.last-time) / 1ms);
             self.last-time = animation-tick();
-            root.offset = max(0px,root.offset + self.mouse-y - self.pressed-y);
+            self.previous = finger;
+            root.offset = clamp(finger - self.origin, 0px, root.sheet-height);
         }
     }
     changed pressed => {
-        if (self.pressed) { self.last-time = animation-tick(); self.velocity = 0; }
-        else {
+        if (!self.pressed) {
             if (root.offset > root.sheet-height * Curves.sheet-dismiss-ratio ||
                 (root.offset > 8px && self.velocity > Curves.sheet-fling-px-per-ms && animation-tick() - self.last-time < 80ms)) { root.dismissed(); }
             else { root.offset = 0px; }

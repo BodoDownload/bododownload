@@ -4,9 +4,11 @@ export struct Transfer {
     id: string, title: string, tail: string, extension: string, group: string, kind: string, state: string,
     received: string, request-mode: string, percent: int, amount: string, size: string, host: string, rate: string,
     remaining: string, short-remaining: string, error: string, expired: bool, selected: bool,
-    finished: string, location: string, category: string, folder: string, url: string, connections: int, weight: float,
-    top: float, phone-top: float, landed: bool, fraction: float, can-advance: bool,
+    finished: string, location: string, category: string, folder: string, url: string, connections: int,
+    top: float, phone-top: float, landed: bool, can-advance: bool,
 }
+
+export struct ProgressSegment { id: string, kind: string, state: string, weight: float, fraction: float }
 
 export struct Section {
     name: string, count: int, top: float, phone-top: float, selected: bool,
@@ -101,7 +103,7 @@ export global Session {
         root.act("menu", id);
     }
     in-out property <[Transfer]> rows;
-    in-out property <[Transfer]> bars;
+    in-out property <[ProgressSegment]> bars;
     in-out property <[Section]> groups;
     in-out property <[Filter]> filters;
     in-out property <bool> filtered;

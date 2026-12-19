@@ -10,7 +10,7 @@ The IDM workflow reference is its single main list, a prominent way to add a URL
 
 ## Visual system
 
-The full spec lives in [design/README.md](../design/README.md), with every value and the 19 themes in [design/tokens.json](../design/tokens.json). The app generates its tokens from that file and builds every control from the components in `src/lib/ui`; `/gallery.html` in `pnpm dev` shows them all.
+The full spec lives in [design/README.md](../design/README.md), with every value and the 19 themes in [design/tokens.json](../design/tokens.json). The installed apps share the Slint controls in `crates/slint-app/ui`. The browser preview uses `src/lib/ui` and has a gallery at `/gallery.html` in `pnpm dev`.
 
 | Role | Direction |
 | --- | --- |
@@ -20,9 +20,16 @@ The full spec lives in [design/README.md](../design/README.md), with every value
 | Typography | Geist for text, Geist Mono for figures, bundled with the app. Tabular figures for bytes, rates, and estimates. |
 | Icons | Tabler, bundled. Icons over text; every icon button has a name and a tooltip. |
 | Brand | The pixel octopus (Kambiz's goggles, lime ▼ in each lens) sits beside the time left. It turns grey in monochrome themes. |
-| Motion | Rows glide between sections (280 ms ease-in-out); sheets and drawers use the iOS drawer curve; toasts slide from the bottom. Reduced motion keeps fades only. Keyboard actions never animate. |
+| Motion | Rows glide between sections (280 ms ease-in-out). Sheets and drawers enter on the drawer curve and ease in and out on dismissal. Toasts slide from the bottom. Reduced motion keeps fades only. Keyboard actions never animate. |
 
 Nothing loads from the network: fonts, icons, and art ship inside the app.
+
+### Motion in the installed apps
+
+- Use [the shared motion components](../crates/slint-app/ui/motion.slint) for sheets, bottom bars, expanding sections and scroll bounds. Commit a selection immediately. Keep the outgoing content and its dimensions intact through the last visible frame. A drag follows the pointer in window coordinates.
+- Give each moving distance one owner. An expanding section controls its height and clips its content. Rows below it animate only their positions within the list. Keep the current scroll position whenever it still fits.
+- Use [the Slint model helpers](../crates/slint-app/src/models.rs) for recurring data refreshes. Match rows by stable identity, so progress updates preserve focus and running animations.
+- Sample intermediate frames with the Slint testing backend. [Settings](../crates/slint-app/tests/settings.rs) covers selection and reduced motion. [Transitions](../crates/slint-app/tests/transitions.rs) checks the selection bar, Undo and queue geometry. Run both with `cargo test --locked --manifest-path crates/slint-app/Cargo.toml --features production`.
 
 ## Main window
 

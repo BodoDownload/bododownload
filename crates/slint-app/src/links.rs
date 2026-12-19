@@ -1,7 +1,7 @@
 use crate::{platform, projection, App, Pending, Session};
 use bododownload_engine::{AddRequest, Engine};
-use slint::{ComponentHandle, Model, VecModel};
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use slint::{ComponentHandle, Model};
+use std::{cell::RefCell, time::Duration};
 
 pub(crate) fn valid(link: &str) -> bool {
     url::Url::parse(link).is_ok_and(|url| {
@@ -11,6 +11,16 @@ pub(crate) fn valid(link: &str) -> bool {
             && url.password().is_none()
     })
 }
+
+fn update_pending(s: &Session, rows: Vec<Pending>) {
+    crate::models::update(
+        s.get_pending(),
+        rows,
+        |a, b| a.id == b.id,
+        |m| s.set_pending(m),
+    );
+}
+
 fn add(app: &App, engine: Engine, id: String, url: String) {
     let s = app.global::<Session>();
     if !valid(&url) {
@@ -33,7 +43,7 @@ fn add(app: &App, engine: Engine, id: String, url: String) {
         .filter(|p| p.id != id.as_str())
         .collect();
     rows.insert(0, row);
-    s.set_pending(Rc::new(VecModel::from(rows)).into());
+    update_pending(&s, rows);
     if s.get_link().trim() == url {
         s.set_link("".into());
     }
@@ -65,7 +75,7 @@ fn add(app: &App, engine: Engine, id: String, url: String) {
                     Some(row)
                 })
                 .collect();
-            s.set_pending(Rc::new(VecModel::from(rows)).into());
+            update_pending(&s, rows);
             s.invoke_act("refresh".into(), "".into());
         });
     });
@@ -96,7 +106,7 @@ pub fn connect(app: &App, engine: Engine) {
                 add(&app, worker.clone(), id.to_string(), p.url.to_string());
             } else {
                 let rows: Vec<_> = s.get_pending().iter().filter(|r| r.id != id).collect();
-                s.set_pending(Rc::new(VecModel::from(rows)).into());
+                update_pending(&s, rows);
             }
         }
     });

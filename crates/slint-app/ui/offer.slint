@@ -1,3 +1,4 @@
+import { ContentScroll } from "motion.slint";
 import { Flow, Icons } from "flow.slint";
 import { Session } from "state.slint";
 import { FileConnections } from "settings-controls.slint";
@@ -16,7 +17,7 @@ export component BrowserOffer inherits Rectangle {
     Label { x: root.pad; y: 68px; text: "New download"; font-size: 22px; font-weight: 600; letter-spacing: -0.5px; }
     Action { x: parent.width - root.pad - 36px; y: 65px; icon: Icons.close; label: "Close"; base: Flow.fill;
         enabled: !Session.busy; clicked => { Session.browser("cancel"); } }
-    Flickable {
+    ContentScroll {
         x: root.pad - 2px; y: 112px; width: parent.width - 2 * self.x;
         height: parent.height - 194px; content-width: self.width;
         content-height: max(self.height, form.height + 4px);

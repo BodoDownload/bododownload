@@ -1,4 +1,5 @@
-import { Flow, Icons, Curves } from "flow.slint";
+import { ContentScroll, SheetLayer } from "motion.slint";
+import { Flow, Icons } from "flow.slint";
 import { Session, Setting } from "state.slint";
 import { ThemePicker } from "themes.slint";
 import { Devices } from "devices.slint";
@@ -165,44 +166,31 @@ component BrowserExtension inherits VerticalLayout {
         changed has-focus => { if (self.has-focus) { self.select-all(); } } }
 }
 
-export component SettingsSheet inherits Rectangle {
+export component SettingsSheet inherits SheetLayer {
     in property <length> inset;
     in property <length> sheet-width: self.width;
     private property <Setting> active: Session.setting;
     // Keep the outgoing content in place until it has slid out of view.
     private property <Setting> kind: active;
-    private property <bool> showing: active != Setting.none;
-    private property <float> progress: showing ? 1 : 0;
-    private property <length> offset;
+    showing: active != Setting.none;
     private property <bool> numeric: kind == Setting.downloads || kind == Setting.connections ||
         kind == Setting.file-connections || kind == Setting.speed;
     private property <string> note: kind == Setting.downloads ? "Other downloads wait in Up next." :
         kind == Setting.connections ? "Applies to new downloads. Servers may allow fewer connections." :
         kind == Setting.file-connections ? "Only for this download." :
         kind == Setting.speed ? "Shared across all downloads." : "";
-    animate progress {
-        duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : root.showing ? Flow.sheet : Flow.modal;
-        easing: Curves.ease-drawer;
-    }
-    animate offset { duration: grab.pressed || Flow.reduced ? 0ms : Flow.sheet; easing: Curves.ease-drawer; }
     changed active => {
         if (root.showing) {
             root.kind = root.active;
-            root.offset = 0px;
             scroll.content-y = 0px;
             if (!root.numeric || Session.mobile-storage || Flow.phone) { close.focus(); }
         }
     }
-    visible: progress > 0 || showing;
-    Rectangle {
-        background: #0000005c;
-        opacity: root.progress * clamp(1 - root.offset / sheet.height, 0, 1);
-        TouchArea { clicked => { if (root.showing) { Session.dismiss(); } } }
-    }
+    scrim: #0000005c; sheet-height: sheet.height; dragging: grab.pressed;
     sheet := Rectangle {
         width: root.sheet-width;
         height: min(parent.height, scroll.y + body.height + 22px);
-        y: parent.height - self.height * (Flow.reduced ? 1 : root.progress) + root.offset * root.progress;
+        y: root.sheet-y;
         opacity: Flow.reduced ? root.progress : 1;
         background: SettingsStyle.paper;
         border-radius: 23px; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
@@ -228,19 +216,14 @@ export component SettingsSheet inherits Rectangle {
             x: parent.width - root.inset - self.width; y: 18px;
             height: Flow.phone || Session.mobile-storage ? 44px : 36px;
             label: "Close " + title.text; tip: ""; base: Flow.fill;
-            icon: Icons.close; icon-size: 16px; enabled: root.showing;
+            icon: Icons.close; icon-size: 16px; enabled: root.showing; opacity: 1;
             clicked => { Session.dismiss(); }
         }
-        scroll := Flickable {
+        scroll := ContentScroll {
             x: root.inset; y: description.y + description.height + 16px;
             width: parent.width - 2 * self.x; height: max(0px, parent.height - self.y);
             content-width: self.width; content-height: max(self.height, body.height + 22px);
-            function fit() {
-                let end = self.height - self.content-height;
-                self.content-y = root.numeric ? end : clamp(self.content-y, end, 0px);
-            }
-            changed height => { self.fit(); }
-            changed content-height => { self.fit(); }
+            align-end: root.numeric;
             body := VerticalLayout {
                 x: 0; y: 0; width: scroll.width; height: self.preferred-height;
                 if root.visible && root.numeric: NumberSetting { kind: root.kind; }
@@ -258,6 +241,4 @@ export component SettingsSheet inherits Rectangle {
             }
         }
     }
-    // An outgoing sheet must not accept another selection or dismiss its parent.
-    if !showing: TouchArea {}
 }

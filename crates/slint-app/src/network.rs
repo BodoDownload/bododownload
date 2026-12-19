@@ -415,7 +415,12 @@ async fn check_device(net: Arc<Network>, id: String) {
         if let Some(peer) = peers.iter_mut().find(|p| p.outgoing && p.id == id.as_str()) {
             peer.available = available.into();
             peer.problem = problem.into();
-            s.set_peers(peers.as_slice().into());
+            crate::models::update(
+                s.get_peers(),
+                peers,
+                |a, b| a.id == b.id,
+                |m| s.set_peers(m),
+            );
         }
     });
 }
@@ -446,7 +451,12 @@ fn show(s: &Session, (devices, incoming, jobs, enabled, folder): View) {
             peer.problem = last.problem;
         }
     }
-    s.set_targets(peers.as_slice().into());
+    crate::models::update(
+        s.get_targets(),
+        peers.clone(),
+        |a, b| a.id == b.id,
+        |m| s.set_targets(m),
+    );
     for peer in incoming {
         if !devices
             .iter()
@@ -474,7 +484,12 @@ fn show(s: &Session, (devices, incoming, jobs, enabled, folder): View) {
             });
         }
     }
-    s.set_peers(peers.as_slice().into());
+    crate::models::update(
+        s.get_peers(),
+        peers,
+        |a, b| a.id == b.id,
+        |m| s.set_peers(m),
+    );
     s.set_receiving(enabled);
     s.set_receive_folder(folder.to_string_lossy().as_ref().into());
     s.set_track_sent(jobs.iter().any(|job| !ended(&job.last)));
@@ -500,7 +515,7 @@ fn show(s: &Session, (devices, incoming, jobs, enabled, folder): View) {
             }
         })
         .collect();
-    s.set_sent(sent.as_slice().into());
+    crate::models::update(s.get_sent(), sent, |a, b| a.id == b.id, |m| s.set_sent(m));
 }
 pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
     let directory = state.join("lan");

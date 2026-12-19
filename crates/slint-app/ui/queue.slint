@@ -1,3 +1,4 @@
+import { Reveal } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session, Transfer, Section } from "state.slint";
 import { FilenameTip, Label, Action, Glyph, Tile, Pill, Filename } from "controls.slint";
@@ -298,51 +299,58 @@ component Placeholder inherits Rectangle {
 }
 
 export component Queue inherits Rectangle {
-    out property <length> pending-height: Session.pending.length * (Flow.phone ? 74px : 80px) +
-        (limit.visible ? limit.height + 12px : 0px);
-    animate pending-height { duration: Session.swapping || Flow.reduced ? 0ms : Flow.row-enter; easing: Curves.ease-out; }
+    out property <length> pending-height: links.height + limit-slot.height;
     height: pending-height + (Session.rows.length == 0 ? Session.sent.length > 0 || Session.pending.length > 0 ? 0px : 248px :
         (Flow.phone ? Session.phone-height : Session.list-height) * 1px);
-    for link[i] in Session.pending: Rectangle {
-        private property <bool> fresh: true;
-        Timer { running: parent.fresh; interval: 1ms; triggered => { parent.fresh = false; } }
-        opacity: fresh && !Session.swapping ? 0 : 1;
-        animate opacity { duration: Flow.reduced ? Flow.fade : Flow.row-enter; easing: Curves.ease-out; }
-        y: i * (self.height + 8px); height: Flow.phone ? 66px : 72px;
-        private property <bool> failed: link.error != "";
-        backdrop-blur: Flow.t.glass;
-        background: failed ? Flow.t.tint : Flow.t.surface; border-radius: Flow.phone ? 18px : 20px;
-        accessible-role: list-item;
-        accessible-label: failed ? link.error : "Reading link";
-        if !failed: Placeholder { x: 14px; width: 40px; height: 40px; }
-        if !failed: Placeholder { x: 66px; y: 16px; width: (parent.width - 90px) * 0.58; height: 14px; }
-        if failed: Glyph { x: 22px; source: Icons.link-off; colorize: Flow.t.danger-ink; }
-        if failed: Label { x: 62px; y: 10px; width: parent.width - 178px;
-            text: "Couldn’t add this link"; font-weight: 600; color: Flow.t.danger-ink; }
-        Meta { x: 64px; y: 34px; width: parent.width - (link.error != "" ? 178px : 82px);
-            text: link.error == "" ? link.host + " · reading link…" : link.error; }
-        if failed: Pill { x: parent.width - 112px; width: 62px; caption: "Retry";
-            clicked => { Session.pending-action("retry",link.id); } }
-        if failed: Action { x: parent.width - 44px; icon: Icons.close; label: "Dismiss";
-            clicked => { Session.pending-action("dismiss",link.id); } }
+    links := Reveal {
+        y: 0; extent: Session.pending.length * (Flow.phone ? 74px : 80px);
+        fade: false;
+        for link[i] in Session.pending: Rectangle {
+            private property <bool> fresh: true;
+            Timer { running: parent.fresh; interval: 1ms; triggered => { parent.fresh = false; } }
+            opacity: fresh && !Session.swapping ? 0 : 1;
+            animate opacity { duration: Flow.reduced ? Flow.fade : Flow.row-enter; easing: Curves.ease-out; }
+            y: i * (self.height + 8px); height: Flow.phone ? 66px : 72px;
+            private property <bool> failed: link.error != "";
+            backdrop-blur: Flow.t.glass;
+            background: failed ? Flow.t.tint : Flow.t.surface; border-radius: Flow.phone ? 18px : 20px;
+            accessible-role: list-item;
+            accessible-label: failed ? link.error : "Reading link";
+            if !failed: Placeholder { x: 14px; width: 40px; height: 40px; }
+            if !failed: Placeholder { x: 66px; y: 16px; width: (parent.width - 90px) * 0.58; height: 14px; }
+            if failed: Glyph { x: 22px; source: Icons.link-off; colorize: Flow.t.danger-ink; }
+            if failed: Label { x: 62px; y: 10px; width: parent.width - 178px;
+                text: "Couldn’t add this link"; font-weight: 600; color: Flow.t.danger-ink; }
+            Meta { x: 64px; y: 34px; width: parent.width - (link.error != "" ? 178px : 82px);
+                text: link.error == "" ? link.host + " · reading link…" : link.error; }
+            if failed: Pill { x: parent.width - 112px; width: 62px; caption: "Retry";
+                clicked => { Session.pending-action("retry",link.id); } }
+            if failed: Action { x: parent.width - 44px; icon: Icons.close; label: "Dismiss";
+                clicked => { Session.pending-action("dismiss",link.id); } }
+        }
     }
-    limit := PickerRow {
-        visible: Flow.phone && Session.active > 0;
-        y: root.pending-height - self.height - 12px;
-        kind: downloads; icon: Icons.layers; value: Session.limit;
+    limit-slot := Reveal {
+        y: links.height; extent: limit.height + 12px;
+        expanded: Flow.phone && Session.active > 0;
+        limit := PickerRow { y: 0; kind: downloads; icon: Icons.layers; value: Session.limit; }
     }
-    for group in Session.groups: Group {
-        section: group; y: root.pending-height + (Flow.phone ? group.phone-top : group.top) * 1px;
-        animate y { duration: Session.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
-    }
-    for row in (Session.ready ? [] : Session.rows): Row {
-        item: row; y: root.pending-height + (Flow.phone ? row.phone-top : row.top) * 1px;
-        animate y { duration: Session.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
-    }
-    for row in Session.leaving: Row {
-        item: row; exiting: true;
-        y: root.pending-height + (Flow.phone ? row.phone-top : row.top) * 1px;
-        TouchArea {}
+    // The origin follows expanding space above the list. Animate only
+    // changes of position within the list, never the origin a second time.
+    Rectangle {
+        y: root.pending-height; height: parent.height - self.y;
+        for group in Session.groups: Group {
+            section: group; y: (Flow.phone ? group.phone-top : group.top) * 1px;
+            animate y { duration: Session.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
+        }
+        for row in (Session.ready ? [] : Session.rows): Row {
+            item: row; y: (Flow.phone ? row.phone-top : row.top) * 1px;
+            animate y { duration: Session.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
+        }
+        for row in Session.leaving: Row {
+            item: row; exiting: true;
+            y: (Flow.phone ? row.phone-top : row.top) * 1px;
+            TouchArea {}
+        }
     }
     Timer {
         running: Session.leaving.length > 0; interval: (Flow.reduced ? Flow.fade : Flow.row-enter) + 16ms;

@@ -119,30 +119,6 @@ export component SheetHandle inherits TouchArea {
     }
 }
 
-export component Stepper inherits Rectangle {
-    in property <string> title;
-    in property <string> control-label: title;
-    in property <bool> large;
-    private property <length> button: large ? 44px : 28px;
-    in property <int> value;
-    in property <int> least: 1;
-    in property <int> most: 20;
-    callback change(int);
-    height: large ? button : title == "" ? 34px : 36px;
-    width: large ? 2 * button + 34px : title == "" ? 100px : 161px;
-    background: Flow.fill; border-radius: self.height / 2;
-    Label { x: 12px; width: parent.width - 110px > 0px ? parent.width - 110px : 0px;
-        text: root.title; color: Flow.t.secondary; height: parent.height; font-size: 13px; }
-    Action { x: value-label.x - self.width - (root.large ? 0px : 2px); height: root.button; icon-size: 16px; icon: Icons.minus;
-        label: "Decrease " + root.control-label; enabled: root.value > root.least;
-        clicked => { root.change(root.value - 1); } }
-    value-label := Label { x: plus.x - self.width - (root.large ? 0px : 2px); width: 34px; height: parent.height; font-weight: 600;
-        font-family: "Geist Tabular"; horizontal-alignment: center; text: root.value == 0 ? "∞" : root.value; }
-    plus := Action { x: parent.width - self.width - (root.large ? 0px : 3px); height: root.button; icon-size: 16px; icon: Icons.plus;
-        label: "Increase " + root.control-label; enabled: root.value < root.most;
-        clicked => { root.change(root.value + 1); } }
-}
-
 export component Field inherits Rectangle {
     in-out property <string> value;
     in property <string> hint;

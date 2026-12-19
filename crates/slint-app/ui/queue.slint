@@ -1,6 +1,7 @@
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session, Transfer, Section } from "state.slint";
-import { FilenameTip, Label, Action, Glyph, Stepper, Tile, Pill, Filename } from "controls.slint";
+import { FilenameTip, Label, Action, Glyph, Tile, Pill, Filename } from "controls.slint";
+import { PickerRow } from "settings-controls.slint";
 
 component Group inherits Rectangle {
     in property <Section> section;
@@ -20,12 +21,9 @@ component Group inherits Rectangle {
     }
     Label { x: 36px + name.preferred-width; font-family: "Geist Tabular"; text: root.section.count;
         font-size: 13px; height: parent.height; font-weight: 600; color: Flow.t.mute; }
-    if section.name == "Downloading": Stepper {
-        background: Flow.wall-fill;
-        x: parent.width - self.width;
-        title: parent.width < 300px ? "" : "At once";
-        value: Session.limit;
-        change(n) => { Session.act("limit", n); }
+    if !Flow.phone && section.name == "Downloading": PickerRow {
+        x: parent.width - self.width; width: 248px; height: parent.height;
+        kind: downloads; icon: Icons.layers; value: Session.limit;
     }
     if section.name == "Up next": Action {
         x: parent.width - self.width; icon: Session.held ? Icons.play : Icons.hold;
@@ -300,7 +298,8 @@ component Placeholder inherits Rectangle {
 }
 
 export component Queue inherits Rectangle {
-    out property <length> pending-height: Session.pending.length * (Flow.phone ? 74px : 80px);
+    out property <length> pending-height: Session.pending.length * (Flow.phone ? 74px : 80px) +
+        (limit.visible ? limit.height + 12px : 0px);
     animate pending-height { duration: Session.swapping || Flow.reduced ? 0ms : Flow.row-enter; easing: Curves.ease-out; }
     height: pending-height + (Session.rows.length == 0 ? Session.sent.length > 0 || Session.pending.length > 0 ? 0px : 248px :
         (Flow.phone ? Session.phone-height : Session.list-height) * 1px);
@@ -326,6 +325,11 @@ export component Queue inherits Rectangle {
             clicked => { Session.pending-action("retry",link.id); } }
         if failed: Action { x: parent.width - 44px; icon: Icons.close; label: "Dismiss";
             clicked => { Session.pending-action("dismiss",link.id); } }
+    }
+    limit := PickerRow {
+        visible: Flow.phone && Session.active > 0;
+        y: root.pending-height - self.height - 12px;
+        kind: downloads; icon: Icons.layers; value: Session.limit;
     }
     for group in Session.groups: Group {
         section: group; y: root.pending-height + (Flow.phone ? group.phone-top : group.top) * 1px;

@@ -6,6 +6,7 @@ import { Queue } from "queue.slint";
 import { Ready } from "ready.slint";
 import { SentJobs } from "devices.slint";
 import { Panels } from "panels.slint";
+import { SettingsSheet } from "settings.slint";
 import { BrowserOffer } from "offer.slint";
 import { UpdatePrompt } from "update.slint";
 import { Commands } from "commands.slint";
@@ -55,11 +56,16 @@ export component App inherits Window {
     if Session.compact: FocusScope {
         init => { self.focus(); }
         key-pressed(event) => {
+            if (Session.setting != Setting.none) {
+                if (event.text == Key.Escape) { Session.cancel-setting(); return accept; }
+                return reject;
+            }
             if (event.text == Key.Escape) { Session.browser("cancel"); return accept; }
             if (event.text == Key.Return) { Session.browser("accept"); return accept; }
             return reject;
         }
         BrowserOffer {}
+        SettingsSheet { inset: 20px; }
     }
     keys := FocusScope {
         visible: !Session.compact;
@@ -76,7 +82,7 @@ export component App inherits Window {
                 else { Session.act("clear",""); }
                 return accept;
             }
-            if (Session.opened) { return reject; }
+            if (Session.opened || Session.setting != Setting.none) { return reject; }
             if (event.modifiers.control) {
                 if (event.text == "a") { Session.act("select-all",""); return accept; }
                 if (event.text == "n") { Session.options(); return accept; }
@@ -124,7 +130,7 @@ export component App inherits Window {
                 }
             }
             scroll := Flickable {
-                interactive: !Session.dragging;
+                interactive: !Session.dragging && Session.setting == Setting.none;
                 property <length> top-edge: parent.bar-height;
                 y: 0px; height: parent.height;
                 width: parent.width; content-width: self.width;
@@ -160,6 +166,7 @@ export component App inherits Window {
             }
             selection := Rectangle {
                 private property <float> progress: Session.chosen > 0 ? 1 : 0;
+                private property <length> edge: self.width - pause.width - resume.width < 220px ? 0px : 7px;
                 animate progress { duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : Flow.toast; easing: Curves.ease-toast; }
                 visible: progress > 0; opacity: progress;
                 width: min(400px, parent.width - 28px, 230px + (Session.selected-pause ? 44px : 0px) + (Session.selected-resume ? 44px : 0px));
@@ -167,17 +174,23 @@ export component App inherits Window {
                 y: parent.height - self.height - (Flow.phone ? 14px : 28px) + (Flow.reduced ? 0px : (1 - progress) * 1.4 * self.height);
                 border-radius: 31px; background: Flow.t.chrome;
                 drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047;
-                Action { x: 7px; tint: Flow.t.on-chrome; height: 44px; label: "Clear selection"; icon: Icons.close;
+                clear := Action { x: parent.edge; tint: Flow.t.on-chrome; height: 44px; label: "Clear selection"; icon: Icons.close;
                     clicked => { Session.act("clear",""); } }
-                Action { x: 53px; width: pause.x - 55px; height: 44px; icon: Icons.select-all; tint: Flow.t.on-chrome;
-                    tabular: true; caption: Session.chosen + " selected"; label: "Select all"; clicked => { Session.act("select-all",""); } }
+                Label {
+                    x: clear.x + clear.width; width: all.x - self.x; height: 44px;
+                    horizontal-alignment: center; wrap: word-wrap;
+                    font-family: "Geist Tabular"; font-weight: 600; font-size: self.width < 80px ? 12px : 14px;
+                    color: Flow.t.on-chrome; text: Session.chosen + " selected";
+                }
+                all := Action { x: pause.x - self.width; height: 44px; icon: Icons.select-all; tint: Flow.t.on-chrome;
+                    label: "Select all"; clicked => { Session.act("select-all",""); } }
                 pause := Action { x: resume.x - self.width; width: Session.selected-pause ? 44px : 0px; visible: Session.selected-pause;
                     height: 44px; label: "Pause selected"; icon: Icons.pause; tint: Flow.t.on-chrome;
                     clicked => { Session.act("pause-selected",""); } }
                 resume := Action { x: remove.x - self.width; width: Session.selected-resume ? 44px : 0px; visible: Session.selected-resume;
                     height: 44px; label: "Resume selected"; icon: Icons.play; tint: Flow.t.on-chrome;
                     clicked => { Session.act("resume-selected",""); } }
-                remove := Action { x: parent.width - 51px; height: 44px; label: "Delete selected"; icon: Icons.trash;
+                remove := Action { x: parent.width - self.width - parent.edge; height: 44px; label: "Delete selected"; icon: Icons.trash;
                     tint: Flow.t.on-chrome; clicked => { Session.act("delete",""); } }
             }
             Rectangle {
@@ -191,6 +204,10 @@ export component App inherits Window {
             }
             Panels {}
             Commands {}
+            if !Session.opened && !Session.compact: SettingsSheet {
+                inset: Flow.phone ? 16px : 24px;
+                sheet-width: Flow.phone ? self.width : min(self.width, 420px);
+            }
             toast := Rectangle {
                 private property <string> content;
                 private property <string> message: Session.message;

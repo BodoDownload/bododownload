@@ -332,7 +332,9 @@ pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event
                         s.set_release_version("".into());
                     }
                 }
-                "back" if s.get_opened() => s.invoke_dismiss(),
+                "back" if s.get_opened() || s.get_setting() != crate::Setting::None => {
+                    s.invoke_dismiss()
+                }
                 "back" if s.get_chosen() > 0 => s.invoke_act("clear".into(), "".into()),
                 "back" if s.get_ready() => s.invoke_tab(false),
                 "back" => dispatch("background", ""),

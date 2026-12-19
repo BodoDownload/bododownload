@@ -14,25 +14,22 @@ pub fn actions(item: &Transfer, rows: &[Transfer], phone: bool, mobile: bool) ->
     let can_pause =
         |row: &Transfer| matches!(row.state.as_str(), "Downloading" | "Queued" | "Preparing");
     if !phone && item.selected && count > 1 {
-        if selected.iter().any(|r| can_pause(r)) {
-            add(
-                "pause-selected",
-                &format!("Pause {count} downloads"),
-                "Space",
-            );
-        }
-        if selected
+        let pause = selected.iter().filter(|r| can_pause(r)).count();
+        let resume = selected
             .iter()
-            .any(|r| matches!(r.state.as_str(), "Paused" | "Failed"))
-        {
-            add(
-                "resume-selected",
-                &format!("Resume {count} downloads"),
-                "Space",
-            );
+            .filter(|r| matches!(r.state.as_str(), "Paused" | "Failed"))
+            .count();
+        for (key, verb, n) in [
+            ("pause-selected", "Pause", pause),
+            ("resume-selected", "Resume", resume),
+        ] {
+            if n > 0 {
+                let noun = if n == 1 { "download" } else { "downloads" };
+                add(key, &format!("{verb} {n} {noun}"), "");
+            }
         }
         add("clear", "Clear selection", "Esc");
-        add("delete", &format!("Delete {count} downloads…"), "⌫");
+        add("delete", &format!("Remove {count} downloads…"), "⌫");
         return list;
     }
     if phone {
@@ -66,7 +63,7 @@ pub fn actions(item: &Transfer, rows: &[Transfer], phone: bool, mobile: bool) ->
             }
         }
     }
-    add("copy", if phone { "Link" } else { "Copy link" }, "");
+    add("copy", "Copy link", "");
     add("details", "Details", "");
     if !phone {
         add(
@@ -77,4 +74,29 @@ pub fn actions(item: &Transfer, rows: &[Transfer], phone: bool, mobile: bool) ->
     }
     add("delete", if phone { "Delete" } else { "Delete…" }, "⌫");
     list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mixed_selection_counts_only_eligible_downloads() {
+        let rows = ["Downloading", "Paused", "Completed", "Queued"].map(|state| Transfer {
+            state: state.into(),
+            selected: true,
+            ..Default::default()
+        });
+        let menu = actions(&rows[0], &rows, false, false);
+        assert_eq!(menu[0].label, "Pause 2 downloads");
+        assert_eq!(menu[1].label, "Resume 1 download");
+        assert_eq!(menu[3].label, "Remove 4 downloads…");
+        assert!(menu.iter().all(|a| a.shortcut != "Space"));
+        let menu = actions(&rows[0], &rows[..2], false, false);
+        assert_eq!(menu[0].label, "Pause 1 download");
+        assert_eq!(menu[1].label, "Resume 1 download");
+        assert!(actions(&rows[0], &rows, true, true)
+            .iter()
+            .any(|a| a.label == "Copy link"));
+    }
 }

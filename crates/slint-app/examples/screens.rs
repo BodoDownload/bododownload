@@ -85,6 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     s.set_limit(3);
     s.set_complete(page.complete);
     s.set_pausable(page.can_pause);
+    s.set_resumable(page.can_resume);
     s.set_ready(ready);
     s.set_headline(page.headline.into());
     s.set_headline_em(page.em);

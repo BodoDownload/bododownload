@@ -100,7 +100,8 @@ export component Commands inherits Rectangle {
                 Glyph {
                     colorize: action.key == "delete" ? Flow.t.danger-ink : Flow.t.ink;
                     size: Flow.phone ? 20px : 17px;
-                    source: action.key == "pause" || action.key == "pause-selected" ? Icons.pause :
+                    source: action.key == "clear" ? Icons.cancel :
+                        action.key == "pause" || action.key == "pause-selected" ? Icons.pause :
                         action.key == "resume" || action.key == "resume-selected" ? (action.label == "Retry" ? Icons.retry : Icons.play) :
                         action.key == "fresh" ? Icons.link : action.key == "delete" ? Icons.trash :
                         action.key == "front" ? Icons.to-front : action.key == "back" ? Icons.to-back :

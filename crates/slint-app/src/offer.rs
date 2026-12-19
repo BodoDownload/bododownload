@@ -110,6 +110,7 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
         countdown(&s);
         return;
     }
+    s.invoke_cancel_setting();
     s.set_offer_id("".into());
     if let Some(offer) = inbox.next() {
         let theme = card.global::<Flow>();

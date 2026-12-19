@@ -190,6 +190,11 @@ fn held_queue_to_ready_and_undo() {
             assert_eq!(s.get_rows().row_data(0).unwrap().state, "Paused");
             s.invoke_act("resume".into(), row.id.clone());
             assert_eq!(s.get_rows().row_data(0).unwrap().state, "Queued");
+            s.invoke_act("pause-all".into(), "".into());
+            assert!(s.get_resumable());
+            s.invoke_act("resume-paused".into(), "".into());
+            assert!(!s.get_resumable());
+            assert_eq!(s.get_rows().row_data(0).unwrap().state, "Queued");
             started = true;
             s.invoke_act("hold".into(), "".into());
             return;
@@ -219,6 +224,7 @@ fn held_queue_to_ready_and_undo() {
         s.invoke_act("delete".into(), row.id);
         s.invoke_act("confirm".into(), "".into());
         assert!(s.get_undo());
+        assert_eq!(s.get_message(), "Removed 1 download");
         assert_eq!(s.get_total(), 0);
         s.invoke_act("undo".into(), "".into());
         assert_eq!(s.get_complete(), 1);

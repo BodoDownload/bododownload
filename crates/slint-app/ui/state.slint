@@ -16,7 +16,7 @@ export struct Command { key: string, label: string, shortcut: string }
 export struct Pending {id: string, url: string, host: string, error: string}
 export struct Peer { id: string, name: string, address: string, outgoing: bool, phone: bool, mutual: bool, available: string, problem: string }
 export struct Sent { id: string, title: string, note: string, percent: float }
-export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices }
+export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, download-on, sort-by }
 
 export global Session {
     pure callback artwork(Transfer) -> [image];
@@ -59,7 +59,7 @@ export global Session {
     in-out property <string> offer-url;
     in-out property <string> shared-link;
     public function open-shared() {
-        if (!root.opened && !root.busy && root.shared-link != "") {
+        if (!root.opened && root.setting == Setting.none && !root.busy && root.shared-link != "") {
             root.link = root.shared-link;
             root.shared-link = "";
             root.options();
@@ -168,6 +168,7 @@ export global Session {
         root.cancel-setting();
         if (kind == Setting.downloads && n != root.limit) { root.act("limit", n); }
         if (kind == Setting.speed && n != root.speed-limit) { root.act("speed", n); }
+        if (kind == Setting.file-connections) { root.streams = round(n); }
         if (kind == Setting.connections && n != root.connections) {
             root.connections = round(n);
             root.settings-changed();
@@ -250,17 +251,17 @@ export global Session {
         root.opened = true;
     }
     public function dismiss() {
+        if (root.setting != Setting.none) {
+            if (root.setting-draft > 0) { root.choose-number(root.setting-draft); }
+            else { root.cancel-setting(); }
+            return;
+        }
         if (root.busy) { return; }
         if (root.panel == "Pair a device" || root.panel == "Remove device?") {
             root.invite = ""; root.show-code = false; root.code = "";
             root.panel = "Settings";
             root.setting = Setting.devices;
             root.tooltip = "";
-            return;
-        }
-        if (root.panel == "Settings" && root.setting != Setting.none) {
-            if (root.setting-draft > 0) { root.choose-number(root.setting-draft); }
-            else { root.cancel-setting(); }
             return;
         }
         root.close-panel();

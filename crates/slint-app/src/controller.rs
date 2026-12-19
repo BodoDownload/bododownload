@@ -35,6 +35,16 @@ struct Removal {
     files: bool,
 }
 
+impl Removal {
+    fn verb(&self) -> &'static str {
+        if self.files {
+            "Deleted"
+        } else {
+            "Removed"
+        }
+    }
+}
+
 struct Controller {
     engine: Engine,
     view: View,
@@ -80,7 +90,8 @@ impl Controller {
     fn notify(&self, app: &App, message: &str) {
         let s = app.global::<Session>();
         if s.get_undo() {
-            s.set_message(format!("{message} · Deleted {}", self.pending.ids.len()).into());
+            let action = self.pending.verb();
+            s.set_message(format!("{message} · {action} {}", self.pending.ids.len()).into());
             return;
         }
         s.set_message(message.into());
@@ -398,7 +409,8 @@ impl Controller {
         let count = pending.ids.len();
         s.set_message(
             format!(
-                "Deleted {count} download{}",
+                "{} {count} download{}",
+                pending.verb(),
                 if count == 1 { "" } else { "s" }
             )
             .into(),
@@ -539,6 +551,15 @@ impl Controller {
             }
             "resume" => {
                 self.engine.resume(id)?;
+            }
+            "resume-paused" => {
+                // The desktop toolbar resumes paused transfers without retrying failures.
+                for d in self.engine.list() {
+                    if d.state == State::Paused && !self.pending.ids.contains(&d.id) {
+                        self.engine.resume(&d.id)?;
+                    }
+                }
+                self.view.selected.clear();
             }
             "pause-all" | "resume-all" | "pause-selected" | "resume-selected" | "toggle-bulk" => {
                 let targets: Vec<_> = self

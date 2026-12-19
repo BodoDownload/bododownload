@@ -1,6 +1,6 @@
 //! Drive the actual drawer and phone pages using the controls' accessible labels.
 #![cfg(debug_assertions)]
-use bododownload_slint::{App, Flow, Session, Setting};
+use bododownload_slint::{App, Flow, Peer, Section, Session, Setting, Transfer};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -29,6 +29,7 @@ fn settings_controls_and_back_navigation() {
         match cmd.as_str() {
             "limit" => s.set_limit(value.parse().unwrap()),
             "speed" => s.set_speed_limit(value.parse().unwrap()),
+            "filter" | "pause-all" | "resume-paused" => (),
             _ => panic!("Unexpected action {cmd}"),
         }
         log.borrow_mut().push((cmd.to_string(), value.to_string()));
@@ -254,4 +255,144 @@ fn settings_controls_and_back_navigation() {
         click(if mobile { "Back" } else { "Close" });
         assert!(!s.get_opened());
     }
+
+    // The queue and the form reuse these sheets without opening Settings.
+    s.set_groups(
+        [Section {
+            name: "Downloading".into(),
+            count: 2,
+            ..Default::default()
+        }]
+        .as_slice()
+        .into(),
+    );
+    s.set_total(2);
+    s.set_active(2);
+    s.set_list_height(190.);
+    s.set_phone_height(180.);
+    s.set_targets(
+        [Peer {
+            id: "phone".into(),
+            name: "Design studio Android phone - 02".into(),
+            phone: true,
+            outgoing: true,
+            ..Default::default()
+        }]
+        .as_slice()
+        .into(),
+    );
+    for (width, mobile) in [(1200., false), (320., true)] {
+        s.set_mobile_storage(mobile);
+        app.window().set_size(LogicalSize::new(width, 760.));
+        settle();
+        if !mobile {
+            let spot = center("Pause all");
+            click("Pause all");
+            assert_eq!(actions.borrow().last().unwrap().0, "pause-all");
+            s.set_active(0);
+            s.set_resumable(true);
+            settle();
+            assert_eq!(spot, center("Resume all"));
+            click("Resume all");
+            assert_eq!(actions.borrow().last().unwrap().0, "resume-paused");
+            s.set_active(2);
+        }
+        s.set_limit(3);
+        settle();
+        click("Downloads at once");
+        assert_eq!(s.get_setting(), Setting::Downloads);
+        click("4");
+        assert_eq!(s.get_limit(), 4);
+        assert!(!s.get_opened());
+        s.set_connections(8);
+        s.invoke_options();
+        settle();
+        click("Download on");
+        click("Design studio Android phone - 02");
+        assert_eq!(s.get_target(), "phone");
+        assert!(s.get_opened());
+        click("Download on");
+        click(if mobile {
+            "This device"
+        } else {
+            "This computer"
+        });
+        assert!(s.get_target().is_empty());
+        click("Download options");
+        click("Connections");
+        click("16");
+        assert_eq!(s.get_streams(), 16);
+        assert_eq!(s.get_connections(), 8);
+        click("Connections");
+        click("Custom Connections");
+        key("3".into());
+        key("2".into());
+        s.invoke_dismiss();
+        settle();
+        assert_eq!(s.get_streams(), 32);
+        assert_eq!(s.get_connections(), 8);
+        assert!(s.get_opened());
+        s.invoke_dismiss();
+        settle();
+    }
+    s.set_complete(1);
+    s.set_ready(true);
+    settle();
+    for (choice, field, desc) in [
+        ("Name, A–Z", "Name", false),
+        ("Name, Z–A", "Name", true),
+        ("Smallest first", "Size", false),
+        ("Largest first", "Size", true),
+        ("Oldest first", "Finished", false),
+        ("Newest first", "Finished", true),
+    ] {
+        click("Sort by");
+        click(choice);
+        assert_eq!(s.get_sort(), field);
+        assert_eq!(s.get_descending(), desc);
+        assert_eq!(s.get_setting(), Setting::None);
+        assert_eq!(actions.borrow().last().unwrap().0, "filter");
+    }
+    s.set_detail(Transfer {
+        state: "Failed".into(),
+        ..Default::default()
+    });
+    s.invoke_show("Details".into());
+    settle();
+    center("Retry");
+    s.set_deleting(1);
+    s.invoke_show("Delete downloads?".into());
+    settle();
+    center("Remove");
+    click("Also delete the files");
+    center("Delete file");
+    s.set_deleting(2);
+    settle();
+    center("Delete files");
+    s.invoke_dismiss();
+    settle();
+
+    // Enter/Escape in the browser sheet must never accept or cancel the offer.
+    s.set_mobile_storage(false);
+    s.set_compact(true);
+    s.set_more_options(true);
+    s.set_streams(8);
+    app.window().set_size(LogicalSize::new(420., 644.));
+    settle();
+    actions.borrow_mut().clear();
+    click("Connections");
+    key("5".into());
+    assert_eq!(s.get_setting_draft(), 5.);
+    key(Key::Escape.into());
+    settle();
+    assert_eq!(s.get_setting(), Setting::None);
+    assert_eq!(s.get_streams(), 8);
+    click("Connections");
+    key("3".into());
+    key("2".into());
+    key(Key::Return.into());
+    settle();
+    assert_eq!(s.get_streams(), 32);
+    assert_eq!(s.get_setting(), Setting::None);
+    assert!(actions.borrow().is_empty());
 }

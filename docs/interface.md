@@ -26,20 +26,21 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 
 ## Main window
 
-- **Top bar** holds the Downloads and Ready tabs with counts, plus Pause all, Select all, and Settings.
+- **Top bar** holds the Downloads and Ready tabs with counts, plus Select all and Settings. When all active downloads pause, the round Pause all button switches to Resume all in place. It resumes paused downloads and leaves failures alone.
 - **Hero** shows the octopus, the BodoDownload wordmark, the time until everything is here, and chips for finish time, speed, data left, and the in-progress count. A speed sparkline appears once it has data.
 - **Paste field** adds a link to the default folder with the default connection count. A skeleton row appears at once and is replaced by the real row. The ⋯ button opens the full New download dialog with the link filled in.
 - **Sections** are Downloading, Needs you, Paused, Up next, and Recently done (the last three, with See all). Each header has a round checkbox that selects the section.
 - **Ready** is a sortable, searchable table of finished files with multi-select kind filters. In Ready and Recently done, click a finished row once to focus it. Double-click or press Enter to open the file in its default app. The folder button reveals the file. Use **⋯** for Details and other actions.
-- **Selection**: hover a file tile for its checkbox, ⌘/Ctrl-click or Shift-click rows, ⌘A, Esc. A dark bar offers clear, select all, pause, resume, and delete. Space pauses or resumes; Backspace asks to delete.
+- **Selection**: hover a file tile for its checkbox, ⌘/Ctrl-click or Shift-click rows, ⌘A, Esc. The selection bar shows the total beside a separate Select all button. For mixed selections, the menu counts only the downloads each action can pause or resume. Space pauses or resumes; Backspace asks to delete.
 - **Right-click** opens the row menu. Available actions depend on the state of the download.
-- **Delete** always asks, like IDM: "Delete N downloads?" with an **Also delete the files** switch that remembers the last choice (files go to the Trash). Running downloads stop. A toast offers **Undo** for 10 seconds before anything is removed.
+- **Remove** takes a download out of the list. Selecting **Also delete the files** changes the confirmation to **Delete file** or **Delete files**. Desktop remembers the last choice. Running downloads stop. A toast offers **Undo** for 10 seconds before anything is removed.
 - **Expired links**: a failed row whose server refused the link (HTTP 401, 403, 404, or 410) says so and offers a link button. Pasting a fresh link keeps the saved bytes; the engine checks it is the same file first.
 - **Details** opens as a drawer from the right with the byte coverage map and transfer facts.
 
-## Android phone
+## Phone layout
 
 - **Dock** floats at the bottom with Downloads, Ready, and Settings. While selecting, it turns into the selection bar.
+- **Sort by** in Ready shows the current order. Pick a date, name, or size order in the sheet to sort and close it. Desktop keeps its sortable column headings.
 - **Rows** open a finished file in one tap. Long-press a finished row to select it. Use **⋯** for other actions, including Details. Swipe left for Delete or right for Show in folder on finished files and Copy link on other downloads.
 - **Details, Settings, and New download** open as full-screen pages with a back button. Android Back closes the topmost layer, then selection, then returns to Downloads.
 - **File storage** is automatic. The app keeps partial downloads private. Finished files appear in Downloads / BodoDownload on Android and in the local BodoDownload folder in Files on iPhone and iPad. The folder button shows the matching folder in Ready. Removing a row on mobile keeps its file by default.
@@ -49,7 +50,7 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 
 ### Add a download
 
-Paste a link into the paste field and press Return, or open the full dialog with ⋯ or ⌘/Ctrl+N. The dialog takes one URL and an optional filename. Desktop initializes the destination from the OS Downloads directory and offers a native folder picker. Connections (1–64) are typed under Download options. Let the user submit as soon as the input is valid. Resolve server range support in the new row's **Preparing** state.
+Paste a link into the paste field and press Return, or open the full dialog with ⋯ or ⌘/Ctrl+N. The dialog takes one URL and an optional filename. Desktop initializes the destination from the OS Downloads directory and offers a native folder picker. New download and browser handoff both offer **Connections** under **Download options**. Choose a preset or type 1–64 for this file. **Downloads at once** in the queue edits the shared setting. When other devices are available, **Download on** chooses a target and returns to the form. Let the user submit as soon as the input is valid. Resolve server range support in the new row's **Preparing** state.
 
 If the location is not writable, preserve the URL and entered filename and focus the destination field. If the final filename is already in use, offer to keep both or choose a new name. The default behavior preserves the existing file. A missing filename or unknown length still allows an ordinary download when a safe name can be inferred or provided.
 

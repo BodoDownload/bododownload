@@ -1,8 +1,8 @@
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session, Setting } from "state.slint";
-import { Action, Label, Field, Pill, Stepper, Tile } from "controls.slint";
+import { Action, Label, Field, Pill, Tile, Filename } from "controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
-import { SettingsStyle } from "settings-controls.slint";
+import { SettingsStyle, PickerRow, FileConnections } from "settings-controls.slint";
 import { PairDevice, RemovePeer } from "devices.slint";
 
 component FormLabel inherits Label {
@@ -34,37 +34,16 @@ component NewDownload inherits Rectangle {
     }
     private property <length> below: root.preview ? 68px : 0px;
     private property <bool> devices: !refresh && Session.targets.length > 0;
-    private property <int> cols: root.width < 305px ? 1 : root.width < 446px ? 2 : 3;
-    private property <length> target-height: (ceil((Session.targets.length + 1) / cols) * 34px + 4px);
     private property <length> destination-y: root.below + 86px +
-        (root.devices ? 42px + root.target-height + (Session.target != "" ? 42px : 0px) : 0px);
-    if devices: Rectangle {
-        y: 86px + root.below; height: 24px + root.target-height;
-        FormLabel { y: 0; text: "Download on"; }
-        options := Rectangle {
-            y: 24px; height: root.target-height; background: Flow.fill; border-radius: 12px;
-            private property <length> step: (self.width - 4px) / root.cols;
-            Action {
-                x: 3px; y: 3px; width: options.step - 2px; height: 32px; border-radius: 9px;
-                icon-size: 16px; icon: Session.mobile-storage ? Icons.phone : Icons.desktop;
-                caption: Session.mobile-storage ? "This device" : "This computer"; caption-size: 13px;
-                base: Session.target == "" ? Flow.t.surface : transparent;
-                hoverable: Session.target != ""; clicked => { Session.target = ""; Session.target-name = ""; }
-            }
-            for peer[i] in Session.targets: Action {
-                x: 3px + mod(i + 1,root.cols) * options.step;
-                y: 3px + floor((i + 1) / root.cols) * 34px;
-                width: options.step - 2px; height: 32px; border-radius: 9px;
-                caption: peer.name; caption-size: 13px; icon: Icons.laptop; icon-size: 16px;
-                base: Session.target == peer.id ? Flow.t.surface : transparent;
-                hoverable: Session.target != peer.id;
-                clicked => { Session.target = peer.id; Session.target-name = peer.name; }
-            }
-        }
-        if Session.target != "": Label {
-            x: 0; y: options.y + options.height + 4px; width: parent.width; height: 38px; wrap: word-wrap;
-            font-size: 12.5px; color: Flow.t.mute; text: Session.target-name + " saves the file. You can follow it here.";
-        }
+        (root.devices ? target.height + 18px + (Session.target != "" ? 42px : 0px) : 0px);
+    target := PickerRow {
+        visible: root.devices; y: 86px + root.below;
+        kind: download-on; icon: Icons.devices;
+        value: Session.target != "" ? Session.target-name : Session.mobile-storage ? "This device" : "This computer";
+    }
+    if devices && Session.target != "": Label {
+        x: 0; y: target.y + target.height + 4px; width: parent.width; height: 38px; wrap: word-wrap;
+        font-size: 12.5px; color: Flow.t.mute; text: Session.target-name + " saves the file. You can follow it here.";
     }
     if !refresh && Session.target == "" && !Session.mobile-storage: Rectangle {
         y: root.destination-y; height: 68px;
@@ -91,11 +70,7 @@ component NewDownload inherits Rectangle {
         y: more.y + 48px; height: 150px;
         FormLabel { y: 0; text: "File name (optional)"; }
         Field { y: 24px; value <=> Session.filename; hint: Session.preview-name == "" ? "File name" : Session.preview-name; submitted => { Session.submit(); } }
-        FormLabel { y: 98px; text: "Connections"; }
-        Stepper { y: 88px; x: parent.width - self.width; most: 64;
-            value: Session.streams; change(n) => { Session.streams = n; } }
-        Label { y: 130px; x: 0; width: parent.width; color: Flow.t.mute; font-size: 12.5px;
-            text: "The server or file may support fewer connections."; }
+        FileConnections { y: 86px; }
     }
     if !Flow.phone: Pill { x: 0; y: submit.y; height: submit.height; caption: "Cancel"; clicked => { Session.dismiss(); } }
     submit := Pill {
@@ -143,7 +118,8 @@ component Details inherits Rectangle {
         Pill {
             x: 0; width: root.completed ? min(144px,parent.width - 150px) : min(166px, parent.width - 110px); height: 44px;
             caption: root.completed ? "Open" :
-                Session.detail.expired ? "Use a fresh link" : root.stopped ? "Resume" : "Pause";
+                Session.detail.expired ? "Use a fresh link" : Session.detail.state == "Failed" ? "Retry" :
+                root.stopped ? "Resume" : "Pause";
             enabled: Session.detail.state != "Canceled" && Session.detail.state != "Finalizing" && Session.detail.state != "Pausing";
             base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
             clicked => { Session.act(root.completed ? "open" : Session.detail.expired ? "fresh" :
@@ -202,14 +178,20 @@ component Details inherits Rectangle {
 
 component Confirm inherits Rectangle {
     height: 158px;
-    Label { x: 0; y: 0; width: parent.width; font-weight: 600;
-        text: Session.deleting == 1 ? Session.detail.title + Session.detail.tail : Session.deleting + " downloads"; }
+    if Session.deleting == 1: Filename {
+        x: 0; y: 0; width: parent.width; stem: Session.detail.title; tail: Session.detail.tail;
+    }
+    if Session.deleting != 1: Label { x: 0; y: 0; width: parent.width; font-weight: 600;
+        text: Session.deleting + " downloads"; }
     Action { y: 42px; x: 0; width: parent.width;
         label: "Also delete the files"; caption: "Also delete the files";
+        accessible-checkable: true; accessible-checked: Session.delete-files;
         icon: Session.delete-files ? Icons.check : Icons.minus;
         base: Flow.fill; clicked => { Session.delete-files = !Session.delete-files; } }
-    Pill { y: 112px; x: 0; caption: "Cancel"; height: 44px; clicked => { Session.dismiss(); } }
-    Pill { y: 112px; x: parent.width - self.width; height: 44px; caption: "Delete"; tint: Flow.t.danger-ink;
+    private property <length> action-width: min(112px, (self.width - 12px) / 2);
+    Pill { y: 112px; x: 0; width: root.action-width; caption: "Cancel"; height: 44px; clicked => { Session.dismiss(); } }
+    Pill { y: 112px; x: parent.width - self.width; width: root.action-width; height: 44px; tint: Flow.t.danger-ink;
+        caption: !Session.delete-files ? "Remove" : Session.deleting == 1 ? "Delete file" : "Delete files";
         base: Flow.t.tint; clicked => { Session.act("confirm", ""); } }
 }
 
@@ -260,8 +242,14 @@ export component Panels inherits Rectangle {
         }
         Label {
             x: root.page ? 70px : panel.pad;
-            y: root.page ? 15px : 17px; height: 38px; width: parent.width - self.x - (root.page ? panel.pad : 62px);
-            text: Session.panel; font-size: !root.page && root.drawer ? 20px : 22px; letter-spacing: -0.02 * self.font-size; font-weight: 600;
+            y: (root.page ? 34px : 36px) - self.height / 2;
+            height: max(38px, self.preferred-height); width: parent.width - self.x - (root.page ? panel.pad : 62px);
+            wrap: Session.panel == "Delete downloads?" ? word-wrap : no-wrap;
+            text: Session.panel != "Delete downloads?" ? Session.panel :
+                Session.delete-files ? (Session.deleting == 1 ? "Delete file?" : "Delete files?") :
+                Session.deleting == 1 ? "Remove download?" : "Remove downloads?";
+            font-size: !root.page && (root.drawer || (Session.panel == "Delete downloads?" && panel.width < 320px)) ? 20px : 22px;
+            letter-spacing: -0.02 * self.font-size; font-weight: 600;
         }
         scroll := Flickable {
             interactive: Session.setting == Setting.none;
@@ -281,6 +269,6 @@ export component Panels inherits Rectangle {
                 if Session.panel == "New download" || Session.panel == "Use a fresh link": NewDownload {}
             }
         }
-        if root.settings: SettingsSheet { inset: panel.pad; }
+        if Session.opened && (root.settings || Session.panel == "New download"): SettingsSheet { inset: panel.pad; }
     }
 }

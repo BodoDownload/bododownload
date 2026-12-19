@@ -1,6 +1,7 @@
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session, Transfer } from "state.slint";
 import { FilenameTip, Label, Glyph, Action, Field, Tile, Filename } from "controls.slint";
+import { PickerRow, ReadyOrder } from "settings-controls.slint";
 
 component Column inherits Rectangle {
     in property <string> title;
@@ -100,7 +101,8 @@ component Record inherits Rectangle {
 }
 
 export component Ready inherits Rectangle {
-    out property <length> rows-top: table.y + 44px;
+    private property <length> header-height: sorter.visible ? 0px : 44px;
+    out property <length> rows-top: table.y + header-height;
     height: table.y + table.height;
     public function search() { query.focus(); }
     Label { x: 0; y: 0; text: Session.folder-view == "" ? "Ready" : Session.folder-view; width: Flow.phone ? parent.width : parent.width - 245px; font-size: 40px; font-weight: 600; letter-spacing: -1.6px; }
@@ -149,17 +151,23 @@ export component Ready inherits Rectangle {
             text: Session.rows.length + " / " + Session.complete; font-size: 14px; color: Flow.t.secondary;
         }
     }
-    table := Rectangle {
+    sorter := PickerRow {
+        visible: Flow.phone && Session.complete > 0;
         y: filters.y + filters.height + (filters.height == 0px ? 0px : Flow.phone ? 22px : 28px);
-        width: parent.width; height: 44px + (Session.rows.length == 0 ? 174px : 64px * Session.rows.length);
+        kind: sort-by; icon: Icons.sort; value: ReadyOrder.summary;
+    }
+    table := Rectangle {
+        y: sorter.y + (sorter.visible ? sorter.height + 12px : 0px);
+        width: parent.width; height: root.header-height + (Session.rows.length == 0 ? 174px : 64px * Session.rows.length);
         background: Flow.t.surface; border-radius: 20px; border-width: 1px; border-color: Flow.line; clip: true;
-        Record { y: 0; header: true; }
-        for item[i] in (Session.ready ? Session.rows : []): Record { y: 44px + i * 64px; item: item; }
+        if !sorter.visible: Record { y: 0; header: true; }
+        for item[i] in (Session.ready ? Session.rows : []): Record { y: root.header-height + i * 64px; item: item; }
         if Session.rows.length == 0: Rectangle {
-            Label { y: 98px; font-size: 22px; font-weight: 600;
+            y: root.header-height;
+            Label { y: 54px; font-size: 22px; font-weight: 600;
                 text: Session.complete > 0 ? "Nothing matches" : "Nothing finished yet"; }
-            if Session.complete == 0: Label { y: 138px; text: "Finished files show up here."; color: Flow.t.secondary; }
-            if Session.complete > 0: Action { y: 136px; width: 170px; caption: "Show everything"; icon: Icons.close;
+            if Session.complete == 0: Label { y: 94px; text: "Finished files show up here."; color: Flow.t.secondary; }
+            if Session.complete > 0: Action { y: 92px; width: 170px; caption: "Show everything"; icon: Icons.close;
                 clicked => { Session.act("clear-filter", ""); } }
         }
     }

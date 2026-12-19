@@ -3,7 +3,7 @@ import { Session, Setting } from "state.slint";
 import { ThemePicker } from "themes.slint";
 import { Devices } from "devices.slint";
 import { Action, Pill, Label, SheetHandle } from "controls.slint";
-import { SettingsStyle, SettingsGroup, SettingRow, ChoiceList, ChoiceRow, Choice, Hint } from "settings-controls.slint";
+import { SettingsStyle, SettingsGroup, SettingRow, ChoiceList, ChoiceRow, Choice, Hint, ReadyOrder } from "settings-controls.slint";
 
 export component Settings inherits VerticalLayout {
     alignment: start; spacing: 22px;
@@ -36,7 +36,8 @@ component NumberSetting inherits VerticalLayout {
     in property <Setting> kind;
     private property <bool> speed: kind == Setting.speed;
     private property <float> amount: kind == Setting.downloads ? Session.limit :
-        kind == Setting.connections ? Session.connections : Session.speed-limit;
+        kind == Setting.connections ? Session.connections :
+        kind == Setting.file-connections ? Session.streams : Session.speed-limit;
     private property <int> maximum: speed ? 100000 : kind == Setting.downloads ? 20 : 64;
     private property <[int]> presets: speed ? [0, 10, 50] : kind == Setting.downloads ? [1, 2, 3, 4] : [1, 4, 8, 16];
     // TextInput, is-float and to-float share the platform decimal separator.
@@ -103,6 +104,25 @@ component NumberSetting inherits VerticalLayout {
     }
 }
 
+component DownloadTarget inherits ChoiceList {
+    function select-device(id: string, name: string) {
+        Session.target = id;
+        Session.target-name = name;
+        Session.cancel-setting();
+    }
+    Choice {
+        title: Session.mobile-storage ? "This device" : "This computer";
+        icon: Session.mobile-storage ? Icons.phone : Icons.desktop;
+        selected: Session.target == ""; divider: false;
+        picked => { root.select-device("", ""); }
+    }
+    for peer in Session.targets: Choice {
+        title: peer.name; icon: peer.phone ? Icons.phone : Icons.laptop; multiline: true;
+        selected: Session.target == peer.id;
+        picked => { root.select-device(peer.id, peer.name); }
+    }
+}
+
 component ModeSetting inherits ChoiceList {
     for mode[i] in ["auto", "light", "dark"]: Choice {
         title: i == 0 ? "Auto" : i == 1 ? "Light" : "Dark";
@@ -147,15 +167,18 @@ component BrowserExtension inherits VerticalLayout {
 
 export component SettingsSheet inherits Rectangle {
     in property <length> inset;
+    in property <length> sheet-width: self.width;
     private property <Setting> active: Session.setting;
     // Keep the outgoing content in place until it has slid out of view.
     private property <Setting> kind: active;
     private property <bool> showing: active != Setting.none;
     private property <float> progress: showing ? 1 : 0;
     private property <length> offset;
-    private property <bool> numeric: kind == Setting.downloads || kind == Setting.connections || kind == Setting.speed;
+    private property <bool> numeric: kind == Setting.downloads || kind == Setting.connections ||
+        kind == Setting.file-connections || kind == Setting.speed;
     private property <string> note: kind == Setting.downloads ? "Other downloads wait in Up next." :
         kind == Setting.connections ? "Applies to new downloads. Servers may allow fewer connections." :
+        kind == Setting.file-connections ? "Only for this download." :
         kind == Setting.speed ? "Shared across all downloads." : "";
     animate progress {
         duration: Session.instant ? 0ms : Flow.reduced ? Flow.fade : root.showing ? Flow.sheet : Flow.modal;
@@ -177,7 +200,7 @@ export component SettingsSheet inherits Rectangle {
         TouchArea { clicked => { if (root.showing) { Session.dismiss(); } } }
     }
     sheet := Rectangle {
-        width: parent.width;
+        width: root.sheet-width;
         height: min(parent.height, scroll.y + body.height + 22px);
         y: parent.height - self.height * (Flow.reduced ? 1 : root.progress) + root.offset * root.progress;
         opacity: Flow.reduced ? root.progress : 1;
@@ -221,6 +244,13 @@ export component SettingsSheet inherits Rectangle {
             body := VerticalLayout {
                 x: 0; y: 0; width: scroll.width; height: self.preferred-height;
                 if root.visible && root.numeric: NumberSetting { kind: root.kind; }
+                if root.visible && root.kind == Setting.download-on: DownloadTarget {}
+                if root.visible && root.kind == Setting.sort-by: ChoiceList {
+                    for order-label[i] in ReadyOrder.labels: Choice {
+                        title: order-label; selected: ReadyOrder.index == i; divider: i > 0;
+                        picked => { ReadyOrder.choose(i); }
+                    }
+                }
                 if root.visible && root.kind == Setting.mode: ModeSetting {}
                 if root.visible && root.kind == Setting.theme: ThemePicker {}
                 if root.visible && root.kind == Setting.browser: BrowserExtension {}

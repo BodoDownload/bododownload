@@ -1,6 +1,7 @@
 import { Flow, Icons } from "flow.slint";
 import { Session } from "state.slint";
-import { Label, Pill, Action, Tile, Field, Stepper } from "controls.slint";
+import { FileConnections } from "settings-controls.slint";
+import { Label, Pill, Action, Tile, Field } from "controls.slint";
 
 export component BrowserOffer inherits Rectangle {
     background: Flow.t.bg;
@@ -45,20 +46,16 @@ export component BrowserOffer inherits Rectangle {
             }
             more := Action {
                 x: -6px; y: file.y + (root.open ? 156px : 70px);
-                width: 136px; icon: root.open ? Icons.down : Icons.chevron; caption-size: 13px; icon-size: 16px;
-                caption: root.open ? "Fewer options" : "More options"; clicked => { Session.browser("expand"); }
+                width: 158px; icon: root.open ? Icons.down : Icons.chevron; caption-size: 13px; icon-size: 16px;
+                caption: "Download options"; clicked => { Session.browser("expand"); }
             }
-            if !root.open: Label { x: 136px; y: more.y; height: more.height; width: parent.width - 136px;
+            if !root.open: Label { x: more.x + more.width; y: more.y; height: more.height; width: parent.width - self.x;
                 font-size: 13px; color: Flow.t.mute; horizontal-alignment: right; text: "Saves to " + Session.folder-name; }
             if root.open: Rectangle {
                 y: more.y + 44px; height: 164px;
                 Label { x: 0; y: 0; text: "File name (optional)"; color: Flow.t.secondary; font-size: 13px; font-weight: 600; }
                 Field { y: 24px; value <=> Session.filename; hint: Session.preview-name; submitted => { Session.browser("accept"); } }
-                Label { x: 0; y: 94px; text: "Connections"; color: Flow.t.secondary; font-size: 13px; font-weight: 600; }
-                Stepper { x: parent.width - self.width; y: 86px; most: 64;
-                    value: Session.streams; change(n) => { Session.streams = n; } }
-                Label { x: 0; y: 130px; width: parent.width; text: "The server or file may support fewer connections.";
-                    color: Flow.t.mute; font-size: 12.5px; }
+                FileConnections { y: 86px; }
             }
         }
     }

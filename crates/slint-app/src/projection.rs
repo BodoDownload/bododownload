@@ -310,7 +310,7 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
     }
     page.active = groups[0].len() as i32;
     page.can_pause = page.active > 0 || !groups[3].is_empty();
-    page.can_resume = !groups[1].is_empty() || !groups[2].is_empty();
+    page.can_resume = !groups[2].is_empty();
     page.rate = rate(page.speed);
     if pending > 0 || page.active > 0 {
         page.left = units(pending);

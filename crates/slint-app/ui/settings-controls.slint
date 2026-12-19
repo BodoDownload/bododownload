@@ -10,6 +10,9 @@ export global SettingsStyle {
     public pure function title(kind: Setting) -> string {
         return kind == Setting.downloads ? "Downloads at once" :
             kind == Setting.connections ? "Connections per file" :
+            kind == Setting.file-connections ? "Connections" :
+            kind == Setting.download-on ? "Download on" :
+            kind == Setting.sort-by ? "Sort by" :
             kind == Setting.speed ? "Speed limit" :
             kind == Setting.mode ? "Mode" :
             kind == Setting.theme ? "Theme" :
@@ -46,12 +49,14 @@ export component SettingRow inherits Rectangle {
     in property <string> value;
     in property <bool> divider: true;
     private property <string> title: SettingsStyle.title(kind);
-    private property <bool> active: Session.setting == kind;
+    private property <bool> owner;
+    private property <bool> active: owner && Session.setting == kind;
     private property <bool> narrow: self.width < 320px;
     private property <length> inset: narrow ? 10px : 14px;
     height: max(56px, name.preferred-height + 16px);
     changed active => {
-        if (!root.active && Session.setting == Setting.none && Session.opened && Session.panel == "Settings") {
+        if (!root.active && root.owner) {
+            root.owner = false;
             header.focus();
         }
     }
@@ -66,7 +71,7 @@ export component SettingRow inherits Rectangle {
         accessible-expandable: true; accessible-expanded: root.active;
         enabled: Session.setting == Setting.none;
         opacity: 1;
-        clicked => { Session.setting = root.kind; }
+        clicked => { root.owner = true; Session.setting = root.kind; }
     }
     glyph := Glyph {
         x: root.inset; size: root.narrow ? 17px : 19px;
@@ -88,6 +93,32 @@ export component SettingRow inherits Rectangle {
         x: root.width - root.inset - self.width;
         source: Icons.chevron-down; size: 16px; colorize: Flow.t.mute;
     }
+}
+
+export component PickerRow inherits SettingRow {
+    divider: false;
+    background: SettingsStyle.surface;
+    border-radius: 16px;
+}
+
+export global ReadyOrder {
+    out property <[string]> labels: ["Newest first", "Oldest first", "Name, A–Z", "Name, Z–A", "Largest first", "Smallest first"];
+    out property <int> index: Session.sort == "Finished" ? (Session.descending ? 0 : 1) :
+        Session.sort == "Name" ? (Session.descending ? 3 : 2) :
+        Session.sort == "Size" ? (Session.descending ? 4 : 5) : -1;
+    out property <string> summary: index >= 0 ? labels[index] : Session.sort + (Session.descending ? " ↓" : " ↑");
+    public function choose(i: int) {
+        Session.sort = i < 2 ? "Finished" : i < 4 ? "Name" : "Size";
+        Session.descending = i == 0 || i == 3 || i == 4;
+        Session.cancel-setting();
+        Session.act("filter", "");
+    }
+}
+
+export component FileConnections inherits PickerRow {
+    kind: file-connections;
+    icon: Icons.streams;
+    value: Session.streams;
 }
 
 export component ChoiceMark inherits Rectangle {
@@ -113,6 +144,8 @@ export component Choice inherits ChoiceRow {
     in property <string> title;
     in property <image> icon;
     in property <bool> enabled: true;
+    in property <bool> multiline;
+    height: multiline ? max(SettingsStyle.row, caption.preferred-height + 18px) : SettingsStyle.row;
     callback picked;
     Action {
         width: parent.width; height: parent.height; border-radius: 8px;
@@ -121,9 +154,10 @@ export component Choice inherits ChoiceRow {
         enabled: root.enabled;
         clicked => { root.picked(); }
         if root.icon.width > 0: Glyph { x: SettingsStyle.inset; source: root.icon; size: 16px; }
-        Label {
+        caption := Label {
             x: SettingsStyle.inset + (root.icon.width > 0 ? 27px : 0px);
             width: parent.width - self.x - 48px;
+            wrap: root.multiline ? word-wrap : no-wrap;
             text: root.title; font-size: 14.5px; font-weight: root.selected ? 600 : 500;
         }
     }

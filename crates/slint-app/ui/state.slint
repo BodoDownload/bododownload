@@ -153,6 +153,8 @@ export global Session {
     in-out property <string> message;
     in-out property <bool> undo;
     in-out property <string> panel;
+    out property <bool> settings-detail: panel == "Appearance" || panel == "Browser extension" || panel == "Devices";
+    out property <bool> in-settings: panel == "Settings" || settings-detail;
     in-out property <bool> opened;
     in-out property <bool> delete-files;
     in-out property <int> deleting;
@@ -233,8 +235,17 @@ export global Session {
         if (root.busy) { return; }
         if (root.panel == "Pair a device" || root.panel == "Remove device?") {
             root.invite = ""; root.show-code = false; root.code = "";
-            root.show("Settings"); return;
+            root.show("Devices"); return;
         }
+        if (root.settings-detail) {
+            root.tooltip = "";
+            root.panel = "Settings";
+            return;
+        }
+        root.close-panel();
+    }
+    public function close-panel() {
+        if (root.busy) { return; }
         root.opened = false;
         root.check-link();
         root.tooltip = "";

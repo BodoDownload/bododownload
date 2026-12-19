@@ -85,7 +85,7 @@ for (const os of new Set(requested.split(','))) {
 publishInstaller('browser-extension.zip', 'Browser extension');
 notes.push(
   '',
-  'For Chrome, Edge, Brave, Opera, Opera GX or Vivaldi, choose **Settings → Browser → Show folder** in the desktop app or extract the ZIP. Enable Developer mode on your browser’s extensions page, choose **Load unpacked** and select the folder containing `manifest.json`.',
+  'For Chrome, Edge, Brave, Opera, Opera GX or Vivaldi, choose **Settings → Browser extension → Show folder** in the desktop app or extract the ZIP. Enable Developer mode on your browser’s extensions page, choose **Load unpacked** and select the folder containing `manifest.json`.',
 );
 notes.push('', 'The app uses the signed update manifest and versioned packages.');
 writeFileSync(join(input, 'notes.md'), notes.join('\n') + '\n');

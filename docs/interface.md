@@ -81,7 +81,11 @@ Use concise instructions beside the failed item and preserve that item in the qu
 
 ### Configure
 
-Settings hold appearance (Auto/Light/Dark and the theme) and the default connection count, typed or stepped. Desktop saves to `Downloads/BodoDownload/<type>` by default and respects custom destinations. The engine starts with a request cap of eight, accepts up to 64, and uses fewer when the file or server requires it. Manual overrides sit under Advanced in the Add URL dialog. A global rate limit can be evaluated if users routinely need to share a link. The demonstration identifies simulated controls.
+Settings opens with **Downloads**. Change how many downloads run at once, set connections per file for new downloads, or set a shared speed limit in MB/s. Choose ∞ to remove the limit. The engine defaults to eight connections and accepts up to 64. The server or file may support fewer. New download has a per-file override under Download options.
+
+**Preferences** opens a section in the same drawer or phone page. Appearance shows Auto, Light, Dark and all theme groups. Browser extension appears on supported desktop builds. Devices contains pairing, receiving and the desktop destination for received files. Back and Escape go up one level. The desktop close button closes the drawer.
+
+Desktop saves to `Downloads/BodoDownload/<type>` by default and respects custom destinations.
 
 ## Platform behavior and accessibility
 

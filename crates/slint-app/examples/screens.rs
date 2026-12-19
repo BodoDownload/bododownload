@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     s.set_mobile_storage(phone && !motion);
     s.set_browser_enabled(!s.get_mobile_storage());
     s.set_browsers("Works with Chrome and Opera GX".into());
-    if motion {
+    if motion || screen.contains("peers") {
         use bododownload_slint::Peer;
         s.set_peers(
             [
@@ -109,7 +109,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.invoke_show("Details".into());
     }
     if screen.contains("settings") {
-        s.invoke_show("Settings".into());
+        let section = if screen.contains("appearance") {
+            "Appearance"
+        } else if screen.contains("extension") {
+            s.set_browsers("Works with Chrome, Chromium, Edge, Brave and Vivaldi".into());
+            s.set_extension_store(!screen.contains("unpacked"));
+            s.set_extension_folder(
+                "/Applications/BodoDownload.app/Contents/Resources/BodoDownload Extension".into(),
+            );
+            "Browser extension"
+        } else if screen.contains("devices") {
+            "Devices"
+        } else {
+            "Settings"
+        };
+        s.invoke_show(section.into());
     }
     if screen.contains("add") {
         s.invoke_options();

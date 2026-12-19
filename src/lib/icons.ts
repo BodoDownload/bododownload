@@ -27,6 +27,8 @@ export { default as IconSort } from '@tabler/icons-svelte-runes/icons/arrows-sor
 export { default as IconSortUp } from '@tabler/icons-svelte-runes/icons/sort-ascending';
 export { default as IconSortDown } from '@tabler/icons-svelte-runes/icons/sort-descending';
 export { default as IconDesktop } from '@tabler/icons-svelte-runes/icons/device-desktop';
+export { default as IconPalette } from '@tabler/icons-svelte-runes/icons/palette';
+export { default as IconDevices } from '@tabler/icons-svelte-runes/icons/devices';
 export { default as IconSun } from '@tabler/icons-svelte-runes/icons/sun';
 export { default as IconMoon } from '@tabler/icons-svelte-runes/icons/moon';
 export { default as IconBack } from '@tabler/icons-svelte-runes/icons/arrow-left';

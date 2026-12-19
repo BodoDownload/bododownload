@@ -14,7 +14,7 @@ Linux, Android and extension builds hand it artifacts with a two-day retention p
 Every release includes `BodoDownload-browser-extension.zip` and the same ZIP under a versioned
 filename. The extension job runs its browser handoff tests and uses `scripts/package-extension.sh`
 to stamp the release version without changing the extension ID. Direct desktop installers
-also include the unpacked **BodoDownload Extension** folder. **Settings → Browser → Show folder**
+also include the unpacked **BodoDownload Extension** folder. **Settings → Browser extension → Show folder**
 reveals it for manual installation. Android and Mac App Store packages exclude it.
 See [installation instructions](https://bododownload.com/#browser-extension).
 

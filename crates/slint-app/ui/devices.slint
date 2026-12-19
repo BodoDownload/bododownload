@@ -10,9 +10,23 @@ component Toggle inherits Rectangle {
     height: 78px;
     accessible-role: checkbox; accessible-label: title; accessible-checked: on;
     accessible-action-default => { if (!Session.network-busy) { root.change(); } }
-    Label { x: 0; y: 4px; width: parent.width - 62px; height: 34px; wrap: word-wrap; text: root.title; font-weight: 600; }
-    Label { x: 0; y: 39px; width: parent.width - 58px; height: 36px; wrap: word-wrap; text: root.note;
-        vertical-alignment: top; font-size: 12.5px; color: Flow.t.mute; }
+    forward-focus: focus;
+    border-radius: 10px; border-color: Flow.t.ink;
+    border-width: focus.has-focus && Flow.keyboard ? 2px : 0;
+    focus := FocusScope {
+        enabled: !Session.network-busy;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                Session.keyboard-action(); root.change(); return accept;
+            }
+            return reject;
+        }
+    }
+    VerticalLayout {
+        x: 0; width: parent.width - 58px; height: self.preferred-height; spacing: 3px;
+        Label { wrap: word-wrap; text: root.title; font-weight: 600; }
+        Label { wrap: word-wrap; text: root.note; font-size: 13px; color: Flow.t.mute; }
+    }
     Rectangle { x: parent.width - self.width; width: 46px; height: 28px; border-radius: 14px;
         background: root.on ? Flow.t.chrome : Flow.hover;
         Rectangle { x: root.on ? 21px : 3px; width: 22px; height: 22px; border-radius: 11px;
@@ -20,19 +34,20 @@ component Toggle inherits Rectangle {
             animate x { duration: Flow.reduced ? 0ms : Flow.toggle; easing: Curves.ease-out; }
         }
     }
-    TouchArea { enabled: !Session.network-busy; mouse-cursor: pointer; clicked => { root.change(); } }
+    TouchArea { enabled: !Session.network-busy; mouse-cursor: pointer; clicked => { Flow.keyboard = false; root.change(); } }
 }
 
-export component Devices inherits Rectangle {
-    height: add.y + add.height;
-    Label { x: 0; y: 0; text: "DEVICES"; font-size: 12px; font-weight: 600; color: Flow.t.mute; letter-spacing: 0.72px; }
-    if Session.peers.length == 0: Label {
-        x: 0; y: 28px; height: 56px; width: parent.width; wrap: word-wrap; vertical-alignment: top;
-        text: "Start a download on your phone, tablet or computer from any paired device on the same network.";
-        font-size: 13px; color: Flow.t.secondary;
+export component Devices inherits VerticalLayout {
+    alignment: start; spacing: 14px; padding-top: 8px;
+    if Session.peers.length > 0: Label {
+        text: "PAIRED DEVICES"; font-size: 12px; font-weight: 600; color: Flow.t.mute; letter-spacing: 0.72px;
     }
-    for peer[i] in Session.peers: Rectangle {
-        y: 28px + i * 68px; height: 56px;
+    if Session.peers.length == 0: Label {
+        text: "Pair devices on the same network to start a download on one device from another.";
+        wrap: word-wrap; font-size: 14px; color: Flow.t.secondary;
+    }
+    for peer in Session.peers: Rectangle {
+        height: 56px;
         background: Flow.t.surface; border-radius: 16px;
         Rectangle { width: parent.width + 2px; height: parent.height + 2px;
             border-width: 1px; border-radius: 17px; border-color: Flow.line; }
@@ -43,27 +58,10 @@ export component Devices inherits Rectangle {
         Label { x: 60px; y: 30px; width: parent.width - 110px; font-size: 12.5px; color: Flow.t.mute;
             text: !peer.outgoing ? peer.address : peer.problem != "" ? peer.problem : peer.available == "" ?
                 "Checking…" : (peer.mutual ? "Paired both ways" : "Download there") + " · " + peer.available + " free"; }
-        Action { x: parent.width - 44px; icon: Icons.trash; label: "Remove " + peer.name; base: Flow.fill;
+        Action { x: parent.width - self.width - 8px; height: Session.mobile-storage ? 44px : 36px; icon: Icons.trash; label: "Remove " + peer.name; base: Flow.fill;
             clicked => { Session.removing-peer = peer; Session.show("Remove device?"); } }
     }
-    private property <length> after-peers: 24px + max(1,Session.peers.length) * 68px;
-    toggle := Toggle {
-        y: root.after-peers + (Session.receiving && !Session.mobile-storage ? 62px : 0px); title: "Accept from paired devices";
-        note: !Session.receiving ? "Off. You can still send downloads." : Session.mobile-storage ?
-            "Keep BodoDownload open. Files save by type." : "Paired devices can start downloads here.";
-        on: Session.receiving;
-        change => { Session.network(Session.receiving ? "disable" : "enable",""); }
-    }
-    if Session.receiving && !Session.mobile-storage: Rectangle {
-        y: root.after-peers; height: 62px;
-        Glyph { x: 0; y: 6px; source: Icons.folder; }
-        Label { x: 28px; y: 6px; text: "Save received downloads to"; font-weight: 600; width: parent.width - 76px; }
-        Label { x: 28px; y: 28px; text: Session.receive-folder; width: parent.width - 76px; font-size: 12px; color: Flow.t.mute; }
-        Action { x: parent.width - 38px; base: Flow.fill; icon: Icons.folder; label: "Choose folder";
-            clicked => { Session.network("folder",""); } }
-    }
-    add := Action {
-        y: toggle.y + toggle.height + 8px;
+    Action {
         width: parent.width; height: 44px; icon: Session.mobile-storage ? Icons.scan : Icons.plus;
         base: Flow.fill; caption: "Pair a device";
         clicked => {
@@ -71,15 +69,31 @@ export component Devices inherits Rectangle {
             Session.code = ""; Session.invite = ""; Session.show("Pair a device");
         }
     }
+    Rectangle { height: 12px; Rectangle { height: 1px; background: Flow.line; } }
+    Toggle {
+        height: 64px; title: "Accept from paired devices";
+        note: !Session.receiving ? "You can still send downloads." : Session.mobile-storage ?
+            "Keep BodoDownload open. Files save by type." : "Paired devices can start downloads here.";
+        on: Session.receiving;
+        change => { Session.network(Session.receiving ? "disable" : "enable",""); }
+    }
+    if Session.receiving && !Session.mobile-storage: Rectangle {
+        height: 48px;
+        Glyph { x: 0; y: 4px; source: Icons.folder; }
+        Label { x: 28px; y: 4px; text: "Save received files to"; font-weight: 600; width: parent.width - 76px; }
+        Label { x: 28px; y: 26px; text: Session.receive-folder; width: parent.width - 76px; font-size: 13px; color: Flow.t.mute; }
+        Action { x: parent.width - 40px; base: Flow.fill; icon: Icons.folder; label: "Choose folder";
+            clicked => { Session.network("folder",""); } }
+    }
 }
 
 export component RemovePeer inherits Rectangle {
     height: 116px;
     Label { x: 0; y: 0; width: parent.width; height: 52px; wrap: word-wrap;
         text: "Remove " + Session.removing-peer.name + " from paired devices?"; }
-    Pill { x: 0; y: 72px; caption: "Cancel"; clicked => { Session.show("Settings"); } }
+    Pill { x: 0; y: 72px; caption: "Cancel"; clicked => { Session.dismiss(); } }
     Pill { x: parent.width - self.width; y: 72px; caption: "Remove"; tint: Flow.t.danger-ink; base: Flow.t.tint;
-        clicked => { Session.network("remove",Session.removing-peer.id); Session.show("Settings"); } }
+        clicked => { Session.network("remove",Session.removing-peer.id); Session.dismiss(); } }
 }
 
 export component PairDevice inherits Rectangle {
@@ -100,8 +114,8 @@ export component PairDevice inherits Rectangle {
         }
     }
     Label { x: 0; y: 54px; width: parent.width; height: 68px; wrap: word-wrap; vertical-alignment: top;
-        text: Session.show-code ? "On the other device, open Settings › Pair a device. Scan or paste this code." :
-            "On the other device, open Settings › Pair a device › Show my code. Use the same network.";
+        text: Session.show-code ? "On the other device, open Settings › Devices › Pair a device. Scan or paste this code." :
+            "On the other device, open Settings › Devices › Pair a device › Show my code. Use the same network.";
         font-size: 14px; color: Flow.t.secondary;
     }
     if !Session.show-code: Rectangle {

@@ -133,8 +133,6 @@ lines += ["];", "in-out property <int> choice;", 'in-out property <string> appea
           "out property <color> line: t.ink.with-alpha(0.09);",
           "in-out property <bool> reduced;", "in-out property <bool> keyboard;",
           "in-out property <bool> phone;"]
-featured = [ids.index(name) for name in ("lime", "lime-night", "aurora", "sakura", "mono")]
-lines.append(f"out property <[int]> featured: {featured};")
 for group in ("color", "grad", "mono"):
     indices = [i for i, theme in enumerate(themes) if theme["group"] == group]
     lines.append(f"out property <[int]> group-{group}: {indices};")

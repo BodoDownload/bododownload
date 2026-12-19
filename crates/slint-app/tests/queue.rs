@@ -83,7 +83,10 @@ fn held_queue_to_ready_and_undo() {
     app.show().unwrap();
     let s = app.global::<Session>();
     s.invoke_show("Settings".into());
+    s.invoke_show("Devices".into());
     s.invoke_show("Pair a device".into());
+    s.invoke_dismiss();
+    assert_eq!(s.get_panel(), "Devices");
     s.invoke_dismiss();
     assert!(s.get_opened());
     assert_eq!(s.get_panel(), "Settings");

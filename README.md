@@ -22,7 +22,7 @@ pnpm run dev
 ## Browser download handoff
 
 The [browser extension](https://bododownload.com/#browser-extension) works in Chrome, Edge, Brave,
-Opera, Opera GX and Vivaldi. Open the desktop app and choose **Settings → Browser → Show folder**.
+Opera, Opera GX and Vivaldi. Open the desktop app and choose **Settings → Browser extension → Show folder**.
 The app includes the unpacked **BodoDownload Extension** folder. Alternatively, extract
 [BodoDownload-browser-extension.zip](https://github.com/BodoDownload/bododownload/releases/latest/download/BodoDownload-browser-extension.zip)
 to a folder you’ll keep. On your browser’s extensions page, enable **Developer mode**, choose

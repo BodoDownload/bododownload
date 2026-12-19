@@ -9,6 +9,6 @@ External services: the app only connects to the links the user pastes into it, a
 
 The app can also receive links from a paired phone on the same local network. Pairing is optional, and every feature above works without it.
 
-Why the app includes com.apple.security.network.server: after the user pairs a phone or another computer (Settings › Pair a device), the Mac listens on its local network address, TCP port 47631, so the paired device can send it download links. It only accepts requests carrying a paired device's token, and it never listens unless the user has paired a device. Outgoing downloads use com.apple.security.network.client.
+Why the app includes com.apple.security.network.server: after the user pairs a phone or another computer (Settings › Devices › Pair a device), the Mac listens on its local network address, TCP port 47631, so the paired device can send it download links. It only accepts requests carrying a paired device's token, and it never listens unless the user has paired a device. Outgoing downloads use com.apple.security.network.client.
 
 The app works the same in every country and region. It is not in a regulated industry and needs no special documentation.

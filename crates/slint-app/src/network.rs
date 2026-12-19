@@ -259,8 +259,8 @@ impl Network {
                 let s = app.global::<Session>();
                 s.set_invite("".into());
                 s.invoke_network("refresh".into(), "".into());
-                if s.get_panel() == "Pair a device" {
-                    s.invoke_show("Settings".into());
+                if s.get_opened() && s.get_panel() == "Pair a device" {
+                    s.invoke_dismiss();
                 }
                 s.invoke_act("error".into(), "Device paired".into());
             });
@@ -613,8 +613,9 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
                         }
                     }
                     Ok(_) if cmd == "pair" => {
-                        s.set_code("".into());
-                        s.invoke_show("Settings".into());
+                        if s.get_opened() && s.get_panel() == "Pair a device" {
+                            s.invoke_dismiss();
+                        }
                         s.invoke_act("error".into(), "Device paired".into());
                     }
                     Ok(_) if cmd == "send" => {

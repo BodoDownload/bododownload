@@ -29,11 +29,11 @@ Use `python3 desktop/package.py` from this directory after the resource setup. I
 - Windows produces `BodoDownload.exe` with its icon embedded. Install the Windows SDK for MSVC or provide `windres` for MinGW. Set `WINDRES` to override the compiler path.
 - Linux produces an ARM64 or x86-64 Debian package. Install `dpkg-deb` on the build host. Desktop folder selection uses the file picker and Reveal opens the parent directory.
 
-The browser extension uses the same native messaging host identifier as the installed client. **Settings → Browser → Connect** redirects supported browsers to the current executable. Choose it only if you want that change. Starting the installed client normally registers it again. Browser offers have a separate 420 px Slint window, an expiry countdown, and the same acknowledgement and fallback logic as the shipping app. The development client skips automatic updates.
+The browser extension uses the same native messaging host identifier as the installed client. **Settings → Browser extension → Connect** redirects supported browsers to the current executable. Choose it only if you want that change. Starting the installed client normally registers it again. Browser offers have a separate 420 px Slint window, an expiry countdown, and the same acknowledgement and fallback logic as the shipping app. The development client skips automatic updates.
 
 ## Paired devices
 
-Use **Settings → Pair a device** to paste a code, scan it with the phone camera, or show a rotating QR code. The receiver needs a private network address, a writable destination and TCP port 47631 available. Showing a code or choosing **Pair both ways** enables the receiver. Disable it in Settings to stop accepting jobs. Sending and receiving use the existing LAN client and host. Keep a mobile receiver open while pairing or receiving a request.
+Use **Settings → Devices → Pair a device** to paste a code, scan it with the phone camera, or show a rotating QR code. The receiver needs a private network address, a writable destination and TCP port 47631 available. Showing a code or choosing **Pair both ways** enables the receiver. Disable it in Settings to stop accepting jobs. Sending and receiving use the existing LAN client and host. Keep a mobile receiver open while pairing or receiving a request.
 
 ## Mobile development builds
 
@@ -73,7 +73,7 @@ cargo run --locked --example screens -- target/samples.json target/frames deskto
 cargo run --locked --example screens -- target/samples.json target/frames phone-motion
 ```
 
-Use `desktop`, `phone`, `phone-narrow`, `phone-dark`, `ready`, `settings`, `add`, `menu`, `details`, `pair`, `select`, `pending`, `browser` or `browser-expanded`. Prefix a view with `phone-` to see its phone layout. Set `BODO_NATIVE_SNAPSHOT=1` to use the host window and renderer. The integration test uses two temporary queues, an isolated LAN host and a deterministic loopback HTTP response. It verifies file contents on both sides.
+Use `desktop`, `phone`, `phone-narrow`, `phone-dark`, `ready`, `settings`, `add`, `menu`, `details`, `pair`, `select`, `pending`, `browser` or `browser-expanded`. For individual settings sections, use `settings-appearance`, `settings-extension`, `settings-devices` or `settings-devices-peers`. Prefix a view with `phone-` to see its phone layout. Set `BODO_NATIVE_SNAPSHOT=1` to use the host window and renderer. The integration test uses two temporary queues, an isolated LAN host and a deterministic loopback HTTP response. It verifies file contents on both sides.
 
 ## What this port covers
 

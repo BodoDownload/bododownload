@@ -5,20 +5,13 @@ import { Label, Glyph } from "controls.slint";
 component Swatches inherits Rectangle {
     in property <[int]> indices;
     in property <string> title;
-    in property <bool> more;
-    in property <bool> cascade;
-    callback toggle;
     private property <int> columns: max(1, floor((self.width + 10px) / 54px));
     private property <length> tile: (self.width + 10px) / columns - 10px;
-    private property <length> start: title == "" ? 0px : 36px;
-    private property <int> count: indices.length + (more ? 1 : 0);
-    height: start + ceil(count / columns) * (tile + 10px) - 10px;
-    if title != "": Label { x: 0; y: 12px; text: root.title; font-size: 12px; font-weight: 600; color: Flow.t.mute; }
-    for item[i] in count: Rectangle {
-        private property <bool> toggle: i == root.indices.length;
-        private property <int> index: toggle ? 0 : root.indices[i];
-        private property <bool> on: !toggle && index == Flow.index;
-        private property <bool> fresh: root.cascade;
+    height: 36px + ceil(indices.length / columns) * (tile + 10px) - 10px;
+    Label { x: 0; y: 8px; text: root.title; font-size: 14px; font-weight: 600; }
+    for index[i] in indices: Rectangle {
+        private property <bool> on: index == Flow.index;
+        private property <bool> fresh: !Session.instant;
         private property <float> enter: fresh ? 0 : 1;
         Timer {
             running: parent.fresh;
@@ -29,59 +22,46 @@ component Swatches inherits Rectangle {
         opacity: enter;
         transform-scale: Flow.reduced ? 1 : hit.pressed ? 0.95 : 0.92 + enter * 0.08;
         x: mod(i, root.columns) * (root.tile + 10px);
-        y: root.start + floor(i / root.columns) * (root.tile + 10px);
+        y: 36px + floor(i / root.columns) * (root.tile + 10px);
         width: root.tile; height: root.tile; border-radius: 14px;
-        background: toggle ? hit.has-hover ? Flow.hover : Flow.fill : Flow.themes[index].wall;
-        border-color: Flow.t.ink.with-alpha(0.16); border-width: toggle || on ? 0px : 1px;
-        accessible-role: button; accessible-label: toggle ? "Toggle all themes" : Flow.themes[index].name;
+        background: Flow.themes[index].wall;
+        border-color: Flow.t.ink.with-alpha(0.16); border-width: on ? 0px : 1px;
+        accessible-role: button; accessible-label: Flow.themes[index].name;
         function choose() {
-            if (toggle) { root.toggle(); }
-            else {
-                Flow.choice = index;
-                if (Flow.appearance != "auto") { Flow.appearance = Flow.themes[index].dark ? "dark" : "light"; }
-                Session.settings-changed();
-            }
+            Flow.choice = index;
+            if (Flow.appearance != "auto") { Flow.appearance = Flow.themes[index].dark ? "dark" : "light"; }
+            Session.settings-changed();
         }
         accessible-action-default => { self.choose(); }
-        if on: Rectangle {
+        focus := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Return || e.text == " ") {
+                    Session.keyboard-action(); parent.choose(); return accept;
+                }
+                return reject;
+            }
+        }
+        if on || (focus.has-focus && Flow.keyboard): Rectangle {
             x: -4px; y: -4px; width: parent.width + 8px; height: self.width; border-radius: 18px;
             border-width: 2px; border-color: Flow.t.ink;
         }
-        if !toggle: Rectangle {
+        Rectangle {
             x: parent.width - 19.5px; y: self.x; width: 15px; height: 15px; border-radius: 7.5px;
-            border-color: #ffffffe6; border-width: 1.5px; background: Flow.themes[parent.index].accent;
+            border-color: #ffffffe6; border-width: 1.5px; background: Flow.themes[index].accent;
         }
-        if on: Glyph { source: Icons.check; colorize: Flow.themes[parent.index].ink; }
-        if toggle && root.title == "": Label { font-family: "Geist Tabular"; color: Flow.t.secondary; text: "+" + (Flow.themes.length - 5); font-weight: 600; font-size: 14px; }
-        if toggle && root.title != "": Glyph { source: Icons.minus; }
-        hit := TouchArea { mouse-cursor: pointer; clicked => { parent.choose(); } }
+        if on: Glyph { source: Icons.check; colorize: Flow.themes[index].ink; }
+        hit := TouchArea { mouse-cursor: pointer; clicked => { Flow.keyboard = false; parent.choose(); } }
     }
 }
 
-export component ThemePicker inherits Rectangle {
-    in-out property <bool> expanded;
-    private property <bool> toggled;
-    private property <[int]> picks: Flow.featured;
-    private property <bool> featured: Flow.index == picks[0] || Flow.index == picks[1] || Flow.index == picks[2] || Flow.index == picks[3];
-    height: stack.height + 8px;
-    animate height { duration: Flow.reduced || !root.toggled ? 0ms : Flow.row-move; easing: Curves.ease-out; }
-    clip: true;
-    stack := VerticalLayout {
-        x: 4px; y: 4px; width: parent.width - 8px; height: self.preferred-height;
-        if !root.expanded: Swatches {
-            indices: [root.picks[0],root.picks[1],root.picks[2],root.picks[3],root.featured ? root.picks[4] : Flow.index];
-            more: true; cascade: root.toggled;
-            toggle => { root.toggled = true; root.expanded = true; }
-        }
-        if root.expanded: Swatches { title: "Colour"; indices: Flow.group-color; cascade: true; }
-        if root.expanded: Swatches { title: "Gradient"; indices: Flow.group-grad; cascade: true; }
-        if root.expanded: Swatches {
-            title: "Monochrome"; indices: Flow.group-mono; cascade: true; more: true;
-            toggle => { root.expanded = false; }
-        }
-        if root.expanded: Label {
-            height: 58px; font-size: 12.5px; wrap: word-wrap; color: Flow.t.mute;
-            text: "Auto pairs Lime with Lime Night and Mono with Mono Dark to follow your system.";
-        }
+export component ThemePicker inherits VerticalLayout {
+    alignment: start;
+    spacing: 14px;
+    Swatches { title: "Colour"; indices: Flow.group-color; }
+    Swatches { title: "Gradient"; indices: Flow.group-grad; }
+    Swatches { title: "Monochrome"; indices: Flow.group-mono; }
+    if Flow.appearance == "auto": Label {
+        font-size: 13px; wrap: word-wrap; color: Flow.t.mute;
+        text: "Auto pairs Lime with Lime Night and Mono with Mono Dark to follow your system.";
     }
 }

@@ -14,7 +14,7 @@ export component ThemePicker inherits Rectangle {
     height: caption.y + caption.height;
     caption := Label {
         x: root.ring; y: root.ring + ceil(Flow.themes.length / root.columns) * (root.tile + root.spacing);
-        text: Session.setting != Setting.theme || root.hovered == "" ? Flow.t.name : root.hovered; font-size: 13px; color: Flow.t.secondary;
+        text: Session.setting != Setting.theme || root.hovered == "" ? Flow.theme.name : root.hovered; font-size: 13px; color: Flow.t.secondary;
     }
     for theme[index] in Flow.themes: Rectangle {
         private property <bool> on: index == Flow.index;
@@ -51,9 +51,9 @@ export component ThemePicker inherits Rectangle {
         }
         Rectangle {
             x: parent.width - 19.5px; y: self.x; width: 15px; height: 15px; border-radius: 7.5px;
-            border-color: #ffffffe6; border-width: 1.5px; background: theme.accent;
+            border-color: #ffffffe6; border-width: 1.5px; background: theme.colors.accent;
         }
-        if on: Glyph { source: Icons.check; colorize: theme.ink; }
+        if on: Glyph { source: Icons.check; colorize: theme.colors.ink; }
         hit := TouchArea {
             mouse-cursor: pointer;
             clicked => { Flow.keyboard = false; parent.choose(); }

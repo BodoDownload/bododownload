@@ -58,7 +58,7 @@ export component App inherits Window {
     private property <length> keyboard-height: keyboard-inset-px < 0
         ? self.virtual-keyboard-size.height : keyboard-inset-px * 1phx;
     icon: @image-url("../../../design/brand/app-icon.svg");
-    background: Flow.t.wall;
+    background: Flow.theme.wall;
     default-font-family: "Geist";
     default-font-size: 15px;
     preferred-width: 1240px; preferred-height: 820px;
@@ -147,116 +147,121 @@ export component App inherits Window {
             x: root.safe-area-insets.left; y: root.safe-area-insets.top;
             width: parent.width - root.safe-area-insets.left - root.safe-area-insets.right;
             height: parent.height - root.safe-area-insets.top - max(root.safe-area-insets.bottom, root.keyboard-height);
-            property <length> bar-height: Flow.phone ? 0px : 72px;
-            property <length> list-top: Session.ready ? ready.absolute-position.y + ready.rows-top :
-                queue.absolute-position.y + queue.pending-height;
-            property <length> list-left: page.absolute-position.x;
-            property <length> list-right: page.absolute-position.x + page.width;
-            changed list-top => { Session.row-origin = self.list-top; }
-            changed list-left => { Session.row-left = self.list-left; }
-            changed list-right => { Session.row-right = self.list-right; }
-            init => {
-                Session.row-origin = self.list-top;
-                Session.row-left = self.list-left;
-                Session.row-right = self.list-right;
-            }
-            Timer {
-                running: Session.dragging;
-                interval: 16ms;
-                triggered => {
-                    if (Session.drag-y < scroll.absolute-position.y + scroll.top-edge + 56px) {
-                        scroll.content-y = min(0px,scroll.content-y + 18px * min(1,(scroll.absolute-position.y + scroll.top-edge + 56px - Session.drag-y) / 56px));
-                    } else if (Session.drag-y > scroll.absolute-position.y + scroll.height - 56px) {
-                        scroll.content-y = max(scroll.height - scroll.content-height,scroll.content-y -
-                            18px * min(1,(Session.drag-y - scroll.absolute-position.y - scroll.height + 56px) / 56px));
-                    } else { return; }
-                    Session.drag-to(Session.drag-x,Session.drag-y);
-                }
-            }
-            scroll := ContentScroll {
-                interactive: !Session.dragging && Session.setting == Setting.none;
-                property <length> top-edge: parent.bar-height;
-                y: 0px; height: parent.height;
-                width: parent.width; content-width: self.width;
-                content-height: max(self.height, page.y + page.height + (Flow.phone ? 120px : 140px));
-                if !Flow.phone: TouchArea {
-                    width: scroll.width; height: scroll.content-height; y: 0;
-                    pointer-event(e) => { Session.mouse(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
-                }
-                page := Rectangle {
-                    x: (scroll.width - self.width) / 2; y: scroll.top-edge + (Flow.phone ? 14px : 10px);
-                    width: Flow.phone ? scroll.width - 32px : min(scroll.width, Session.ready ? 1180px : 880px) - 48px;
-                    height: Session.ready ? ready.height : queue.y + queue.height;
-                    private property <length> gap: Flow.phone ? 22px : 28px;
-                    hero-size := Hero { y: 0; visible: !Session.ready; }
-                    paste := Paste { y: hero-size.height + page.gap; visible: !Session.ready; }
-                    remote := SentJobs { y: paste.y + paste.height + page.gap; visible: !Session.ready; }
-                    queue := Queue { y: remote.y + remote.height; visible: !Session.ready; }
-                    ready := Ready { y: 0; visible: Session.ready; }
-                }
-            }
-            if !Flow.phone: TopBar { y: 0; scrolled: scroll.content-y < 0px; }
-            if Flow.phone && Flow.t.glass == 0px: Rectangle {
-                y: parent.height - 120px; height: 120px;
-                background: @linear-gradient(0deg, Flow.t.bg 35%, Flow.t.bg.with-alpha(0) 100%);
-            }
-            // The queue owns its notices. A moving bar passes behind the
-            // dock, and opening a menu must never cover its actions with Undo.
-            NoticeBar {
-                available: parent.width;
-                anchor: Flow.phone ? parent.height - 90px : min(parent.height - 28px, selection.y - 14px);
-            }
-            if Flow.phone: RisingBar {
-                showing: Session.chosen == 0; anchor: parent.height - 14px;
-                height: tabs.height; width: parent.width - 28px;
-                tabs := Tabs { width: parent.width;
-                    drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047; }
-            }
-            selection := RisingBar {
-                private property <SelectionState> current: {
-                    count: Session.chosen, pause: Session.selected-pause, resume: Session.selected-resume
-                };
-                // Keep the last nonempty selection together for its entire exit.
-                private property <SelectionState> displayed: current;
-                changed current => { if (self.current.count > 0) { self.displayed = self.current; } }
-                showing: current.count > 0;
-                anchor: parent.height - (Flow.phone ? 14px : 28px);
-                private property <length> edge: self.width - pause.width - resume.width < 220px ? 0px : 7px;
-                width: min(parent.width - 28px, 230px + pause.width + resume.width);
-                height: 62px;
-                border-radius: 31px; background: Flow.t.chrome;
-                drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047;
-                clear := Action { x: parent.edge; tint: Flow.t.on-chrome; height: 44px; label: "Clear selection"; icon: Icons.close;
-                    clicked => { Session.act("clear",""); } }
-                Label {
-                    x: clear.x + clear.width; width: all.x - self.x; height: 44px;
-                    horizontal-alignment: center; wrap: word-wrap;
-                    font-family: "Geist Tabular"; font-weight: 600; font-size: self.width < 80px ? 12px : 14px;
-                    color: Flow.t.on-chrome; text: selection.displayed.count + " selected";
-                }
-                all := Action { x: pause.x - self.width; height: 44px; icon: Icons.select-all; tint: Flow.t.on-chrome;
-                    label: "Select all"; clicked => { Session.act("select-all",""); } }
-                pause := SelectionAction {
-                    x: resume.x - self.width; available: selection.displayed.pause; settled: selection.progress == 1;
-                    label: "Pause selected"; icon: Icons.pause;
-                    clicked => { Session.act("pause-selected",""); } }
-                resume := SelectionAction {
-                    x: remove.x - self.width; available: selection.displayed.resume; settled: selection.progress == 1;
-                    label: "Resume selected"; icon: Icons.play;
-                    clicked => { Session.act("resume-selected",""); } }
-                remove := Action { x: parent.width - self.width - parent.edge; height: 44px; label: "Delete selected"; icon: Icons.trash;
-                    tint: Flow.t.on-chrome; clicked => { Session.act("delete",""); } }
-            }
+            // Keep the queue and scroll position alive without repainting
+            // the file icons, glass effects and dock behind an opaque page.
             Rectangle {
-                private property <float> active: Session.dragging && Session.paint-id == "" ? 1 : 0;
-                animate active { duration: Flow.reduced ? 0ms : Flow.press; easing: Curves.ease-out; }
-                visible: active > 0; opacity: active;
-                x: min(Session.start-x,Session.drag-x) - parent.absolute-position.x;
-                y: min(Session.start-y + Session.row-origin,Session.drag-y) - parent.absolute-position.y;
-                width: abs(Session.start-x - Session.drag-x); height: abs(Session.start-y + Session.row-origin - Session.drag-y);
-                border-radius: 6px; border-width: 1px; border-color: Flow.t.accent; background: Flow.t.accent.with-alpha(0.14);
+                visible: !panels.covers-content;
+                property <length> bar-height: Flow.phone ? 0px : 72px;
+                property <length> list-top: Session.ready ? ready.absolute-position.y + ready.rows-top :
+                    queue.absolute-position.y + queue.pending-height;
+                property <length> list-left: page.absolute-position.x;
+                property <length> list-right: page.absolute-position.x + page.width;
+                changed list-top => { Session.row-origin = self.list-top; }
+                changed list-left => { Session.row-left = self.list-left; }
+                changed list-right => { Session.row-right = self.list-right; }
+                init => {
+                    Session.row-origin = self.list-top;
+                    Session.row-left = self.list-left;
+                    Session.row-right = self.list-right;
+                }
+                Timer {
+                    running: Session.dragging;
+                    interval: 16ms;
+                    triggered => {
+                        if (Session.drag-y < scroll.absolute-position.y + scroll.top-edge + 56px) {
+                            scroll.content-y = min(0px,scroll.content-y + 18px * min(1,(scroll.absolute-position.y + scroll.top-edge + 56px - Session.drag-y) / 56px));
+                        } else if (Session.drag-y > scroll.absolute-position.y + scroll.height - 56px) {
+                            scroll.content-y = max(scroll.height - scroll.content-height,scroll.content-y -
+                                18px * min(1,(Session.drag-y - scroll.absolute-position.y - scroll.height + 56px) / 56px));
+                        } else { return; }
+                        Session.drag-to(Session.drag-x,Session.drag-y);
+                    }
+                }
+                scroll := ContentScroll {
+                    interactive: !Session.dragging && Session.setting == Setting.none;
+                    property <length> top-edge: parent.bar-height;
+                    y: 0px; height: parent.height;
+                    width: parent.width; content-width: self.width;
+                    content-height: max(self.height, page.y + page.height + (Flow.phone ? 120px : 140px));
+                    if !Flow.phone: TouchArea {
+                        width: scroll.width; height: scroll.content-height; y: 0;
+                        pointer-event(e) => { Session.mouse(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                    }
+                    page := Rectangle {
+                        x: (scroll.width - self.width) / 2; y: scroll.top-edge + (Flow.phone ? 14px : 10px);
+                        width: Flow.phone ? scroll.width - 32px : min(scroll.width, Session.ready ? 1180px : 880px) - 48px;
+                        height: Session.ready ? ready.height : queue.y + queue.height;
+                        private property <length> gap: Flow.phone ? 22px : 28px;
+                        hero-size := Hero { y: 0; visible: !Session.ready; }
+                        paste := Paste { y: hero-size.height + page.gap; visible: !Session.ready; }
+                        remote := SentJobs { y: paste.y + paste.height + page.gap; visible: !Session.ready; }
+                        queue := Queue { y: remote.y + remote.height; visible: !Session.ready; }
+                        ready := Ready { y: 0; visible: Session.ready; }
+                    }
+                }
+                if !Flow.phone: TopBar { y: 0; scrolled: scroll.content-y < 0px; }
+                if Flow.phone && Flow.theme.glass == 0px: Rectangle {
+                    y: parent.height - 120px; height: 120px;
+                    background: @linear-gradient(0deg, Flow.t.bg 35%, Flow.t.bg.with-alpha(0) 100%);
+                }
+                // The queue owns its notices. A moving bar passes behind the
+                // dock, and opening a menu must never cover its actions with Undo.
+                NoticeBar {
+                    available: parent.width;
+                    anchor: Flow.phone ? parent.height - 90px : min(parent.height - 28px, selection.y - 14px);
+                }
+                if Flow.phone: RisingBar {
+                    showing: Session.chosen == 0; anchor: parent.height - 14px;
+                    height: tabs.height; width: parent.width - 28px;
+                    tabs := Tabs { width: parent.width;
+                        drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047; }
+                }
+                selection := RisingBar {
+                    private property <SelectionState> current: {
+                        count: Session.chosen, pause: Session.selected-pause, resume: Session.selected-resume
+                    };
+                    // Keep the last nonempty selection together for its entire exit.
+                    private property <SelectionState> displayed: current;
+                    changed current => { if (self.current.count > 0) { self.displayed = self.current; } }
+                    showing: current.count > 0;
+                    anchor: parent.height - (Flow.phone ? 14px : 28px);
+                    private property <length> edge: self.width - pause.width - resume.width < 220px ? 0px : 7px;
+                    width: min(parent.width - 28px, 230px + pause.width + resume.width);
+                    height: 62px;
+                    border-radius: 31px; background: Flow.t.chrome;
+                    drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000047;
+                    clear := Action { x: parent.edge; tint: Flow.t.on-chrome; height: 44px; label: "Clear selection"; icon: Icons.close;
+                        clicked => { Session.act("clear",""); } }
+                    Label {
+                        x: clear.x + clear.width; width: all.x - self.x; height: 44px;
+                        horizontal-alignment: center; wrap: word-wrap;
+                        font-family: "Geist Tabular"; font-weight: 600; font-size: self.width < 80px ? 12px : 14px;
+                        color: Flow.t.on-chrome; text: selection.displayed.count + " selected";
+                    }
+                    all := Action { x: pause.x - self.width; height: 44px; icon: Icons.select-all; tint: Flow.t.on-chrome;
+                        label: "Select all"; clicked => { Session.act("select-all",""); } }
+                    pause := SelectionAction {
+                        x: resume.x - self.width; available: selection.displayed.pause; settled: selection.progress == 1;
+                        label: "Pause selected"; icon: Icons.pause;
+                        clicked => { Session.act("pause-selected",""); } }
+                    resume := SelectionAction {
+                        x: remove.x - self.width; available: selection.displayed.resume; settled: selection.progress == 1;
+                        label: "Resume selected"; icon: Icons.play;
+                        clicked => { Session.act("resume-selected",""); } }
+                    remove := Action { x: parent.width - self.width - parent.edge; height: 44px; label: "Delete selected"; icon: Icons.trash;
+                        tint: Flow.t.on-chrome; clicked => { Session.act("delete",""); } }
+                }
+                Rectangle {
+                    private property <float> active: Session.dragging && Session.paint-id == "" ? 1 : 0;
+                    animate active { duration: Flow.reduced ? 0ms : Flow.press; easing: Curves.ease-out; }
+                    visible: active > 0; opacity: active;
+                    x: min(Session.start-x,Session.drag-x) - parent.absolute-position.x;
+                    y: min(Session.start-y + Session.row-origin,Session.drag-y) - parent.absolute-position.y;
+                    width: abs(Session.start-x - Session.drag-x); height: abs(Session.start-y + Session.row-origin - Session.drag-y);
+                    border-radius: 6px; border-width: 1px; border-color: Flow.t.accent; background: Flow.t.accent.with-alpha(0.14);
+                }
             }
-            Panels {}
+            panels := Panels {}
             // Errors raised by the open form still belong above that form.
             NoticeBar { in-panel: true; available: parent.width; anchor: parent.height - (Flow.phone ? 90px : 28px); }
             Commands {}

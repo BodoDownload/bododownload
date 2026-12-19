@@ -215,6 +215,10 @@ export component Panels inherits Rectangle {
         duration: Motion.duration(root.sliding ? Flow.drawer : Flow.modal);
         easing: root.sliding ? Motion.slide(root.showing, false) : Curves.ease-out;
     }
+    // Only a fully presented, opaque phone page occludes the downloads.
+    // Keep drawing underneath a drawer, dialog, or either end of a slide.
+    private property <color> paper: settings ? SettingsStyle.paper : page ? Flow.t.bg : Flow.t.sheet;
+    out property <bool> covers-content: page && progress == 1 && paper == paper.with-alpha(1);
     // Read the scrim while hidden too, so its first opening starts at zero.
     private property <float> shade: root.showing && !root.page ? 1 : 0;
     animate shade { duration: Motion.duration(Flow.modal); easing: Curves.ease-out; }
@@ -237,7 +241,7 @@ export component Panels inherits Rectangle {
         opacity: Flow.reduced || !root.sliding ? root.progress : 1;
         transform-scale: Flow.reduced || root.sliding ? 1 : 0.97 + root.progress * 0.03;
         border-radius: root.sliding ? 0px : 22px; clip: true;
-        background: root.settings ? SettingsStyle.paper : root.page ? Flow.t.bg : Flow.t.sheet;
+        background: root.paper;
         drop-shadow-color: root.drawer && !root.page ? #00000024 : transparent;
         drop-shadow-offset-x: -24px; drop-shadow-blur: 48px;
         private property <length> pad: root.page ? 16px : 24px;

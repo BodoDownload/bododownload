@@ -19,7 +19,7 @@ export component Settings inherits VerticalLayout {
         heading: "APPEARANCE";
         SettingRow { kind: mode; icon: Icons.desktop; divider: false;
             value: Flow.appearance == "auto" ? "Auto" : Flow.appearance == "light" ? "Light" : "Dark"; }
-        SettingRow { kind: theme; icon: Icons.palette; value: Flow.t.name; }
+        SettingRow { kind: theme; icon: Icons.palette; value: Flow.theme.name; }
     }
     SettingsGroup {
         heading: "INTEGRATIONS";

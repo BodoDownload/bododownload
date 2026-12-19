@@ -101,8 +101,22 @@ fn settings_controls_and_back_navigation() {
         s.set_mobile_storage(mobile);
         app.window().set_size(LogicalSize::new(width, height));
         settle();
+        let queue_visible = || {
+            ElementHandle::find_by_accessible_label(&app, "More download options")
+                .next()
+                .is_some()
+        };
+        assert!(queue_visible());
         s.invoke_show("Settings".into());
+        frame(0);
+        frame(64);
+        assert!(queue_visible(), "the queue is exposed during entry");
         settle();
+        assert_eq!(
+            queue_visible(),
+            !mobile,
+            "only a phone page covers the queue"
+        );
         s.set_speed_limit(0.);
         s.set_limit(3);
         s.set_connections(8);
@@ -264,11 +278,13 @@ fn settings_controls_and_back_navigation() {
             overview();
             assert_eq!(center("Close Theme"), start);
             assert_eq!(paper(), before);
+            assert_eq!(flow.get_theme().name, name);
             frame(64);
             let intermediate = paper();
             assert!(center("Close Theme").y > start.y);
             settle();
-            assert_eq!(flow.get_t().name, name);
+            assert_eq!(flow.get_theme().colors.settings_paper, paper());
+            assert_eq!(queue_visible(), !mobile);
             assert_ne!(intermediate, before);
             assert_ne!(intermediate, paper());
         }
@@ -310,7 +326,11 @@ fn settings_controls_and_back_navigation() {
         s.invoke_dismiss();
         settle();
         overview();
-        click(if mobile { "Back" } else { "Close" });
+        press_and_release(center(if mobile { "Back" } else { "Close" }));
+        frame(0);
+        frame(64);
+        assert!(queue_visible(), "the queue must draw during the slide back");
+        settle();
         assert!(!s.get_opened());
     }
 

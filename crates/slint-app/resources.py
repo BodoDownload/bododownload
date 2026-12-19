@@ -101,9 +101,11 @@ kinds = tokens["theme"]["kindHue"]
 fields = list(themes[0]["color"]) + ["chrome", "on-chrome", "secondary", "tint", "wall-fill", "bar-fill"]
 fields += ["settings-paper", "settings-surface"]
 fields += ["k-" + kind for kind in kinds]
-lines.append("export struct Theme { name: string, key: string, dark: bool, mono: bool, partner: int, wall: brush, glass: length,")
+lines.append("export struct ThemeColors {")
 lines.extend(f"{f}: color," for f in fields)
-lines += ["}", "export global Flow {", "out property <[Theme]> themes: ["]
+lines.append("}")
+lines.append("export struct Theme { name: string, key: string, dark: bool, mono: bool, partner: int, wall: brush, glass: length, colors: ThemeColors }")
+lines += ["export global Flow {", "out property <[Theme]> themes: ["]
 ids = [t["id"] for t in themes]
 for i, theme in enumerate(themes):
     dark = theme["mode"] == "dark"
@@ -127,14 +129,16 @@ for i, theme in enumerate(themes):
         fallback = (color(theme["hues"][index]) if index >= 0 and index < len(theme["hues"])
                     else mix(ink, palette["surface"], .10) if index < 0 else color(palette["surface"]))
         attrs["k-" + kind] = theme.get("kinds", {}).get(kind, fallback)
+    attrs["colors"] = "{" + ", ".join(f"{f}: {attrs.pop(f)}" for f in fields) + "}"
     lines.append("{" + ", ".join(f"{key}: {value}" for key, value in attrs.items()) + "},")
 lines += ["];", "in-out property <int> choice;", 'in-out property <string> appearance: "auto";',
           "out property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;",
           'private property <bool> dark: appearance == "auto" ? system-dark : appearance == "dark";',
           "out property <int> index: themes[choice].dark == dark ? choice : themes[choice].partner;",
-          "in-out property <Theme> t: themes[index];",
+          "out property <Theme> theme: themes[index];",
+          "in-out property <ThemeColors> t: theme.colors;",
           "out property <color> fill: t.ink.with-alpha(0.06);",
-          "out property <color> wall-fill: t.glass > 0px ? fill : t.wall-fill;",
+          "out property <color> wall-fill: theme.glass > 0px ? fill : t.wall-fill;",
           "out property <color> hover: t.ink.with-alpha(0.11);",
           "out property <color> line: t.ink.with-alpha(0.09);",
           "in-out property <bool> reduced;", "in-out property <bool> keyboard;",
@@ -149,17 +153,15 @@ for key, value in tokens["gesture"].items():
     lines.append(f'out property <float> {key.replace("_", "-")}: {value};')
 lines.append("}")
 # Globals cannot own animations. A single window-level component animates
-# the palette so all controls see the same colors on every frame. Keep the
-# original swatch model untouched and use its metadata immediately.
+# only the colors. Reading static metadata through the animated struct would
+# invalidate SVG sources, glass layers and layout on every frame of a fade.
 lines += ["export component ThemeTransition {",
-          "in property <bool> immediate;",
-          "private property <Theme> selected: Flow.themes[Flow.index];"]
+          "in property <bool> immediate;"]
 for field in fields:
-    lines.append(f"private property <color> paint-{field}: selected.{field};")
+    lines.append(f"private property <color> paint-{field}: Flow.theme.colors.{field};")
 lines.append("animate " + ", ".join("paint-" + f for f in fields)
              + " { enabled: !root.immediate; duration: Flow.fade; easing: Easing.ease-in-out; }")
-lines.append("private property <Theme> painted: {")
-lines.extend(f"{f}: selected.{f}," for f in ["name", "key", "dark", "mono", "partner", "wall", "glass"])
+lines.append("private property <ThemeColors> painted: {")
 lines.extend(f"{f}: paint-{f}," for f in fields)
 lines += ["};", "init => { Flow.t = self.painted; }",
           "changed painted => { Flow.t = self.painted; }", "}"]

@@ -9,7 +9,10 @@ case "$PLATFORM_NAME" in
 esac
 profile=debug
 args=()
-if [[ $CONFIGURATION = release || $CONFIGURATION = Release ]]; then
+# The simulator package uses the development bundle ID and debug signing.
+# Match the optimized native renderer used in the Android tester package.
+if [[ $CONFIGURATION = release || $CONFIGURATION = Release ||
+      ( $PLATFORM_NAME = iphonesimulator && $PRODUCT_BUNDLE_IDENTIFIER = com.bododownload.client.dev ) ]]; then
     profile=release
     args+=(--release)
 fi

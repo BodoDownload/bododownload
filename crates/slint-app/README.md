@@ -37,7 +37,9 @@ Use **Settings → Devices → Pair a device** to paste a code, scan it with the
 
 ## Mobile development builds
 
-Both mobile development clients use the separate bundle ID `com.bododownload.client.slint`. Partial files stay private. Finished downloads appear under Downloads/BodoDownload on Android or in the local BodoDownload folder in Files on iOS and iPadOS. Tap a row to open a file. Use the folder button to see that folder in Ready. Existing private downloads remain accessible from the app.
+The standalone builds below use `com.bododownload.client.slint`. Tester packages from `development` use `com.bododownload.client.dev` and compile the Rust UI with optimizations on Android and the iOS Simulator. Android still uses the shared debug signing key for in-place updates. Use the tester packages when measuring frame times.
+
+Partial files stay private. Finished downloads appear under Downloads/BodoDownload on Android or in the local BodoDownload folder in Files on iOS and iPadOS. Tap a row to open a file. Use the folder button to see that folder in Ready. Existing private downloads remain accessible from the app.
 
 ### Android
 

@@ -190,7 +190,7 @@ export component Field inherits Rectangle {
         x: -ring; y: -ring; width: root.width + 2 * ring; height: root.height + 2 * ring;
         border-radius: root.border-radius + ring; border-width: ring;
         border-color: edit.has-focus ? Flow.t.ink : Flow.line;
-        drop-shadow-color: Flow.t.ink.with-alpha(Flow.t.dark ? 0 : 0.04);
+        drop-shadow-color: Flow.t.ink.with-alpha(Flow.theme.dark ? 0 : 0.04);
         drop-shadow-offset-y: 1px; drop-shadow-blur: 2px;
     }
     Label { x: root.pad; width: edit.width; height: parent.height;

@@ -10,7 +10,7 @@ export component BrowserOffer inherits Rectangle {
     property <length> pad: 20px;
     Image {
         x: root.pad; y: 12px; width: 40px; height: 40px;
-        source: Flow.t.mono ? @image-url("../../../design/brand/app-icon-mono.svg") : @image-url("../../../design/brand/app-icon.svg");
+        source: Flow.theme.mono ? @image-url("../../../design/brand/app-icon-mono.svg") : @image-url("../../../design/brand/app-icon.svg");
     }
     word := Label { x: 70px; y: 12px; height: 40px; text: "Bodo"; font-size: 17px; font-weight: 700; letter-spacing: -0.17px; }
     Label { x: word.x + word.preferred-width; y: 12px; height: 40px; text: "Download"; font-size: 17px; color: Flow.t.mute; letter-spacing: -0.17px; }

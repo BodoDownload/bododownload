@@ -34,10 +34,10 @@ export component Tabs inherits Rectangle {
 
 export component TopBar inherits Rectangle {
     in property <bool> scrolled;
-    private property <color> fill: scrolled || Flow.t.glass > 0px ? Flow.fill : Flow.t.bar-fill;
+    private property <color> fill: scrolled || Flow.theme.glass > 0px ? Flow.fill : Flow.t.bar-fill;
     private property <bool> show-bulk: Session.active > 0 || Session.resumable;
     height: 72px;
-    background: !scrolled || Flow.t.glass > 0px ? transparent : Flow.t.bg.with-alpha(0.84);
+    background: !scrolled || Flow.theme.glass > 0px ? transparent : Flow.t.bg.with-alpha(0.84);
     backdrop-blur: scrolled ? 14px : 0px;
     TouchArea { }
     Tabs { x: 24px; fill: root.fill; }
@@ -81,7 +81,7 @@ export component Hero inherits Rectangle {
     height: inset + mark + metrics.height;
     Image {
         x: 0; y: root.inset; width: root.mark; height: root.mark; image-fit: contain;
-        source: Flow.t.mono ? @image-url("../../../design/brand/app-icon-mono.svg") : @image-url("../../../design/brand/app-icon.svg");
+        source: Flow.theme.mono ? @image-url("../../../design/brand/app-icon-mono.svg") : @image-url("../../../design/brand/app-icon.svg");
         accessible-label: "BodoDownload";
     }
     word := Label {
@@ -168,7 +168,7 @@ export component Hero inherits Rectangle {
 }
 
 export component Paste inherits Field {
-    backdrop-blur: Flow.t.glass;
+    backdrop-blur: Flow.theme.glass;
     height: Flow.phone ? 52px : 56px; border-radius: 28px;
     value <=> Session.link;
     hint: "Paste a link"; pad: 48px; trailing: 110px;

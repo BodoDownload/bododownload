@@ -86,13 +86,13 @@ component Row inherits Rectangle {
                 size: 22px; y: 13px;
                 source: plate.x < 0px ? Icons.trash : root.done ? Icons.folder :
                     root.item.can-advance ? Icons.to-front : Icons.copy;
-                colorize: plate.x < 0px ? (Flow.t.mono ? Flow.t.bg : #fff) : Flow.t.on-chrome;
+                colorize: plate.x < 0px ? (Flow.theme.mono ? Flow.t.bg : #fff) : Flow.t.on-chrome;
                 transform-scale: abs(plate.x) > root.width * Curves.swipe-full-ratio ? 1.12 : 1;
                 animate transform-scale { duration: Flow.reduced ? 0ms : Flow.toggle; easing: Curves.ease-out; }
             }
             Label {
                 y: 39px; font-size: 11px; font-weight: 600;
-                color: plate.x < 0px ? (Flow.t.mono ? Flow.t.bg : #fff) : Flow.t.on-chrome;
+                color: plate.x < 0px ? (Flow.theme.mono ? Flow.t.bg : #fff) : Flow.t.on-chrome;
                 text: plate.x < 0px ? "Delete" : root.done ? "Folder" :
                     root.item.can-advance ? "Next" : "Link";
             }
@@ -121,7 +121,7 @@ component Row inherits Rectangle {
         width: plate.width + 2 * ring; height: plate.height + 2 * ring;
         border-radius: root.border-radius + ring;
         border-width: ring; border-color: root.item.selected ? Flow.t.ink : Flow.line;
-        drop-shadow-color: Flow.t.ink.with-alpha(root.item.selected || Flow.t.dark ? 0 : 0.04);
+        drop-shadow-color: Flow.t.ink.with-alpha(root.item.selected || Flow.theme.dark ? 0 : 0.04);
         drop-shadow-offset-y: 1px; drop-shadow-blur: 2px;
     }
     plate := Rectangle {
@@ -130,7 +130,7 @@ component Row inherits Rectangle {
         border-radius: root.border-radius; clip: true;
         background: root.failed ? Flow.t.tint : root.done && Session.focused-file == root.item.id ?
             Flow.t.accent.mix(Flow.t.surface,0.78) : Flow.t.surface;
-        backdrop-blur: Flow.t.glass;
+        backdrop-blur: Flow.theme.glass;
         animate x { duration: body.pressed ? 0ms : Flow.reduced ? Flow.fade : root.settle; easing: Curves.ease-drawer; }
         Rectangle { background: Flow.t.accent; opacity: root.flash; }
         Rectangle {
@@ -312,7 +312,7 @@ export component Queue inherits Rectangle {
             animate opacity { duration: Flow.reduced ? Flow.fade : Flow.row-enter; easing: Curves.ease-out; }
             y: i * (self.height + 8px); height: Flow.phone ? 66px : 72px;
             private property <bool> failed: link.error != "";
-            backdrop-blur: Flow.t.glass;
+            backdrop-blur: Flow.theme.glass;
             background: failed ? Flow.t.tint : Flow.t.surface; border-radius: Flow.phone ? 18px : 20px;
             accessible-role: list-item;
             accessible-label: failed ? link.error : "Reading link";

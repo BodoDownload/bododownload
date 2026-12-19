@@ -341,6 +341,7 @@ pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event
                     s.invoke_open_shared();
                 }
                 "scanned" => crate::network::scanned(&app, text),
+                "keyboard-dismissed" => app.invoke_focus_queue(),
                 "timeout" => s.invoke_act("pause-all".into(), "".into()),
                 "back" if s.get_release_modal() => {
                     if !s.get_release_required() {

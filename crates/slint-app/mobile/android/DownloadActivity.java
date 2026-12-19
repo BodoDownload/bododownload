@@ -9,6 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import android.content.Intent;
 import android.net.Uri;
+import android.view.WindowManager.LayoutParams;
 import android.widget.Toast;
 
 public final class DownloadActivity extends NativeActivity {
@@ -35,6 +36,10 @@ public final class DownloadActivity extends NativeActivity {
         loadNativeLibrary();
         readShare(getIntent());
         super.onCreate(state);
+        // NativeActivity resets the manifest's soft input mode. Let Slint
+        // explicitly request input, including when returning via the launcher.
+        getWindow().setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            | LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         if (Build.VERSION.SDK_INT < 29 &&
             checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != 0) {
             requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 105);

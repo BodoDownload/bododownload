@@ -1,5 +1,6 @@
 package com.bododownload.client.slint;
 
+import android.content.res.Configuration;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
@@ -12,16 +13,19 @@ import java.util.List;
 final class KeyboardInsets extends WindowInsetsAnimation.Callback {
     private static final int IME = WindowInsets.Type.ime();
     private final WindowManager windows;
+    private final View content;
+    private boolean shown;
     private WindowInsetsAnimation moving;
     private int lastBottom = -1;
     private float scale = 1;
 
     KeyboardInsets(View content) {
         super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
+        this.content = content;
         windows = content.getContext().getSystemService(WindowManager.class);
         content.setWindowInsetsAnimationCallback(this);
         content.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (moving == null) report(insets.getInsets(IME).bottom);
+            if (moving == null) settle(insets);
             return view.onApplyWindowInsets(insets);
         });
         content.requestApplyInsets();
@@ -40,7 +44,7 @@ final class KeyboardInsets extends WindowInsetsAnimation.Callback {
             // On first use or after switching keyboard layouts, the animation
             // can still target the previous IME height. Keep the OS trajectory
             // but fit it to the current window, without a second animation.
-            int target = measuredBottom();
+            int target = windowInsets().getInsets(IME).bottom;
             int upper = bounds.getUpperBound().bottom;
             if (target > 0 && upper > 0) scale = (float) target / upper;
         }
@@ -57,11 +61,26 @@ final class KeyboardInsets extends WindowInsetsAnimation.Callback {
     @Override public void onEnd(WindowInsetsAnimation animation) {
         if (animation != moving) return;
         moving = null;
-        report(measuredBottom());
+        settle(windowInsets());
     }
 
-    private int measuredBottom() {
-        return windows.getCurrentWindowMetrics().getWindowInsets().getInsets(IME).bottom;
+    private WindowInsets windowInsets() {
+        return windows.getCurrentWindowMetrics().getWindowInsets();
+    }
+
+    private void settle(WindowInsets insets) {
+        report(insets.getInsets(IME).bottom);
+        boolean dismissed = shown && !insets.isVisible(IME);
+        shown = insets.isVisible(IME);
+        // A dismissed IME can leave Slint's editor focused. On return both
+        // Android and Slint may then request the keyboard again.
+        if (dismissed && content.hasWindowFocus() && DownloadActivity.attached
+                && content.getResources().getConfiguration().keyboard == Configuration.KEYBOARD_NOKEYS) {
+            View editor = content.findFocus();
+            if (editor != null && editor.onCheckIsTextEditor()) {
+                DownloadActivity.event("keyboard-dismissed", "");
+            }
+        }
     }
 
     private void report(int bottom) {

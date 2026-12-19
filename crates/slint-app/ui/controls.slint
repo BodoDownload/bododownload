@@ -95,6 +95,45 @@ export component Pill inherits Action {
     base: Flow.fill;
 }
 
+export component Checkable inherits Rectangle {
+    in property <string> title;
+    in property <bool> enabled: true;
+    in property <bool> on;
+    callback change;
+    accessible-checkable: true; accessible-enabled: enabled;
+    accessible-role: checkbox; accessible-label: title; accessible-checked: on;
+    accessible-action-default => { if (root.enabled) { root.change(); } }
+    forward-focus: focus;
+    border-radius: 10px; border-color: Flow.t.ink;
+    border-width: focus.has-focus && Flow.keyboard ? 2px : 0;
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                Session.keyboard-action(); root.change(); return accept;
+            }
+            return reject;
+        }
+    }
+    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { Flow.keyboard = false; root.change(); } }
+}
+
+export component FormCheckbox inherits Checkable {
+    height: 44px;
+    box := Rectangle {
+        x: 0; width: 20px; height: self.width; border-radius: 5px;
+        border-width: 1.5px;
+        border-color: root.on ? Flow.t.chrome : Flow.t.ink.with-alpha(0.45);
+        background: root.on ? Flow.t.chrome : transparent;
+        Glyph { source: Icons.check; size: 16px; colorize: Flow.t.on-chrome;
+            opacity: root.on ? 1 : 0;
+            animate opacity { duration: Session.instant ? 0ms : Flow.press; easing: Curves.ease-out; }
+        }
+    }
+    Label { x: box.width + 11px; width: parent.width - self.x;
+        text: root.title; wrap: word-wrap; }
+}
+
 export component SheetHandle inherits TouchArea {
     in property <length> sheet-height;
     in-out property <length> offset;

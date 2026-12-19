@@ -1,7 +1,7 @@
 import { ContentScroll, Motion, Reveal } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session, Setting } from "state.slint";
-import { Action, Label, Field, Pill, Tile, Filename } from "controls.slint";
+import { Action, Label, Field, Pill, Tile, Filename, FormCheckbox } from "controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
 import { SettingsStyle, PickerRow, FileConnections } from "settings-controls.slint";
 import { PairDevice, RemovePeer } from "devices.slint";
@@ -194,11 +194,9 @@ component Confirm inherits Rectangle {
     }
     if Session.deleting != 1: Label { x: 0; y: 0; width: parent.width; font-weight: 600;
         text: Session.deleting + " downloads"; }
-    Action { y: 42px; x: 0; width: parent.width;
-        label: "Also delete the files"; caption: "Also delete the files";
-        accessible-checkable: true; accessible-checked: Session.delete-files;
-        icon: Session.delete-files ? Icons.check : Icons.minus;
-        base: Flow.fill; clicked => { Session.delete-files = !Session.delete-files; } }
+    FormCheckbox { y: 38px; x: 0; width: parent.width;
+        title: "Also delete the files"; on: Session.delete-files;
+        change => { Session.delete-files = !Session.delete-files; } }
     private property <length> action-width: min(112px, (self.width - 12px) / 2);
     Pill { y: 112px; x: 0; width: root.action-width; caption: "Cancel"; height: 44px; clicked => { Session.dismiss(); } }
     Pill { y: 112px; x: parent.width - self.width; width: root.action-width; height: 44px; tint: Flow.t.danger-ink;

@@ -2,28 +2,12 @@ import { Reveal } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { SettingsStyle, ChoiceList, Choice, Hint } from "settings-controls.slint";
 import { Session } from "state.slint";
-import { Label, Action, Pill, Glyph, Field } from "controls.slint";
+import { Label, Action, Pill, Glyph, Field, Checkable } from "controls.slint";
 
-component Toggle inherits Rectangle {
-    in property <string> title;
+component Toggle inherits Checkable {
     in property <string> note;
-    in property <bool> on;
-    callback change;
+    enabled: !Session.network-busy;
     height: 78px;
-    accessible-role: checkbox; accessible-label: title; accessible-checked: on;
-    accessible-action-default => { if (!Session.network-busy) { root.change(); } }
-    forward-focus: focus;
-    border-radius: 10px; border-color: Flow.t.ink;
-    border-width: focus.has-focus && Flow.keyboard ? 2px : 0;
-    focus := FocusScope {
-        enabled: !Session.network-busy;
-        key-pressed(e) => {
-            if (e.text == Key.Return || e.text == " ") {
-                Session.keyboard-action(); root.change(); return accept;
-            }
-            return reject;
-        }
-    }
     VerticalLayout {
         x: 0; width: parent.width - 58px; height: self.preferred-height; spacing: 3px;
         Label { wrap: word-wrap; text: root.title; font-weight: 600; }
@@ -36,7 +20,6 @@ component Toggle inherits Rectangle {
             animate x { duration: Flow.reduced ? 0ms : Flow.toggle; easing: Curves.ease-out; }
         }
     }
-    TouchArea { enabled: !Session.network-busy; mouse-cursor: pointer; clicked => { Flow.keyboard = false; root.change(); } }
 }
 
 export component Devices inherits VerticalLayout {

@@ -2,7 +2,7 @@
 #![cfg(debug_assertions)]
 use bododownload_slint::{App, Flow, Peer, Section, Session, Setting, Transfer};
 use i_slint_backend_testing::{
-    mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
+    mock_elapsed_time, AccessibleRole, ElementHandle, TestingBackend, TestingBackendOptions,
 };
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize};
@@ -418,17 +418,38 @@ fn settings_controls_and_back_navigation() {
     s.invoke_show("Details".into());
     settle();
     center("Retry");
-    s.set_deleting(1);
-    s.invoke_show("Delete downloads?".into());
-    settle();
-    center("Remove");
-    click("Also delete the files");
-    center("Delete file");
-    s.set_deleting(2);
-    settle();
-    center("Delete files");
-    s.invoke_dismiss();
-    settle();
+    for (width, mobile) in [(1200., false), (320., true)] {
+        s.set_mobile_storage(mobile);
+        app.window().set_size(LogicalSize::new(width, 690.));
+        s.set_deleting(1);
+        s.invoke_show("Delete downloads?".into());
+        settle();
+        center("Remove");
+        let title = "Also delete the files";
+        let option = ElementHandle::find_by_accessible_label(&app, title)
+            .next()
+            .unwrap();
+        assert_eq!(option.accessible_role(), Some(AccessibleRole::Checkbox));
+        assert_eq!(option.accessible_checked(), Some(false));
+        assert!(option.size().height >= 44.);
+        // The mark and the label are one target. Neither confirms deletion.
+        let x = option.absolute_position().x;
+        let y = center(title).y;
+        tap(LogicalPosition::new(x + 10., y));
+        assert_eq!(option.accessible_checked(), Some(true));
+        center("Delete file");
+        tap(LogicalPosition::new(x + 60., y));
+        assert!(!s.get_delete_files());
+        center("Remove");
+        s.set_deleting(2);
+        option.invoke_accessible_default_action();
+        settle();
+        center("Delete files");
+        assert!(s.get_opened());
+        option.invoke_accessible_default_action();
+        click("Cancel");
+        assert!(!s.get_opened());
+    }
 
     // Enter/Escape in the browser sheet must never accept or cancel the offer.
     s.set_mobile_storage(false);

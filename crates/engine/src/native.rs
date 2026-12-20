@@ -236,11 +236,7 @@ pub(super) async fn try_run<'a>(
     };
     let size = tokio::task::spawn_blocking({
         let body = body.clone();
-        move || -> Result<u64> {
-            let file = store::open_regular_file(&body)?;
-            file.sync_all()?;
-            Ok(file.metadata()?.len())
-        }
+        move || store::sync_received_file(&body)
     })
     .await
     .map_err(|_| Error::Worker)??;

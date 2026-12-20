@@ -356,11 +356,23 @@ pub(crate) fn trash_path(record: &Record) -> Result<PathBuf> {
 }
 
 pub(crate) fn open_regular_file(path: &Path) -> std::io::Result<fs::File> {
+    open_existing_regular(path, false)
+}
+
+pub(crate) fn sync_received_file(path: &Path) -> std::io::Result<u64> {
+    // Windows FlushFileBuffers needs a writable handle. Only request it for
+    // this private delivery, never when reading a completed download.
+    let file = open_existing_regular(path, cfg!(windows))?;
+    file.sync_all()?;
+    Ok(file.metadata()?.len())
+}
+
+fn open_existing_regular(path: &Path, writable: bool) -> std::io::Result<fs::File> {
     if !fs::symlink_metadata(path)?.file_type().is_file() {
         return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
     }
     let mut options = fs::OpenOptions::new();
-    options.read(true);
+    options.read(true).write(writable);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

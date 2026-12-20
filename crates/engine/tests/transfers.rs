@@ -39,7 +39,10 @@ enum Timing {
     Constant(Duration),
     /// Serves at most `cap` ranges at once and drops every extra connection before answering,
     /// like servers that cap connections per client without saying so.
-    CapConnections { cap: usize, delay: Duration },
+    CapConnections {
+        cap: usize,
+        delay: Duration,
+    },
     UnknownLength,
     BrokenSequential(Arc<AtomicUsize>),
     IgnoreConditionalRanges(Arc<AtomicUsize>),
@@ -1584,5 +1587,64 @@ async fn retry_publication_reuses_verified_private_stage_and_remembers_public_na
             .unwrap()
             .count(),
         0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn going_offline_saves_ranges_and_automatically_continues_after_restart() {
+    use bododownload_engine::Conditions;
+    let release = CancellationToken::new();
+    let fixture =
+        fixture_with_timing(8 * MIB, true, Timing::HoldAfterPrefix(release.clone())).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let online = Conditions {
+        online: Some(true),
+        ..Default::default()
+    };
+    let offline = Conditions {
+        online: Some(false),
+        ..online
+    };
+    engine.set_conditions(online).unwrap();
+    let added = engine
+        .add(request(&fixture, destination.path(), 2))
+        .await
+        .unwrap();
+    observe(&engine, &added.id, |item| item.bytes_written >= MIB as u64).await;
+    engine.set_conditions(offline).unwrap();
+    let checkpoint = observe(&engine, &added.id, |item| {
+        item.state == DownloadState::Queued
+    })
+    .await;
+    assert!(checkpoint.bytes_written > 0);
+    assert!(!engine.has_transfer_work());
+    drop(engine);
+    fixture.requests.lock().unwrap().clear();
+    release.cancel();
+    let engine = reopen(queue.path()).await;
+    engine.set_conditions(offline).unwrap();
+    engine.start_queued().unwrap();
+    assert!(!engine.has_transfer_work());
+    assert_eq!(
+        engine.download(&added.id).unwrap().segments,
+        checkpoint.segments
+    );
+    engine.set_conditions(online).unwrap();
+    observe(&engine, &added.id, |item| {
+        item.state == DownloadState::Completed
+    })
+    .await;
+    let requests = fixture.requests.lock().unwrap();
+    for segment in checkpoint.segments {
+        assert!(requests.contains(&(
+            (segment.start + segment.written) as usize,
+            segment.end as usize
+        )));
+    }
+    assert_eq!(
+        std::fs::read(destination.path().join(added.file_name)).unwrap(),
+        *fixture.data
     );
 }

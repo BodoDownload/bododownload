@@ -1,5 +1,8 @@
 mod client;
 mod copies;
+mod discovery;
+#[cfg(feature = "host")]
+const HANDOFF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 #[cfg(feature = "host")]
 mod host;
 
@@ -18,6 +21,9 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 #[serde(rename_all = "camelCase")]
 pub struct PairingInvite {
     pub address: SocketAddrV4,
+    /// The original certificate SAN stays pinned even when DHCP moves the listener.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_ip: Option<Ipv4Addr>,
     pub certificate: String,
     pub token: String,
 }
@@ -35,6 +41,9 @@ pub struct PairedDevice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_peer_id: Option<String>,
     pub address: SocketAddrV4,
+    /// The original certificate SAN stays pinned even when DHCP moves the listener.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_ip: Option<Ipv4Addr>,
     pub certificate: String,
     pub peer_id: String,
     pub token: String,
@@ -221,6 +230,9 @@ impl LanError {
                 "insufficient_space"
             }
             Self::CopyMismatch => "copy_mismatch",
+            Self::Engine(EngineError::ReplacementMismatch | EngineError::InvalidStage) => {
+                "source_unavailable"
+            }
             Self::Engine(
                 EngineError::HttpStatus(_)
                 | EngineError::RetryStatus(..)

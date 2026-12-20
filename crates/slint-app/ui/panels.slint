@@ -1,5 +1,5 @@
 import { ContentScroll, Motion, Reveal } from "motion.slint";
-import { Flow, Icons, Curves } from "flow.slint";
+import { Flow, Icons, Outlines, Curves } from "flow.slint";
 import { Session, Setting } from "state.slint";
 import { Action, Label, Field, Pill, Tile, Filename, FormCheckbox } from "controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
@@ -18,14 +18,19 @@ component NewDownload inherits Rectangle {
     height: submit.y + submit.height;
     FormLabel { y: 0; text: "Download URL"; }
     private property <bool> entering: Session.opened;
-    changed entering => { if (entering) { root.expanded = false; url.focus(); } }
-    init => { if (entering) { url.focus(); } }
+    function focus-empty-link() {
+        // Prefilled shares are ready to review. Don't start a composing
+        // session or cover the download options until the user edits the URL.
+        if (root.entering && Session.link == "") { url.focus(); }
+    }
+    changed entering => { if (entering) { root.expanded = false; root.focus-empty-link(); } }
+    init => { root.focus-empty-link(); }
     url := Field { x: 0; y: 24px; width: parent.width - 52px; value <=> Session.link; hint: "https://example.com/file.zip";
         submitted => { Session.submit(); } }
     Action { y: 24px; x: parent.width - 44px; height: 44px; icon: Icons.clipboard; icon-size: 20px;
         label: "Paste link"; base: Flow.fill; clicked => { url.paste-link(); } }
-    private property <string> checked-link: Session.link + "|" + Session.target;
-    changed checked-link => { Session.check-link(); }
+    private property <string> checked-link: url.composing ? "" : Session.link + "|" + Session.target;
+    changed checked-link => { Session.check-link(url.composing); }
     private property <LinkSummary> current: {
         name: Session.preview-name, kind: Session.preview-kind, note: Session.preview-note
     };
@@ -49,7 +54,7 @@ component NewDownload inherits Rectangle {
         (root.devices ? target.height + 18px + (Session.target != "" ? 42px : 0px) : 0px);
     target := PickerRow {
         visible: root.devices; y: 86px + root.below;
-        kind: download-on; icon: Icons.devices;
+        kind: download-on; icon: Outlines.devices;
         value: Session.target != "" ? Session.target-name : Session.mobile-storage ? "This device" : "This computer";
     }
     if devices && Session.target != "": Label {
@@ -88,7 +93,7 @@ component NewDownload inherits Rectangle {
         y: root.refresh ? 96px : more.y + 60px + options.height;
         width: Flow.phone ? parent.width : Session.target == "" ? 176px : parent.width - 124px; x: parent.width - self.width;
         height: Flow.phone ? 52px : 44px; base: Flow.t.chrome; tint: Flow.t.on-chrome;
-        hoverable: false; caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : "Start download";
+        hoverable: false; caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(Session.link) ? "Review links" : "Start download";
         enabled: !Session.busy;
         clicked => { Session.submit(); }
     }
@@ -110,7 +115,12 @@ component Fact inherits Rectangle {
 }
 
 component Details inherits Rectangle {
-    height: facts.y + facts.height;
+    height: facts.y + facts.height + (Session.batch-count > 1 ? 60px : 0px);
+    if Session.batch-count > 1: Pill {
+        y: facts.y + facts.height + 12px; height: 44px; width: parent.width;
+        caption: "Select " + Session.batch-count + " files in this batch";
+        clicked => { Session.act("select-batch",Session.detail.id); }
+    }
     property <bool> completed: Session.detail.state == "Completed";
     property <bool> stopped: Session.detail.state == "Paused" || Session.detail.state == "Failed";
     Tile { x: 0; y: 0; item: Session.detail; checked: Session.detail.selected;
@@ -143,8 +153,12 @@ component Details inherits Rectangle {
         Action { x: parent.width - 40px; icon: Icons.trash; label: "Delete"; tint: Flow.t.danger-ink; base: Flow.t.tint;
             clicked => { Session.act("delete",Session.detail.id); } }
     }
+    private property <bool> can-continue: Session.detail.state == "Paused" && Session.detail.has-bytes && Session.targets.length > 0;
+    if can-continue: PickerRow {
+        y: actions.y + 60px; kind: handoff; icon: Outlines.devices; value: "Paired device";
+    }
     facts := Rectangle {
-        y: actions.y + 74px; height: file.y + file.height;
+        y: actions.y + 74px + (root.can-continue ? 64px : 0px); height: file.y + file.height;
         Heading { y: 0; text: "BYTE COVERAGE"; }
         Heading { y: 0; x: parent.width - self.preferred-width; text: Session.detail.percent < 0 ? "" : Session.detail.percent + "%"; }
         Label { y: 25px; x: 0; text: Session.detail.received; font-size: 14px; color: Flow.t.secondary; }
@@ -279,7 +293,7 @@ export component Panels inherits Rectangle {
                 if Session.panel == "New download" || Session.panel == "Use a fresh link": NewDownload {}
             }
         }
-        if Session.opened && (root.settings || Session.panel == "New download"): SettingsSheet { inset: panel.pad; }
+        if root.visible && (root.drawer || Session.panel == "New download"): SettingsSheet { inset: panel.pad; }
         if !root.showing: TouchArea {}
     }
 }

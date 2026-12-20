@@ -1,0 +1,176 @@
+import { Flow, Icons } from "flow.slint";
+import { Session } from "state.slint";
+import { Action, Label, Pill, Field, Glyph } from "controls.slint";
+import { SettingsStyle, ChoiceList, Choice, ChoiceRow, Hint } from "settings-controls.slint";
+
+component Confirm inherits Pill {
+    height: 46px;
+    base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
+}
+
+component Line inherits Rectangle {
+    in property <bool> divider: true;
+    height: 56px;
+    if divider: Rectangle {
+        x: SettingsStyle.inset; y: 0; width: parent.width - 2 * self.x; height: 1px; background: Flow.line;
+    }
+    @children
+}
+
+component Summary inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    x: SettingsStyle.inset; height: 40px;
+    Label { x: 0; y: 0; height: 21px; width: parent.width; text: root.title; font-weight: 600; font-size: 14px; }
+    Label { x: 0; y: 21px; height: 18px; width: parent.width; text: root.note; color: Flow.t.secondary; font-size: 12.5px; }
+}
+
+export component Schedule inherits VerticalLayout {
+    spacing: 12px; alignment: LayoutAlignment.start;
+    private property <bool> valid: Session.valid-hours(start.value, end.value);
+    function change(a:string,b:string) {
+        start.value = a; end.value = b;
+        Session.schedule(a,b,Session.wifi-only,Session.plugged);
+    }
+    function edit() {
+        if (root.valid) { Session.schedule(start.value,end.value,Session.wifi-only,Session.plugged); }
+    }
+    ChoiceList {
+        Choice { title: "Any time"; selected: Session.hours-start == ""; divider: false;
+            picked => { root.change("",""); } }
+        Choice { title: "Overnight    22:00 – 07:00"; selected: Session.hours-start == "22:00" && Session.hours-end == "07:00";
+            picked => { root.change("22:00","07:00"); } }
+        Line {
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; spacing: 8px;
+                Label { text: "From"; font-size: 14px; }
+                start := Field { hint: "22:00"; value: Session.hours-start; pad: 8px; trailing: 4px;
+                    time-entry: true; field-label: "Start time";
+                    edited => { root.edit(); }
+                    editing-done => { if (root.valid) { self.value = Session.hours-start; } }
+                    submitted => { end.focus(); } }
+                Label { text: "to"; font-size: 14px; }
+                end := Field { hint: "07:00"; value: Session.hours-end; pad: 8px; trailing: 4px;
+                    time-entry: true; field-label: "End time";
+                    edited => { root.edit(); }
+                    editing-done => { if (root.valid) { self.value = Session.hours-end; start.value = Session.hours-start; } }
+                    submitted => { end.commit(); } }
+            }
+        }
+    }
+    ChoiceList {
+        Choice { title: "Wi-Fi only"; selected: Session.wifi-only; divider: false;
+            picked => { Session.schedule(Session.hours-start, Session.hours-end, !Session.wifi-only, Session.plugged); } }
+        Choice { title: "While plugged in"; selected: Session.plugged;
+            picked => { Session.schedule(Session.hours-start, Session.hours-end, Session.wifi-only, !Session.plugged); } }
+    }
+    // Keep the field in place while the user is halfway through a time.
+    Rectangle {
+        height: max(explanation.preferred-height, warning.preferred-height);
+        explanation := Hint { width: parent.width; visible: root.valid;
+            text: "Use local time. Downloads wait until all conditions are met."; }
+        warning := Hint { width: parent.width; visible: !root.valid; color: Flow.t.danger-ink;
+            text: "Use two different 24-hour times, like 2200 and 0700."; }
+    }
+}
+
+component RuleField inherits Line {
+    in property <string> title;
+    in property <string> hint;
+    in-out property <string> value <=> editor.value;
+    out property <bool> has-text: editor.has-text;
+    public function commit() { editor.commit(); }
+    Label { x: SettingsStyle.inset; text: root.title; width: 76px; font-size: 14px; }
+    editor := Field {
+        x: 94px; width: parent.width - self.x - 10px;
+        hint: root.hint; field-label: root.title; locked: Session.editing-rule;
+        edited => { Session.rule-error = ""; }
+    }
+}
+
+export component Rules inherits VerticalLayout {
+    spacing: 12px; alignment: start;
+    private property <[string]> modes: ["Website", "Extension", "Name contains"];
+    private property <int> mode;
+    private property <bool> expanded;
+    private property <int> count: Session.rules.length;
+    changed count => { if (root.count > 0 && Session.rule-error == "") { pattern.value = ""; folder.value = ""; } }
+    if count > 0: ChoiceList {
+        for rule[i] in Session.rules: Line {
+            divider: i > 0;
+            Summary { width: parent.width - 65px; title: rule.pattern; note: root.modes[rule.kind] + " → " + rule.folder; }
+            Action { x: parent.width - 48px; width: 44px; height: 44px;
+                label: "Remove rule for " + rule.pattern; enabled: !Session.editing-rule; icon: Icons.close;
+                clicked => { Session.save-rule(0, "", "", i); } }
+        }
+    }
+    ChoiceList {
+        Line {
+            divider: false;
+            Action { width: parent.width; height: parent.height; label: "Match by " + root.modes[root.mode];
+                icon-size: 0px; clicked => { root.expanded = !root.expanded; }
+                Label { x: 15px; text: "Match"; font-size: 14px; }
+                Label { x: 75px; width: parent.width - 114px; text: root.modes[root.mode]; horizontal-alignment: right; font-size: 14px; color: Flow.t.secondary; }
+                Glyph { x: parent.width - 32px; source: Icons.chevron-down; size: 16px; }
+            }
+        }
+        for name[i] in root.expanded ? root.modes : []: Choice {
+            title: name; selected: root.mode == i;
+            picked => { root.mode = i; root.expanded = false; pattern.value = ""; Session.rule-error = ""; }
+        }
+        pattern := RuleField { title: root.mode == 2 ? "Text" : root.modes[root.mode]; hint: root.mode == 0 ? "example.com" : root.mode == 1 ? "pdf" : "Invoice"; }
+        folder := RuleField { title: "Folder"; hint: "Work"; }
+    }
+    Hint { text: Session.rule-error == "" ? "The first matching rule wins. Applies to new downloads in the default folder." : Session.rule-error; }
+    Confirm { width: parent.width; caption: "Add rule"; enabled: !Session.editing-rule && pattern.has-text && folder.has-text;
+        clicked => {
+            pattern.commit(); folder.commit();
+            Session.save-rule(root.mode,pattern.value,folder.value,-1);
+        } }
+}
+
+export component Handoff inherits VerticalLayout {
+    spacing: 12px; alignment: start;
+    Hint { text: "Keep both apps open. The link and saved data will be sent to the selected device. This copy stays paused."; }
+    ChoiceList {
+        for peer[i] in Session.targets: Line {
+            divider: i > 0;
+            Action {
+                width: parent.width; height: parent.height; icon-size: 0px;
+                label: "Continue on " + peer.name; enabled: !Session.network-busy && !Session.busy;
+                clicked => { Session.network("continue",peer.id); }
+                Summary { width: parent.width - 65px; title: peer.name; note: peer.problem != "" ? peer.problem : peer.available != "" ? peer.available : peer.address; }
+                Glyph { x: parent.width - 35px; source: peer.phone ? Icons.devices : Icons.desktop; }
+            }
+        }
+    }
+    if Session.network-busy: Hint { text: "Preparing transfer…"; }
+}
+
+export component Review inherits VerticalLayout {
+    spacing: 12px; alignment: start;
+    in property <bool> duplicate;
+    if !duplicate: ChoiceList {
+        for item[i] in Session.candidates: ChoiceRow {
+            height: 56px; selected: item.checked; divider: i > 0;
+            Action {
+                width: parent.width; height: parent.height; icon-size: 0px;
+                label: item.title; accessible-description: item.note;
+                accessible-checkable: true; accessible-checked: item.checked;
+                clicked => { Session.review("toggle",i); }
+                Summary { width: parent.width - 65px; title: item.title; note: item.note; }
+            }
+        }
+    }
+    if duplicate && Session.candidates.length > 0: ChoiceList {
+        Line { divider: false; Summary { title: Session.candidates[0].title; note: Session.candidates[0].note; width: parent.width - 30px; } }
+    }
+    if duplicate: Confirm { width: parent.width; caption: Session.duplicate-action; clicked => { Session.review("existing",0); } }
+    if duplicate: Pill { width: parent.width; height: 44px; caption: "Download again"; clicked => { Session.review("again",0); } }
+    if !duplicate: Confirm {
+        width: parent.width;
+        caption: Session.chosen-links == 0 ? "Select files" : Session.chosen-links == 1 ? "Download 1 file" : "Download " + Session.chosen-links + " files";
+        enabled: Session.chosen-links > 0;
+        clicked => { Session.review("download",0); }
+    }
+}

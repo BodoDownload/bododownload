@@ -5,7 +5,7 @@ export struct Transfer {
     received: string, request-mode: string, percent: int, amount: string, size: string, host: string, rate: string,
     remaining: string, short-remaining: string, error: string, expired: bool, selected: bool,
     finished: string, location: string, category: string, folder: string, url: string, connections: int,
-    top: float, phone-top: float, landed: bool, can-advance: bool,
+    top: float, phone-top: float, landed: bool, can-advance: bool, has-bytes: bool, scrolled-in: bool,
 }
 
 export struct ProgressSegment { id: string, kind: string, state: string, weight: float, fraction: float }
@@ -15,10 +15,12 @@ export struct Section {
 }
 export struct Filter { kind: string, count: int, selected: bool }
 export struct Command { key: string, label: string, shortcut: string }
-export struct Pending {id: string, url: string, host: string, error: string}
+export struct Rule { kind: int, pattern: string, folder: string }
+export struct Candidate { title: string, note: string, checked: bool }
+export struct Pending {id: string, url: string, host: string, error: string, directory: string, streams: int, batch: string, allow-copy: bool}
 export struct Peer { id: string, name: string, address: string, outgoing: bool, phone: bool, mutual: bool, available: string, problem: string }
 export struct Sent { id: string, title: string, note: string, percent: float }
-export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, download-on, sort-by }
+export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, download-on, sort-by, schedule, rules, handoff, review, duplicate }
 
 export struct Notice { id: int, message: string, undo: bool, in-panel: bool }
 
@@ -46,7 +48,7 @@ export global Session {
     in-out property <string> preview-note;
     in-out property <string> probed-link;
     callback pending-action(string,string);
-    callback check-link();
+    callback check-link(bool);
     callback request-quit();
     callback browser(string);
     in-out property <bool> compact;
@@ -62,11 +64,13 @@ export global Session {
     in-out property <string> offer-id;
     in-out property <string> offer-url;
     in-out property <string> shared-link;
+    pure callback several-links(string) -> bool;
     public function open-shared() {
         if (!root.opened && root.setting == Setting.none && !root.busy && root.shared-link != "") {
             root.link = root.shared-link;
             root.shared-link = "";
-            root.options();
+            if (root.several-links(root.link)) { root.tab(false); root.quick-add(); }
+            else { root.options(); }
         }
     }
     in-out property <bool> from-browser;
@@ -106,6 +110,7 @@ export global Session {
     }
     in-out property <[Transfer]> rows;
     in-out property <[ProgressSegment]> bars;
+    in-out property <[ProgressSegment]> meter-bars: bars;
     in-out property <[Section]> groups;
     in-out property <[Filter]> filters;
     in-out property <bool> filtered;
@@ -253,6 +258,22 @@ export global Session {
     callback act(string, string);
     callback submit();
     callback settings-changed();
+    in-out property <string> hours-start;
+    in-out property <string> hours-end;
+    in-out property <bool> wifi-only;
+    in-out property <bool> plugged;
+    in-out property <string> waiting;
+    in-out property <[Rule]> rules;
+    in-out property <bool> editing-rule;
+    in-out property <string> rule-error;
+    callback save-rule(int,string,string,int);
+    callback schedule(string,string,bool,bool);
+    pure callback valid-hours(string,string) -> bool;
+    in-out property <[Candidate]> candidates;
+    in-out property <int> batch-count;
+    in-out property <int> chosen-links;
+    in-out property <string> duplicate-action;
+    callback review(string,int);
     public function show(view: string) {
         root.cancel-setting();
         if (view == "Settings" && !root.sample) {
@@ -281,7 +302,7 @@ export global Session {
     public function close-panel() {
         if (root.busy) { return; }
         root.opened = false;
-        root.check-link();
+        root.check-link(false);
         root.tooltip = "";
     }
     public function tab(ready: bool) {
@@ -296,7 +317,7 @@ export global Session {
         root.streams = root.connections;
         root.filename = "";
         root.show("New download");
-        root.check-link();
+        root.check-link(false);
     }
     public function quick-add() {
         root.pending-action("add","");

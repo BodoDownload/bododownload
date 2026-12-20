@@ -1,4 +1,4 @@
-use super::{Engine, Probe, Record, Url, Validator};
+use super::{Digests, Engine, Probe, Record, Url, Validator};
 use reqwest::Version;
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,6 +12,7 @@ pub(crate) struct Preview {
     expires: Instant,
     validator: Validator,
     version: Version,
+    digests: Digests,
 }
 
 fn fresh(record: &Record) -> bool {
@@ -25,7 +26,14 @@ fn fresh(record: &Record) -> bool {
         && record.download.segments.is_empty()
 }
 
-pub(super) fn remember(engine: &Engine, url: &Url, length: u64, etag: String, version: Version) {
+pub(super) fn remember(
+    engine: &Engine,
+    url: &Url,
+    length: u64,
+    etag: String,
+    version: Version,
+    digests: Digests,
+) {
     // A previously queued or paused item must do its own probe when it starts.
     let queue = engine.queue();
     if queue
@@ -44,6 +52,7 @@ pub(super) fn remember(engine: &Engine, url: &Url, length: u64, etag: String, ve
             etag,
         },
         version,
+        digests,
     });
     // A dismissed dialog may leave behind a signed URL. Drop it even if
     // nothing else is downloaded, without keeping the engine alive.
@@ -72,7 +81,7 @@ pub(super) fn take(engine: &Engine, record: &Record) -> Option<Probe> {
     if hint.validator.resource != record.download.url {
         return None;
     }
-    Some(Probe::Ranges(hint.validator, hint.version))
+    Some(Probe::Ranges(hint.validator, hint.version, hint.digests))
 }
 
 #[test]
@@ -85,6 +94,7 @@ fn an_earlier_timer_cannot_clear_a_new_preview() {
             length: 1,
             etag: "\"new\"".into(),
         },
+        digests: Digests::default(),
         version: Version::HTTP_2,
     });
     expire(&mut slot, expires - Duration::from_millis(1));

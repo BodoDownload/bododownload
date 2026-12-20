@@ -54,7 +54,7 @@ Android accepts a shared text link, runs active transfers in a foreground servic
 
 ### iOS
 
-Use Xcode on macOS. Keep the app in the foreground during transfers. Downloads are excluded from backups. The default target runs in an Apple silicon simulator. The second command builds an unsigned device bundle for subsequent signing and provisioning.
+Use Xcode on macOS. [Eligible HTTPS downloads](../../docs/ios.md) can continue in the background. Keep the app open for other transfers. Downloads are excluded from backups. The default target runs in an Apple silicon simulator. The second command builds an unsigned device bundle for subsequent signing and provisioning.
 
 ```sh
 rustup target add aarch64-apple-ios-sim aarch64-apple-ios

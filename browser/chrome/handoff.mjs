@@ -23,22 +23,84 @@ function publicLink(value) {
   }
 }
 
+// Only Chrome downloads and explicit menu clicks reach this module. Avoid
+// guessing from a page URL, a query parameter or a browser's playback traffic.
+const mediaTypes = new Map([
+  ['video/mp4', 'mp4'], ['video/webm', 'webm'], ['video/quicktime', 'mov'],
+  ['video/x-matroska', 'mkv'], ['video/x-msvideo', 'avi'], ['video/x-m4v', 'm4v'],
+  ['audio/mpeg', 'mp3'], ['audio/mp4', 'm4a'], ['audio/x-m4a', 'm4a'],
+  ['audio/aac', 'aac'], ['audio/ogg', 'ogg'], ['audio/opus', 'opus'],
+  ['audio/flac', 'flac'], ['audio/wav', 'wav'], ['audio/x-wav', 'wav'],
+  ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/gif', 'gif'],
+  ['image/webp', 'webp'], ['image/avif', 'avif'], ['image/heic', 'heic'],
+]);
+const mediaExtensions = new Set([...mediaTypes.values(), 'jpeg', 'wmv', 'flv', 'aiff', 'heif', 'tiff', 'tif', 'bmp']);
+const streamTypes = new Set([
+  'application/vnd.apple.mpegurl', 'application/x-mpegurl', 'application/dash+xml',
+  'audio/mpegurl', 'audio/x-mpegurl', 'video/iso.segment', 'audio/iso.segment',
+]);
+
+function mimeType(item) {
+  return item.mime?.split(';', 1)[0].trim().toLowerCase();
+}
+
+function basename(url) {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split('/').at(-1));
+  } catch {
+    return '';
+  }
+}
+
+function streamPart(url) {
+  return /\.(?:m3u8|mpd|m4s|cmfa|cmfv|ism|isml|f4m)$/i.test(basename(url));
+}
+
 function eligible(item, paused) {
   return item?.state === 'in_progress' && item.paused === paused && item.danger === 'safe'
     && !item.incognito && !item.byExtensionId && !item.error
-    && publicLink(item.url) && (!item.finalUrl || publicLink(item.finalUrl));
+    && publicLink(item.url) && !streamPart(item.url)
+    && (!item.finalUrl || (publicLink(item.finalUrl) && !streamPart(item.finalUrl)))
+    && !streamTypes.has(mimeType(item));
+}
+
+function safeName(name) {
+  return name && utf8.encode(name).length <= 220
+    && !/[. ]$|\p{Cc}|[\\/<>:"|?*\u202a-\u202e\u2066-\u2069]/u.test(name)
+    && !/^\.bododownload-|\.crdownload$/i.test(name)
+    && !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])\s*(?:\.|$)/i.test(name);
+}
+
+function mediaName(url) {
+  const name = basename(url);
+  const dot = name.lastIndexOf('.');
+  if (dot > 0 && mediaExtensions.has(name.slice(dot + 1).toLowerCase()) && safeName(name)) return name;
+}
+
+function suggestedName(item) {
+  const name = item.filename?.split(/[\\/]/).at(-1);
+  if (name && !safeName(name)) return;
+  // A name Chrome already chose takes precedence over the MIME hint.
+  if (name?.includes('.')) return name;
+  const mime = mimeType(item);
+  const extension = mediaTypes.get(mime);
+  if (extension) {
+    const path = mediaName(item.finalUrl || item.url);
+    if (!name && path && path.toLowerCase().endsWith('.' + extension)) return path;
+    const suggested = (name || 'download') + '.' + extension;
+    if (safeName(suggested)) return suggested;
+  }
+  if (!name && (!mime || mime === 'application/octet-stream')) {
+    return mediaName(item.finalUrl || item.url) || mediaName(item.url);
+  }
+  return name || undefined;
 }
 
 // The app keeps the offer open until the person picks Download or Cancel. There's no time limit.
 function offerFor(item) {
   const offer = { action: 'offer', url: item.url, captured: true, untilDecided: true };
-  const fileName = item.filename?.split(/[\\/]/).at(-1);
-  if (fileName && utf8.encode(fileName).length <= 220
-    && !/[. ]$|\p{Cc}|[<>:"|?*\u202a-\u202e\u2066-\u2069]/u.test(fileName)
-    && !/^\.bododownload-|\.crdownload$/i.test(fileName)
-    && !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])\s*(?:\.|$)/i.test(fileName)) {
-    offer.fileName = fileName;
-  }
+  const fileName = suggestedName(item);
+  if (fileName) offer.fileName = fileName;
   if (Number.isSafeInteger(item.totalBytes) && item.totalBytes > 0) offer.totalBytes = item.totalBytes;
   return offer;
 }
@@ -89,24 +151,37 @@ function requestNative(chrome, message, timeout, signal) {
 
 const LINK_MENU = 'bododownload-link';
 
-/** Adds "Download with BodoDownload" to links' right-click menu. */
+/** One command for direct links and native HTML media elements. */
 export function registerLinkMenu(chrome) {
   chrome.runtime.onInstalled.addListener(() => {
-    chrome.contextMenus.create({ id: LINK_MENU, title: 'Download with BodoDownload', contexts: ['link'] }, () => {
-      // Chrome reports a duplicate id after an update; the existing item is fine.
-      void chrome.runtime.lastError;
+    const options = {
+      title: 'Download with BodoDownload',
+      contexts: ['link', 'audio', 'video', 'image'],
+      targetUrlPatterns: ['http://*/*', 'https://*/*'],
+    };
+    chrome.contextMenus.create({ id: LINK_MENU, ...options }, () => {
+      // An earlier installation can already own this ID with link-only contexts.
+      if (chrome.runtime.lastError) {
+        chrome.contextMenus.update(LINK_MENU, options, () => { void chrome.runtime.lastError; });
+      }
     });
   });
 
   chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId !== LINK_MENU) return;
-    if (tab?.incognito || !publicLink(info.linkUrl)) {
+    // A linked thumbnail should still download its link, not the thumbnail.
+    const media = !info.linkUrl && ['audio', 'video', 'image'].includes(info.mediaType);
+    const target = media ? info.srcUrl : info.linkUrl;
+    if (tab?.incognito || !publicLink(target) || (media && streamPart(target))) {
       await flagProblem(chrome, tab);
       return;
     }
-    const url = new URL(info.linkUrl);
+    const url = new URL(target);
     url.hash = '';
-    const reply = await requestNative(chrome, { action: 'offer', url: url.href, untilDecided: true });
+    const offer = { action: 'offer', url: url.href, untilDecided: true };
+    const fileName = mediaName(url);
+    if (fileName) offer.fileName = fileName;
+    const reply = await requestNative(chrome, offer);
     if (reply === 'unavailable') await flagProblem(chrome, tab);
   });
 }
@@ -255,10 +330,16 @@ export function registerHandoff(chrome) {
       await chrome.downloads.pause(hold.id);
       run.ownsPause = true;
       const paused = await currentItem(hold);
-      if (signal.aborted || !eligible(paused, true)) return;
+      if (signal.aborted || !paused) return;
+      const candidate = {
+        ...paused,
+        filename: run.filename || paused.filename,
+        mime: paused.mime || run.mime,
+      };
+      if (!eligible(candidate, true)) return;
 
       // Sending the offer itself tests the native connection. Launch the host only once.
-      const offer = offerFor({ ...paused, filename: run.filename || paused.filename });
+      const offer = offerFor(candidate);
       const reply = await requestNative(chrome, offer, undefined, signal);
       if (signal.aborted || (reply !== 'accepted' && reply !== 'cancelled')) return;
       run.committed = true;
@@ -310,6 +391,7 @@ export function registerHandoff(chrome) {
       return;
     }
     run.filename = item.filename;
+    run.mime = item.mime;
     // Release the name when the person decides, or before Chrome's own deadline if they're still
     // deciding. The download stays paused either way.
     let released = false;

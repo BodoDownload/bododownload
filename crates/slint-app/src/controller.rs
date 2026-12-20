@@ -234,6 +234,7 @@ impl Controller {
         s.set_resumable(page.can_resume);
         s.set_headline(page.headline.into());
         s.set_headline_em(page.em);
+        s.set_waiting(self.engine.waiting_reason().unwrap_or_default().into());
         s.set_clock(page.clock.into());
         s.set_rate(page.rate.into());
         s.set_unit(page.unit.into());
@@ -262,6 +263,7 @@ impl Controller {
         s.set_list_height(page.height);
         s.set_phone_height(page.phone_height);
         self.update_rows(app, page.rows, matches!(action, "init" | "tab" | "filter"));
+        app.invoke_reindex_rows(true);
         if s.get_opened() && s.get_panel() == "Details" {
             if let Some(d) = items.iter().find(|d| d.id == s.get_detail().id.as_str()) {
                 s.set_detail(projection::transfer(d, self.view.selected.contains(&d.id)));
@@ -468,7 +470,26 @@ impl Controller {
                 s.set_detail(item.clone());
                 s.invoke_show("Actions".into());
             }
+            "select-batch" => {
+                let members = self.engine.batch_members(id);
+                self.view.selected = self
+                    .rows
+                    .iter()
+                    .filter(|r| members.iter().any(|id| id == r.id.as_str()))
+                    .map(|r| r.id.to_string())
+                    .collect();
+                s.invoke_close_panel();
+            }
             "details" | "fresh" => {
+                let members = self.engine.batch_members(id);
+                s.set_batch_count(if members.len() > 1 {
+                    self.rows
+                        .iter()
+                        .filter(|r| members.iter().any(|id| id == r.id.as_str()))
+                        .count() as i32
+                } else {
+                    0
+                });
                 let d = self.engine.download(id)?;
                 s.set_detail(projection::transfer(&d, self.view.selected.contains(id)));
                 if cmd == "fresh" {
@@ -642,7 +663,7 @@ impl Controller {
     }
 }
 
-fn submit(app: &App, engine: Engine) {
+pub(crate) fn submit(app: &App, engine: Engine, allow_copy: bool) {
     let s = app.global::<Session>();
     if s.get_busy() {
         return;
@@ -657,6 +678,13 @@ fn submit(app: &App, engine: Engine) {
         return;
     }
     let replacing = s.get_opened() && s.get_panel() == "Use a fresh link";
+    if !replacing
+        && !allow_copy
+        && s.get_target().is_empty()
+        && crate::links::review::prepare(app, &engine, true)
+    {
+        return;
+    }
     let id = s.get_detail().id.to_string();
     let filename = if s.get_filename().trim().is_empty()
         && s.get_probed_link().as_str() == s.get_link().trim()
@@ -679,12 +707,7 @@ fn submit(app: &App, engine: Engine) {
     let link = s.get_link().to_string();
     let panel = s.get_panel().to_string();
     let dialog = s.get_opened();
-    if !url::Url::parse(&req.url).is_ok_and(|url| {
-        matches!(url.scheme(), "http" | "https")
-            && url.has_host()
-            && url.username().is_empty()
-            && url.password().is_none()
-    }) {
+    if !crate::links::valid(&req.url) {
         s.invoke_act("error".into(), "Paste an HTTP or HTTPS link.".into());
         return;
     }
@@ -698,10 +721,10 @@ fn submit(app: &App, engine: Engine) {
         let result = if replacing {
             engine.replace_link(&id, &req.url).await
         } else {
-            if req.file_name.is_none() {
+            if req.file_name.is_none() && engine.waiting_reason().is_none() {
                 req.file_name = engine.probe_link(&req.url).await.ok().map(|p| p.file_name);
             }
-            engine.add(req).await
+            engine.import(req, None, None, allow_copy).await
         };
         let _ = weak.upgrade_in_event_loop(move |app| {
             let s = app.global::<Session>();
@@ -726,6 +749,7 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
     let s = app.global::<Session>();
     let rows = Rc::new(VecModel::default());
     s.set_rows(rows.clone().into());
+    models::window(app, rows.clone());
     s.set_default_dir(dir.to_string_lossy().as_ref().into());
     s.set_mobile_storage(platform::MOBILE);
     s.set_ios(cfg!(target_os = "ios"));
@@ -825,7 +849,7 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
     let weak = app.as_weak();
     s.on_submit(move || {
         if let Some(app) = weak.upgrade() {
-            submit(&app, engine.clone());
+            submit(&app, engine.clone(), false);
         }
     });
 }

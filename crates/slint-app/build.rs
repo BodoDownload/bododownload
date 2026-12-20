@@ -38,10 +38,14 @@ fn main() {
         println!("cargo:rustc-env={var}={value}");
     }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=mobile/ios/conditions.m");
+        println!("cargo:rustc-link-lib=framework=Network");
+        println!("cargo:rustc-link-lib=framework=IOKit");
         println!("cargo:rerun-if-changed=desktop/macos/menu.m");
         println!("cargo:rerun-if-changed=desktop/macos/file_icon.m");
         println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
         cc::Build::new()
+            .file("mobile/ios/conditions.m")
             .file("desktop/macos/menu.m")
             .file("desktop/macos/file_icon.m")
             .flag("-fobjc-arc")
@@ -49,11 +53,16 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=AppKit");
     }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-changed=mobile/ios/conditions.m");
+        println!("cargo:rerun-if-changed=mobile/ios/background.m");
+        println!("cargo:rustc-link-lib=framework=Network");
         println!("cargo:rerun-if-changed=mobile/ios/export.m");
         println!("cargo:rerun-if-changed=mobile/ios/scan.m");
         println!("cargo:rustc-link-lib=framework=QuickLook");
         println!("cargo:rustc-link-lib=framework=AVFoundation");
         cc::Build::new()
+            .file("mobile/ios/conditions.m")
+            .file("mobile/ios/background.m")
             .file("mobile/ios/export.m")
             .file("mobile/ios/scan.m")
             .flag("-fobjc-arc")

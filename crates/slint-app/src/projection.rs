@@ -72,12 +72,12 @@ fn eta(seconds: f64) -> String {
     }
 }
 
-fn stamp(ms: Option<u64>) -> String {
+fn stamp(ms: Option<u64>, today: chrono::NaiveDate) -> String {
     let Some(time) = ms.and_then(|v| DateTime::from_timestamp_millis(v as i64)) else {
         return "—".into();
     };
     let here = time.with_timezone(&Local);
-    let days = (Local::now().date_naive() - here.date_naive()).num_days();
+    let days = (today - here.date_naive()).num_days();
     here.format(match days {
         ..=0 => "Today %H:%M",
         1 => "Yesterday %H:%M",
@@ -95,6 +95,22 @@ fn host(d: &Download) -> String {
 }
 
 pub fn transfer(d: &Download, selected: bool) -> Transfer {
+    transfer_at(
+        d,
+        selected,
+        Local::now().date_naive(),
+        host(d),
+        kind(&d.file_name),
+    )
+}
+
+fn transfer_at(
+    d: &Download,
+    selected: bool,
+    today: chrono::NaiveDate,
+    host: String,
+    kind: &str,
+) -> Transfer {
     let tail_chars = d
         .file_name
         .rsplit_once('.')
@@ -180,7 +196,8 @@ pub fn transfer(d: &Download, selected: bool) -> Transfer {
         }
         .into(),
         percent,
-        kind: kind(&d.file_name).into(),
+        kind: kind.into(),
+        has_bytes: d.bytes_written > 0,
         received: format!("{} received", amount.replace(" / ", " of ")).into(),
         request_mode: if d.segments.len() > 1 {
             "Parallel ranges"
@@ -197,13 +214,13 @@ pub fn transfer(d: &Download, selected: bool) -> Transfer {
             .replace("about ", "~")
             .into(),
         remaining: remaining.into(),
-        host: host(d).into(),
+        host: host.into(),
         rate: rate(d.speed_bps).into(),
         selected,
         folder: d.directory.as_str().into(),
         url: d.url.as_str().into(),
         connections: d.connections as i32,
-        finished: stamp(d.completed_at_ms).into(),
+        finished: stamp(d.completed_at_ms, today).into(),
         ..Default::default()
     }
 }
@@ -278,13 +295,27 @@ pub struct Page {
 }
 
 pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
+    let today = Local::now().date_naive();
     let mut page = Page::default();
+    let mut recent_count = 0;
     let mut groups: [Vec<&Download>; 5] = Default::default();
     let mut counts = BTreeMap::<&str, i32>::new();
     let (mut pending, mut unfinished) = (0u64, 0u64);
     for d in items {
         let index = group(d.state);
-        groups[index].push(d);
+        if index == 4 && !view.ready {
+            // Only three entries appear under Recently done. Keep those three
+            // in stable chronological order without sorting the whole history.
+            recent_count += 1;
+            let recent = &mut groups[4];
+            let rank = recent.partition_point(|row| row.completed_at_ms >= d.completed_at_ms);
+            if rank < 3 {
+                recent.insert(rank, d);
+                recent.truncate(3);
+            }
+        } else {
+            groups[index].push(d);
+        }
         if index == 0 {
             page.speed = page.speed.saturating_add(d.speed_bps);
         }
@@ -309,7 +340,9 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
             page.ready_bytes = page
                 .ready_bytes
                 .saturating_add(d.total_bytes.unwrap_or(d.bytes_written));
-            *counts.entry(kind(&d.file_name)).or_default() += 1;
+            if view.ready {
+                *counts.entry(kind(&d.file_name)).or_default() += 1;
+            }
         }
     }
     page.active = groups[0].len() as i32;
@@ -372,28 +405,49 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
             .collect();
         page.filters.sort_by_key(|f| -f.count);
         let needle = view.query.trim().to_lowercase();
-        let done = &mut groups[4];
-        done.retain(|d| {
-            d.state == State::Completed
-                && view
-                    .folder
-                    .as_ref()
-                    .is_none_or(|folder| folder == &d.directory)
-                && (view.kinds.is_empty() || view.kinds.contains(kind(&d.file_name)))
-                && (needle.is_empty()
-                    || [&d.file_name, &d.directory, &host(d)]
-                        .iter()
-                        .any(|s| s.to_lowercase().contains(&needle)))
-        });
-        done.sort_by(|a, b| {
+        // Derive sort and search keys once per candidate. In particular, a
+        // host sort must never reparse URLs in the comparison function.
+        let mut done = groups[4]
+            .iter()
+            .copied()
+            .filter_map(|item| {
+                if item.state != State::Completed
+                    || view
+                        .folder
+                        .as_ref()
+                        .is_some_and(|folder| *folder != item.directory)
+                {
+                    return None;
+                }
+                let category = kind(&item.file_name);
+                if !view.kinds.is_empty() && !view.kinds.contains(category) {
+                    return None;
+                }
+                let origin = host(item);
+                let name = if view.sort == "Name" || !needle.is_empty() {
+                    item.file_name.to_lowercase()
+                } else {
+                    String::new()
+                };
+                if !needle.is_empty()
+                    && !name.contains(&needle)
+                    && !item.directory.to_lowercase().contains(&needle)
+                    && !origin.to_lowercase().contains(&needle)
+                {
+                    return None;
+                }
+                Some((item, category, origin, name))
+            })
+            .collect::<Vec<_>>();
+        done.sort_by(|(a, a_kind, a_host, a_name), (b, b_kind, b_host, b_name)| {
             let cmp = match view.sort.as_str() {
-                "Name" => a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()),
-                "Kind" => kind(&a.file_name).cmp(kind(&b.file_name)),
+                "Name" => a_name.cmp(b_name),
+                "Kind" => a_kind.cmp(b_kind),
                 "Size" => a
                     .total_bytes
                     .unwrap_or(a.bytes_written)
                     .cmp(&b.total_bytes.unwrap_or(b.bytes_written)),
-                "From" => host(a).cmp(&host(b)),
+                "From" => a_host.cmp(b_host),
                 _ => a.completed_at_ms.cmp(&b.completed_at_ms),
             };
             if view.descending {
@@ -403,16 +457,21 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
             }
         });
         page.rows = done
-            .iter()
-            .map(|d| transfer(d, view.selected.contains(&d.id)))
+            .into_iter()
+            .enumerate()
+            .map(|(index, (d, category, origin, _))| {
+                let mut row =
+                    transfer_at(d, view.selected.contains(&d.id), today, origin, category);
+                row.top = index as f32 * 64.;
+                row.phone_top = row.top;
+                row
+            })
             .collect();
         return page;
     }
 
-    groups[4].sort_by_key(|d| std::cmp::Reverse(d.completed_at_ms));
     for (i, entries) in groups.iter().enumerate().filter(|(_, g)| !g.is_empty()) {
-        let count = entries.len();
-        let visible = if i == 4 { count.min(3) } else { count };
+        let count = if i == 4 { recent_count } else { entries.len() };
         if !page.sections.is_empty() {
             page.height += 28.;
             page.phone_height += 22.;
@@ -420,17 +479,21 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
         page.sections.push(Section {
             name: GROUPS[i].into(),
             count: count as i32,
-            selected: entries[..visible]
-                .iter()
-                .all(|d| view.selected.contains(&d.id)),
+            selected: entries.iter().all(|d| view.selected.contains(&d.id)),
             top: page.height,
             phone_top: page.phone_height,
         });
         let header = if i == 0 || i == 3 { 46. } else { 38. };
         page.height += header;
         page.phone_height += header;
-        for (index, d) in entries[..visible].iter().enumerate() {
-            let mut row = transfer(d, view.selected.contains(&d.id));
+        for (index, d) in entries.iter().enumerate() {
+            let mut row = transfer_at(
+                d,
+                view.selected.contains(&d.id),
+                today,
+                host(d),
+                kind(&d.file_name),
+            );
             row.can_advance = d.state == State::Queued && index > 0;
             row.top = page.height;
             row.phone_top = page.phone_height;
@@ -447,6 +510,58 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_order_and_search_are_stable_with_equal_times_and_hosts() {
+        let items = [
+            (0, "b", "z"),
+            (9, "a", "y"),
+            (7, "b", "x"),
+            (9, "a", "c"),
+            (1, "c", "d"),
+        ]
+        .into_iter()
+        .map(|(time, origin, id)| Download {
+            id: id.into(),
+            url: format!("https://{origin}.example/file"),
+            file_name: format!("{id}.zip"),
+            directory: "/files".into(),
+            state: State::Completed,
+            bytes_written: 128,
+            total_bytes: Some(128),
+            speed_bps: 0,
+            connections: 0,
+            error: None,
+            error_code: None,
+            added_at_ms: None,
+            completed_at_ms: Some(time),
+            segments: vec![],
+        })
+        .collect::<Vec<_>>();
+        let ids = |page: &Page| {
+            page.rows
+                .iter()
+                .map(|r| r.id.to_string())
+                .collect::<Vec<_>>()
+        };
+        let recent = project(&items, Settings::default(), &View::default());
+        assert_eq!(ids(&recent), ["y", "c", "x"]);
+        assert_eq!(recent.sections[0].count, 5);
+        let mut view = View {
+            ready: true,
+            sort: "From".to_owned(),
+            ..View::default()
+        };
+        let sorted = project(&items, Settings::default(), &view);
+        assert_eq!(ids(&sorted), ["y", "c", "z", "x", "d"]);
+        assert_eq!(sorted.rows[4].top, 4. * 64.);
+        view.query = "B.EXAMple".to_owned();
+        view.sort = "Name".to_owned();
+        assert_eq!(
+            ids(&project(&items, Settings::default(), &view)),
+            ["x", "z"]
+        );
+    }
 
     #[test]
     fn tags_use_the_last_short_alphanumeric_extension() {

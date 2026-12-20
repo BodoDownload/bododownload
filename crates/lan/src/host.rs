@@ -70,6 +70,7 @@ struct HostState {
     pairing: Mutex<PairingState>,
     copy_grants: Mutex<HashMap<String, CopyGrant>>,
     copy_checks: Semaphore,
+    handoff: Semaphore,
     copy_streams: Arc<Semaphore>,
     _store_lock: File,
 }
@@ -146,12 +147,14 @@ impl Host {
             }),
             copy_grants: Mutex::new(HashMap::new()),
             copy_checks: Semaphore::new(2),
+            handoff: Semaphore::new(1),
             copy_streams: Arc::new(Semaphore::new(4)),
             _store_lock: lock,
         });
         let private = Router::new()
             .route("/v1/status", get(status))
             .route("/v1/downloads", post(add_download))
+            .route("/v1/handoff", post(handoff))
             .route("/v1/downloads/size", post(download_size))
             .route("/v1/downloads/{id}", get(get_download))
             .route("/v1/copies/find", post(find_copy))
@@ -174,17 +177,30 @@ impl Host {
             .http1()
             .timer(hyper_util::rt::TokioTimer::new())
             .header_read_timeout(Duration::from_secs(10));
+        // UDP discovery is optional. A firewall or occupied UDP port must not
+        // prevent authenticated HTTPS on a known address.
+        let interface = if address.ip().is_loopback() {
+            *address.ip()
+        } else {
+            Ipv4Addr::UNSPECIFIED
+        };
+        let discovery = tokio::net::UdpSocket::bind((interface, address.port()))
+            .await
+            .ok();
         let copy_state = state.clone();
         let task = tokio::spawn(async move {
             let run_server =
                 server.serve(router.into_make_service_with_connect_info::<SocketAddr>());
             tokio::pin!(run_server);
+            let responder = respond_to_discovery(discovery, &copy_state, address);
+            tokio::pin!(responder);
             let mut cleanup = tokio::time::interval(COPY_CLEANUP_INTERVAL);
             cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     biased;
                     result = &mut run_server => return result,
+                    _ = &mut responder => unreachable!(),
                     _ = cleanup.tick() => {
                         if let Ok(mut pairing) = copy_state.pairing.lock() {
                             pairing.invite.take_if(|invite| invite.expires <= Instant::now());
@@ -277,6 +293,8 @@ impl Host {
             peer_id,
             invite: PairingInvite {
                 address: self.address,
+                certificate_ip: (state.store.identity.ip != *self.address.ip())
+                    .then_some(state.store.identity.ip),
                 certificate: state.store.identity.certificate.clone(),
                 token,
             },
@@ -372,8 +390,43 @@ impl Drop for Host {
     }
 }
 
+async fn respond_to_discovery(
+    socket: Option<tokio::net::UdpSocket>,
+    state: &HostState,
+    bound: SocketAddrV4,
+) {
+    if let Some(socket) = socket {
+        let mut packet = [0; 256];
+        while let Ok((size, source)) = socket.recv_from(&mut packet).await {
+            let SocketAddr::V4(source) = source else {
+                continue;
+            };
+            if !is_local_address(*source.ip())
+                || source.ip().is_loopback() != bound.ip().is_loopback()
+            {
+                continue;
+            }
+            let reply = state.pairing.lock().ok().and_then(|pairing| {
+                crate::discovery::answer(
+                    &packet[..size],
+                    pairing.store.peers.iter().map(|p| &p.token_digest),
+                )
+            });
+            if let Some(reply) = reply {
+                let _ = socket.send_to(&reply, source).await;
+            }
+        }
+    }
+    std::future::pending::<()>().await
+}
+
 async fn limit_request(request: Request, next: Next) -> Response {
-    let mut response = match tokio::time::timeout(REQUEST_TIMEOUT, next.run(request)).await {
+    let timeout = if request.uri().path() == "/v1/handoff" {
+        crate::HANDOFF_TIMEOUT
+    } else {
+        REQUEST_TIMEOUT
+    };
+    let mut response = match tokio::time::timeout(timeout, next.run(request)).await {
         Ok(response) => response,
         Err(_) => Failure(LanError::Unavailable).into_response(),
     };
@@ -537,6 +590,41 @@ async fn add_download(
             state.reserve_bytes,
             &peer.peer_id,
             &request.request_id,
+        )
+        .await?;
+    let _ = state.accepted.send(());
+    Ok(Json(download.into()))
+}
+
+async fn handoff(
+    State(state): State<Arc<HostState>>,
+    Extension(peer): Extension<PairedPeer>,
+    body: Body,
+) -> Result<Json<RemoteDownload>, Failure> {
+    let _permit = state
+        .handoff
+        .try_acquire()
+        .map_err(|_| LanError::Unavailable)?;
+    if let Some(wait) = state.engine.waiting_reason() {
+        return Err(LanError::InvalidInput(wait.to_owned()).into());
+    }
+    let stream = body.into_data_stream().map(|chunk| {
+        if !state
+            .pairing
+            .lock()
+            .is_ok_and(|p| p.store.peers.iter().any(|v| v.peer.peer_id == peer.peer_id))
+        {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        chunk.map_err(io::Error::other)
+    });
+    let download = state
+        .engine
+        .receive_handoff(
+            tokio_util::io::StreamReader::new(stream),
+            &state.destination,
+            state.reserve_bytes,
+            &peer.peer_id,
         )
         .await?;
     let _ = state.accepted.send(());
@@ -717,10 +805,10 @@ impl TlsIdentity {
 fn open_store(directory: &Path, ip: Ipv4Addr) -> Result<(PathBuf, Store, File), LanError> {
     let (path, store, lock) = read_store(directory)?;
     let store = match store {
-        Some(existing) if existing.identity.ip == ip => return Ok((path, existing, lock)),
-        previous => Store {
+        Some(existing) => return Ok((path, existing, lock)),
+        None => Store {
             identity: TlsIdentity::generate(ip)?,
-            peers: previous.map(|s| s.peers).unwrap_or_default(),
+            peers: Vec::new(),
         },
     };
     save_store(&path, &store)?;
@@ -842,6 +930,63 @@ impl IntoResponse for Failure {
 mod tests {
     use super::*;
     use crate::{pair as pair_device, Client};
+
+    #[tokio::test]
+    async fn previous_ip_remains_pinned_on_discovery_and_new_invites() {
+        let directory = tempfile::tempdir().unwrap();
+        let engine = Engine::open(directory.path().join("queue")).unwrap();
+        let state_directory = directory.path().join("lan");
+        // Simulate DHCP without requiring a second OS network interface.
+        let old_ip = Ipv4Addr::new(127, 0, 0, 2);
+        let old_identity = open_store(&state_directory, old_ip).unwrap().1.identity;
+        let host = Host::start(
+            engine,
+            HostConfig {
+                bind: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+                destination: directory.path().to_owned(),
+                state_directory,
+                reserve_bytes: 0,
+                device_name: "Test host".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let invite = host.invite(false).unwrap();
+        assert_eq!(invite.certificate, old_identity.certificate);
+        assert_eq!(invite.certificate_ip, Some(old_ip));
+        let mut old = pair_device(invite, "Paired phone".into()).await.unwrap();
+        old.address.set_ip(old_ip);
+        old.certificate_ip = None;
+        let (found, _, status) = old.rediscover().await.unwrap();
+        assert_eq!(status.device_name, "Test host");
+        assert_eq!(found.address, host.local_addr());
+        assert_eq!(found.peer_id, old.peer_id);
+        assert_eq!(found.token, old.token);
+        assert_eq!(found.certificate, old.certificate);
+        assert_eq!(found.certificate_ip, Some(old_ip));
+        let saved: PairedDevice =
+            serde_json::from_slice(&serde_json::to_vec(&found).unwrap()).unwrap();
+        Client::new(&saved).unwrap().status().await.unwrap();
+        // A matching datagram cannot authorize a substituted certificate.
+        old.certificate = TlsIdentity::generate(old_ip).unwrap().certificate;
+        assert!(old.rediscover().await.is_err());
+        let mut stale = saved.clone();
+        stale.address.set_ip(old_ip);
+        stale.certificate_ip = None;
+        let renewed = crate::pair_with_return(
+            host.invite(false).unwrap(),
+            "Phone".into(),
+            None,
+            Some(&stale),
+        )
+        .await
+        .unwrap();
+        assert_eq!(renewed.peer_id, saved.peer_id);
+        assert_eq!(host.peers().unwrap().len(), 1);
+        assert!(host.revoke(&renewed.peer_id).unwrap());
+        assert!(renewed.rediscover().await.is_err());
+        host.stop().await.unwrap();
+    }
 
     #[tokio::test]
     async fn pairing_is_single_use_and_credentials_survive_a_restart_until_revoked() {

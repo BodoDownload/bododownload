@@ -1,4 +1,4 @@
-import { Flow, Icons, Curves } from "flow.slint";
+import { Flow, Icons, Outlines, Curves } from "flow.slint";
 import { Session, Transfer } from "state.slint";
 import { FilenameTip, Label, Glyph, Action, Field, Tile, Filename } from "controls.slint";
 import { PickerRow, ReadyOrder } from "settings-controls.slint";
@@ -101,6 +101,7 @@ component Record inherits Rectangle {
 }
 
 export component Ready inherits Rectangle {
+    in property <[Transfer]> visible-rows: Session.rows;
     private property <length> header-height: sorter.visible ? 0px : 44px;
     out property <length> rows-top: table.y + header-height;
     height: table.y + table.height;
@@ -154,14 +155,14 @@ export component Ready inherits Rectangle {
     sorter := PickerRow {
         visible: Flow.phone && Session.complete > 0;
         y: filters.y + filters.height + (filters.height == 0px ? 0px : Flow.phone ? 22px : 28px);
-        kind: sort-by; icon: Icons.sort; value: ReadyOrder.summary;
+        kind: sort-by; icon: Outlines.sort; value: ReadyOrder.summary;
     }
     table := Rectangle {
         y: sorter.y + (sorter.visible ? sorter.height + 12px : 0px);
         width: parent.width; height: root.header-height + (Session.rows.length == 0 ? 174px : 64px * Session.rows.length);
         background: Flow.t.surface; border-radius: 20px; border-width: 1px; border-color: Flow.line; clip: true;
         if !sorter.visible: Record { y: 0; header: true; }
-        for item[i] in (Session.ready ? Session.rows : []): Record { y: root.header-height + i * 64px; item: item; }
+        for item in (Session.ready ? root.visible-rows : []): Record { y: root.header-height + item.top * 1px; item: item; }
         if Session.rows.length == 0: Rectangle {
             y: root.header-height;
             Label { y: 54px; font-size: 22px; font-weight: 600;

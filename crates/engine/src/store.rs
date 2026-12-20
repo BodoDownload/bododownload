@@ -206,7 +206,7 @@ impl Store {
         Ok((store, downloads))
     }
 
-    // The OS may relocate the whole container. Accept only known folder names
+    // The OS may relocate a container. Keep only safe single components
     // from a previous install and never recreate folders for historical rows.
     fn rebind(&self, record: &mut Record, root: &Path) -> bool {
         let old = std::mem::take(&mut record.download.directory);
@@ -230,7 +230,7 @@ impl Store {
                     Path::new(&old)
                         .file_name()
                         .and_then(|s| s.to_str())
-                        .filter(|s| crate::folders::is_category(s))
+                        .filter(|s| crate::folders::valid_folder(s))
                 };
                 if record.stage_directory.as_ref() != Some(stages) {
                     record.stage_directory = Some(stages.clone());
@@ -253,6 +253,23 @@ impl Store {
                 downloads,
             },
         )
+    }
+
+    pub(crate) fn load_rules(&self) -> Result<Vec<crate::FolderRule>> {
+        match File::open(self.directory.join("folder-rules.json")) {
+            Ok(file) => {
+                let mut rules =
+                    serde_json::from_reader::<_, Vec<crate::FolderRule>>(BufReader::new(file))?;
+                crate::folders::validate(&mut rules)?;
+                Ok(rules)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub(crate) fn save_rules(&self, rules: &[crate::FolderRule]) -> Result<()> {
+        self.save_json("folder-rules.json", &rules)
     }
 
     pub(crate) fn load_settings(&self) -> Result<Settings> {
@@ -533,11 +550,13 @@ mod tests {
                 completed_at_ms: None,
                 segments: Vec::new(),
             },
+            batch: None,
             queue_order: None,
             requested_connections: 1,
             expected_length: None,
             remote: None,
             validator: None,
+            digests: Default::default(),
             preserve_on_resume: false,
             stage_directory: None,
             ready_to_publish: true,

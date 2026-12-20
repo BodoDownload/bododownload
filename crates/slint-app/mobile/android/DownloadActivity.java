@@ -77,10 +77,14 @@ public final class DownloadActivity extends NativeActivity {
             intent.removeExtra(Intent.EXTRA_TEXT);
             if (text == null || text.length() > 8192) return;
             Matcher match = Pattern.compile("(?:^|\\s)(https?://\\S+)", Pattern.CASE_INSENSITIVE).matcher(text);
-            if (!match.find()) return;
-            URI uri = URI.create(match.group(1));
-            if (match.find() || uri.getHost() == null || uri.getRawUserInfo() != null) return;
-            shared = uri.toString().split("#", 2)[0];
+            StringBuilder links = new StringBuilder();
+            while (match.find()) {
+                URI uri = URI.create(match.group(1));
+                if (uri.getHost() == null || uri.getRawUserInfo() != null) return;
+                if (links.length() > 0) links.append(' ');
+                links.append(uri.toString().split("#", 2)[0]);
+            }
+            if (links.length() > 0) shared = links.toString();
         } catch (IllegalArgumentException | android.os.BadParcelableException ignored) { }
     }
 
@@ -189,6 +193,18 @@ public final class DownloadActivity extends NativeActivity {
         if (code != SCAN) return;
         if (granted.length > 0 && granted[0] == 0) dispatch("scan", "");
         else event("scanned", "");
+    }
+
+    // Same two-bit encoding as the Apple adapter. Never requires location or an SSID.
+    public int transferConditions() {
+        android.net.ConnectivityManager manager = getSystemService(android.net.ConnectivityManager.class);
+        android.net.NetworkCapabilities path = manager.getNetworkCapabilities(manager.getActiveNetwork());
+        boolean wifi = path != null && path.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        android.content.Intent battery = registerReceiver(null,
+            new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        int plugged = battery == null ? -1 : battery.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, -1);
+        return (path != null ? 2 : 1) | ((wifi ? 2 : 1) << 2)
+            | ((plugged < 0 ? 0 : plugged == 0 ? 1 : 2) << 4);
     }
 
     public String publishDownload(String id, String stage, String name, String folder) throws java.io.IOException {

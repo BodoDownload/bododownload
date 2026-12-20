@@ -296,3 +296,63 @@ async fn an_existing_queued_item_cannot_consume_a_new_preview() {
     assert_eq!(event.state, DownloadState::Completed);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn full_response_accepts_matching_strong_checksums_and_ignores_unknown_ones() {
+    let (url, server) = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Digest: sha-256=:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:\r\nDigest: md5=ignored, SHA-512=3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==\r\n\r\nabc").await;
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().to_owned()).unwrap();
+    assert_eq!(download(&engine, &dir, &url, None).await, b"abc");
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn preview_preserves_repr_digest_not_the_digest_of_the_one_byte_sample() {
+    let preview = "206 Partial Content\r\nContent-Range: bytes 0-0/3\r\nETag: \"v1\"\r\nContent-Length: 1\r\nRepr-Digest: sha-256=:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:\r\nContent-Digest: sha-256=:ypeBEsobvcr6wjGzmiPcTaeG7/gUfE5yuYB3ha/uSLs=:\r\n\r\na";
+    let corrupt = "206 Partial Content\r\nContent-Range: bytes 0-2/3\r\nETag: \"v1\"\r\nContent-Length: 3\r\n\r\naxc";
+    let (base, server) = origin(vec![
+        ("/file", "0-0", preview),
+        ("/file", "0-2", corrupt),
+        ("/file", "0-0", preview),
+        ("/file", "0-2", BODY),
+    ])
+    .await;
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().to_owned()).unwrap();
+    let url = format!("{base}/file");
+    engine.probe_link(&url).await.unwrap();
+    engine.set_conditions(Default::default()).unwrap();
+    let mut events = engine.transfer_events();
+    let item = engine
+        .add(AddRequest {
+            url,
+            file_name: Some("payload.bin".into()),
+            directory: dir.path().to_string_lossy().into_owned(),
+            connections: None,
+        })
+        .await
+        .unwrap();
+    let failed_event = tokio::time::timeout(Duration::from_secs(4), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed_event.state, DownloadState::Failed);
+    let failed = engine.download(&item.id).unwrap();
+    assert!(failed.error.unwrap().contains("Checksum mismatch"));
+    assert_eq!(failed.bytes_written, 0);
+    assert!(failed.segments.is_empty());
+    let file = dir.path().join(&item.file_name);
+    assert!(!file.exists());
+    assert!(!dir
+        .path()
+        .join(format!(".bododownload-{}.part", item.id))
+        .exists());
+    engine.resume(&item.id).unwrap();
+    let done = tokio::time::timeout(Duration::from_secs(4), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(done.state, DownloadState::Completed);
+    assert_eq!(std::fs::read(file).unwrap(), b"abc");
+    server.await.unwrap();
+}

@@ -564,7 +564,7 @@ test('hides Chrome\'s bubble while catching and shows it for downloads Chrome ke
   assert.deepEqual(off.ui, [true]);
 });
 
-function menuFixture({ reply = 'accepted', host = true } = {}) {
+function menuFixture({ reply = 'accepted', host = true, existing = false } = {}) {
   const calls = [];
   const installed = event();
   const clicked = event();
@@ -589,7 +589,13 @@ function menuFixture({ reply = 'accepted', host = true } = {}) {
     },
     contextMenus: {
       onClicked: clicked,
-      create(item, done) { calls.push(['menu', item]); done?.(); },
+      create(item, done) {
+        calls.push(['menu', item]);
+        if (existing) chrome.runtime.lastError = { message: 'duplicate id' };
+        done?.();
+        chrome.runtime.lastError = undefined;
+      },
+      update(id, options, done) { calls.push(['update', id, options]); done?.(); },
     },
     action: {
       async setBadgeText(badge) { calls.push(['badge', badge.text, badge.tabId]); },
@@ -600,10 +606,18 @@ function menuFixture({ reply = 'accepted', host = true } = {}) {
   return { calls, installed, clicked };
 }
 
-test('adds one link menu item when installed', () => {
-  const { calls, installed } = menuFixture();
-  installed.emit({ reason: 'install' });
-  assert.deepEqual(calls, [['menu', { id: 'bododownload-link', title: 'Download with BodoDownload', contexts: ['link'] }]]);
+test('registers one direct link and media command and upgrades the existing link menu', () => {
+  const options = {
+    title: 'Download with BodoDownload',
+    contexts: ['link', 'audio', 'video', 'image'],
+    targetUrlPatterns: ['http://*/*', 'https://*/*'],
+  };
+  for (const existing of [false, true]) {
+    const { calls, installed } = menuFixture({ existing });
+    installed.emit({ reason: existing ? 'update' : 'install' });
+    assert.deepEqual(calls[0], ['menu', { id: 'bododownload-link', ...options }]);
+    assert.deepEqual(calls.slice(1), existing ? [['update', 'bododownload-link', options]] : []);
+  }
 });
 
 test('offers a right-clicked link without its fragment', async () => {
@@ -642,4 +656,109 @@ test('ignores other menu items', async () => {
   clicked.emit({ menuItemId: 'other', linkUrl: 'https://example.com/file.zip' }, { id: 4 });
   await flush();
   assert.deepEqual(calls, []);
+});
+
+test('recognizes direct media downloads from trusted Chrome fields without replacing explicit names', async () => {
+  for (const [fields, fileName] of [
+    [{ filename: '/Downloads/recording', mime: 'Video/MP4; codecs=avc1' }, 'recording.mp4'],
+    [{ filename: '', mime: 'audio/mpeg', finalUrl: 'https://cdn.example.com/Morning%20mix.mp3?session=private' }, 'Morning mix.mp3'],
+    [{ filename: '', mime: 'image/webp', finalUrl: 'https://cdn.example.com/get?filename=trust-me.exe' }, 'download.webp'],
+    [{ filename: '', mime: 'application/octet-stream', finalUrl: 'https://cdn.example.com/watch.MKV' }, 'watch.MKV'],
+    [{ filename: 'already.mov', mime: 'video/mp4' }, 'already.mov'],
+    [{ filename: '', mime: 'text/html', finalUrl: 'https://cdn.example.com/looks-like.mp4' }, undefined],
+    [{ filename: '', mime: '', finalUrl: 'https://cdn.example.com/movie?name=example.mp4' }, undefined],
+    [{ filename: '', mime: '', finalUrl: 'https://cdn.example.com/%2e%2e%2fmovie.mp4' }, undefined],
+    [{ filename: '', mime: '', finalUrl: 'https://cdn.example.com/%5Cmovie.mp4' }, undefined],
+    [{ filename: '', mime: '', finalUrl: 'https://cdn.example.com/%E2%80%AEexe.mp4' }, undefined],
+  ]) {
+    const run = fixture({ fields });
+    run.create();
+    await flush();
+    const expected = { totalBytes: item.totalBytes };
+    if (fileName) expected.fileName = fileName;
+    assertCaptured(run.calls.at(-1), expected);
+    // Never retain a final CDN URL or its credentials in Chrome hold storage.
+    assert.equal('url' in held(run), false);
+    run.reply('declined');
+    await flush();
+    assert.deepEqual(run.calls.at(-1), ['resume', item.id]);
+  }
+});
+
+test('a direct media filename hint arriving through the filename listener is used once', async () => {
+  const run = fixture({ fields: { filename: '' } });
+  run.create();
+  let count = 0;
+  run.chrome.downloads.onDeterminingFilename.emit(
+    { ...item, filename: 'Field recording', mime: 'audio/flac' }, () => count++,
+  );
+  await flush();
+  assertCaptured(run.calls.at(-1), { fileName: 'Field recording.flac', totalBytes: item.totalBytes });
+  run.reply('accepted');
+  await flush();
+  assert.equal(count, 1);
+});
+
+test('leaves streaming manifests and segments to Chrome, including after redirects', async () => {
+  for (const fields of [
+    { finalUrl: 'https://cdn.example.com/playlist.m3u8?token=abc' },
+    { finalUrl: 'https://cdn.example.com/segment.M4S' },
+    { mime: 'application/dash+xml' },
+    { mime: 'application/vnd.apple.mpegurl; charset=UTF-8' },
+  ]) {
+    const run = fixture({ fields });
+    run.create();
+    await flush();
+    assert.deepEqual(run.calls, []);
+    assert.equal(held(run), undefined);
+  }
+});
+
+test('media commands offer only the direct source without tabs, page URLs or fragments', async () => {
+  for (const [mediaType, srcUrl, fileName] of [
+    ['video', 'https://cdn.example.com/First%20take.mp4?signature=abc#t=12', 'First take.mp4'],
+    ['audio', 'https://cdn.example.com/show.m4a', 'show.m4a'],
+    ['image', 'http://cdn.example.com/image.webp', 'image.webp'],
+    ['video', 'https://cdn.example.com/get?id=4', undefined],
+  ]) {
+    const { calls, clicked } = menuFixture();
+    clicked.emit({ menuItemId: 'bododownload-link', mediaType, srcUrl, pageUrl: 'https://example.com/watch' }, { id: 4 });
+    await flush();
+    const expected = { action: 'offer', url: srcUrl.split('#')[0], untilDecided: true };
+    if (fileName) expected.fileName = fileName;
+    assert.deepEqual(calls, [expected]);
+  }
+});
+
+test('a link wrapping an image keeps its direct link instead of its thumbnail', async () => {
+  const { calls, clicked } = menuFixture();
+  clicked.emit({
+    menuItemId: 'bododownload-link', mediaType: 'image',
+    linkUrl: item.url, srcUrl: 'https://example.com/thumbnail.jpg',
+  }, { id: 4 });
+  await flush();
+  assert.deepEqual(calls, [{ action: 'offer', url: item.url, untilDecided: true }]);
+});
+
+test('never hands off an unavailable, streaming or non-public media source', async () => {
+  for (const srcUrl of [
+    undefined, 'blob:https://example.com/abc', 'data:image/svg+xml,x', 'file:///movie.mp4',
+    'https://user:secret@example.com/recording.mp3', 'https://example.com/video.mpd#t=1',
+  ]) {
+    const { calls, clicked } = menuFixture();
+    clicked.emit({ menuItemId: 'bododownload-link', mediaType: 'video', srcUrl }, { id: 9 });
+    await flush(); await flush();
+    assert.deepEqual(calls, [['badge', '!', 9]]);
+  }
+});
+
+test('a late manifest MIME hint returns the original request to Chrome', async () => {
+  const run = fixture();
+  run.create();
+  let count = 0;
+  run.chrome.downloads.onDeterminingFilename.emit({ ...item, mime: 'application/dash+xml' }, () => count++);
+  await flush();
+  assert.equal(count, 1);
+  assert.deepEqual(run.calls, [['pause', item.id], ['resume', item.id]]);
+  assert.equal(held(run), undefined);
 });

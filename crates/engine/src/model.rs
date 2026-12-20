@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MIN_RANGE_BYTES: u64 = 4 * 1024 * 1024;
 const MIN_TAIL_BYTES: u64 = 8 * 1024 * 1024;
 /// Enough for a 64-connection download to keep splitting its slowest tails near the end.
-const MAX_STORED_SEGMENTS: usize = 256;
+pub(crate) const MAX_STORED_SEGMENTS: usize = 256;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +49,16 @@ pub struct Segment {
 #[serde(rename_all = "snake_case")]
 pub enum DownloadErrorCode {
     LinkRefreshRequired,
+    /// A live browser offer must not resume this file without checking it.
+    IntegrityFailure,
+}
+
+impl DownloadErrorCode {
+    // The decision is only needed during admission. Keep the readable error
+    // on disk without writing a new enum value unknown to older clients.
+    fn transient(code: &Option<Self>) -> bool {
+        matches!(code, Some(Self::IntegrityFailure))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,7 +74,7 @@ pub struct Download {
     pub speed_bps: u64,
     pub connections: usize,
     pub error: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "DownloadErrorCode::transient")]
     pub error_code: Option<DownloadErrorCode>,
     #[serde(default)]
     pub added_at_ms: Option<u64>,
@@ -102,6 +112,8 @@ pub(crate) struct Validator {
 pub(crate) struct Record {
     pub(crate) download: Download,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) batch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) queue_order: Option<usize>,
     /// Files visible to other apps must never contain partial transfers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -112,6 +124,8 @@ pub(crate) struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) remote: Option<RemoteAdmission>,
     pub(crate) validator: Option<Validator>,
+    #[serde(default, skip_serializing_if = "crate::integrity::Digests::is_empty")]
+    pub(crate) digests: crate::integrity::Digests,
     #[serde(default)]
     pub(crate) preserve_on_resume: bool,
     pub(crate) ready_to_publish: bool,
@@ -126,6 +140,11 @@ pub(crate) struct Record {
 }
 
 impl Record {
+    pub(crate) fn matches_link(&self, url: &str) -> bool {
+        !self.removal_pending
+            && self.download.state != DownloadState::Canceled
+            && self.download.url == url
+    }
     pub(crate) fn can_replace_source(&self) -> bool {
         self.remote.is_none()
             && !self.ready_to_publish

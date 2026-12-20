@@ -1,6 +1,12 @@
 # iPhone and iPad
 
-The iOS app uses the same Svelte controls and Rust transfer engine as desktop. Keep the app open during transfers. iOS can suspend the app when it leaves the foreground. If a transfer stops, reopen the queue and resume it. Progress recovery depends on the server supporting validated byte ranges. Background URLSession transfers are future work.
+The iOS and iPadOS apps use the shared Slint interface and Rust queue. New local HTTPS downloads can continue when you switch apps or lock the screen. Apple controls [background transfer timing](https://developer.apple.com/documentation/foundation/downloading-files-in-the-background). Swiping the app away cancels the system’s active tasks. Reopen the app to recover the queue.
+
+## Background transfers
+
+BodoDownload uses one background URLSession per app and one system stream per eligible file. A manual pause cancels the system request. Resuming that download starts a fresh request. Previously saved byte ranges, replacement links, incoming paired downloads, plain HTTP and downloads with a speed limit, schedule, charging or Wi-Fi restriction use the Rust HTTP worker. Keep the app open for those transfers. Changing these restrictions during a system transfer returns the file to the queue.
+
+On launch the app reconnects to tasks by queue ID and original URL. It cancels unrelated tasks and honors a saved pause. The session moves completed bodies and response metadata into private storage before returning control to iOS. The engine checks the response, expected size and supported server checksums before publishing to Files.
 
 ## Storage and pairing
 
@@ -21,7 +27,7 @@ mkdir -p src-tauri/gen/apple/{assets,Externals}
 pnpm exec tauri ios dev
 ```
 
-Select a simulator when prompted. The Xcode project is checked in. To change its structure, edit `src-tauri/gen/apple/project.yml` and run `xcodegen generate` in that folder. Keep the Swift Files bridge, registration in `main.mm`, app icons, permission descriptions and required-reason manifest when updating the project.
+Select a simulator when prompted. The Xcode project is checked in. To change its structure, edit `src-tauri/gen/apple/project.yml` and run `xcodegen generate` in that folder. Keep the Slint build script, native delegates, app icons, permission descriptions and required-reason manifest when updating the project. For a standalone simulator package, run `bash crates/slint-app/mobile/ios/build.sh` after installing the [Slint build prerequisites](../crates/slint-app/README.md).
 
 ## Device archive
 
@@ -35,4 +41,4 @@ The unsigned archive is under `src-tauri/gen/apple/build`. Export a distribution
 
 ## Transfer check
 
-On macOS with APFS, serve a small text file over HTTP on loopback. Add it in the simulator. Compare the SHA-256 digest of the result in `Documents/Documents` with the original. Install an update over the app. Tap the row in Ready and check that Quick Look opens the file. Confirm that removing the row leaves the file in Files by default.
+On macOS with APFS, use an isolated simulator and a throttled HTTPS loopback fixture with a certificate trusted only in that simulator. Serve the same file with valid and deliberately incorrect SHA-256 Content-Digest headers. Switch to Settings during transfer and check that only the valid file appears in `Documents/Documents`. Repeat with the simulator app process terminated mid-transfer. Verify that the system relaunches the app, the digest matches the original and the server receives just one GET per file. Install an update over the app. Tap the row in Ready and check that Quick Look opens the file. Confirm that removing the row leaves the file in Files by default.

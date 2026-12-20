@@ -48,7 +48,7 @@ notify = "8"
 notify-rust = "4"
 trash = "=5.4.0"
 rfd = "0.17"
-slint = { version = "=1.19.1", default-features = false, features = ["backend-winit","renderer-femtovg","renderer-software"] }
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit","renderer-femtovg","renderer-software","software-renderer-path"] }
 
 [target.'cfg(target_os="linux")'.dependencies]
 freedesktop-icons = "0.4"
@@ -56,7 +56,7 @@ gio = "0.22"
 gdk-pixbuf = "0.22"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Power", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 winreg = "0.56"
 tray-icon = { version = "0.27", default-features = false }
 

@@ -54,7 +54,12 @@ fn parse(text: &str) -> Result<PairingInvite> {
     if text.len() > 8192 || fields.next() != Some("BODO1") {
         return Err(invalid.into());
     }
-    let address = fields.next().ok_or(invalid)?.parse::<SocketAddrV4>()?;
+    let endpoint = fields.next().ok_or(invalid)?;
+    let (address, certificate_ip) = match endpoint.split_once('@') {
+        Some((address, ip)) => (address, Some(ip.parse()?)),
+        None => (endpoint, None),
+    };
+    let address = address.parse::<SocketAddrV4>()?;
     let token = fields.next().ok_or(invalid)?;
     let certificate = fields.collect::<String>();
     if token.len() < 20
@@ -70,6 +75,7 @@ fn parse(text: &str) -> Result<PairingInvite> {
     }
     Ok(PairingInvite {
         address,
+        certificate_ip,
         token: token.into(),
         certificate,
     })
@@ -146,8 +152,22 @@ impl Network {
             .clone()
             .unwrap_or_else(|| self.downloads.clone())
     }
+    fn local_ip() -> Result<std::net::Ipv4Addr> {
+        let socket = UdpSocket::bind("0.0.0.0:0")?;
+        socket.connect("192.168.255.254:9")?;
+        let std::net::IpAddr::V4(ip) = socket.local_addr()?.ip() else {
+            return Err("Connect to a local network.".into());
+        };
+        if !ip.is_private() && !ip.is_link_local() {
+            return Err("Connect to a private network first.".into());
+        }
+        Ok(ip)
+    }
     async fn receive(&self, config: Config) -> Result<()> {
         let mut lock = self.receiver.lock().await;
+        self.bind(&mut lock, config).await
+    }
+    async fn bind(&self, lock: &mut Option<Host>, config: Config) -> Result<()> {
         let path = self.registry.directory().join("receive.json");
         if !config.enabled {
             save(&path, &config)?;
@@ -157,14 +177,7 @@ impl Network {
             return Ok(());
         }
         let destination = self.destination(&config).canonicalize()?;
-        let socket = UdpSocket::bind("0.0.0.0:0")?;
-        socket.connect("192.168.255.254:9")?;
-        let std::net::IpAddr::V4(ip) = socket.local_addr()?.ip() else {
-            return Err("Connect to a local network.".into());
-        };
-        if !ip.is_private() && !ip.is_link_local() {
-            return Err("Connect to a private network first.".into());
-        }
+        let ip = Self::local_ip()?;
         if let Some(old) = lock.take() {
             old.stop().await?;
         }
@@ -197,6 +210,35 @@ impl Network {
         });
         *lock = Some(host);
         Ok(())
+    }
+    /// Check for DHCP changes without running any network discovery while idle.
+    /// Read the preference under the receiver lock so Disable always wins.
+    async fn rebind_if_moved(&self) -> Result<()> {
+        let mut host = self.receiver.lock().await;
+        let config = self.config()?;
+        if !config.enabled {
+            return Ok(());
+        }
+        let ip = Self::local_ip().ok();
+        if host.as_ref().map(|host| *host.local_addr().ip()) == ip {
+            return Ok(());
+        }
+        if let Some(old) = host.take() {
+            old.stop().await?;
+        }
+        let result = if ip.is_some() {
+            self.bind(&mut host, config).await
+        } else {
+            Ok(())
+        };
+        drop(host);
+        let view = self.view().await?;
+        let _ = self.ui.upgrade_in_event_loop(move |app| {
+            let s = app.global::<Session>();
+            s.set_invite("".into());
+            show(&s, view);
+        });
+        result
     }
     async fn view(&self) -> Result<View> {
         let lock = self.receiver.lock().await;
@@ -266,10 +308,33 @@ impl Network {
             });
             Ok(())
         })?;
+        let mut endpoint = invite.address.to_string();
+        if let Some(ip) = invite.certificate_ip {
+            endpoint.push('@');
+            endpoint.push_str(&ip.to_string());
+        }
         Ok(format!(
             "BODO1 {} {} {}",
-            invite.address, invite.token, invite.certificate
+            endpoint, invite.token, invite.certificate
         ))
+    }
+    async fn connected(
+        &self,
+        id: &str,
+    ) -> std::result::Result<
+        (bododownload_lan::Client, bododownload_lan::SpaceStatus),
+        bododownload_lan::LanError,
+    > {
+        use bododownload_lan::LanError;
+        let client = self.registry.client(id)?;
+        match tokio::time::timeout(Duration::from_secs(3), client.status()).await {
+            Ok(Ok(status)) => Ok((client, status)),
+            Ok(Err(LanError::Remote(error))) if error.code == "unauthorized" => {
+                Err(LanError::Unauthorized)
+            }
+            Ok(Err(LanError::Network(_))) | Err(_) => self.registry.reconnect(id).await,
+            Ok(Err(error)) => Err(error),
+        }
     }
     async fn send(&self, peer: &str, url: String, file: String, request_id: String) -> Result<()> {
         let devices = self.registry.list()?;
@@ -277,7 +342,7 @@ impl Network {
             .iter()
             .find(|d| d.id == peer)
             .ok_or("Select a paired device.")?;
-        let client = self.registry.client(peer)?;
+        let (client, _) = self.connected(peer).await?;
         let size_bytes = client
             .probe_size(&url)
             .await?
@@ -291,13 +356,22 @@ impl Network {
                 size_bytes,
             })
             .await?;
+        self.track(peer, device.name.clone(), last).await
+    }
+    async fn handoff(&self, peer: &str, id: &str) -> Result<()> {
+        self.connected(peer).await?;
+        let device = self.registry.paired(peer)?;
+        let last = device.send_handoff(&self.engine, id).await?;
+        self.track(peer, device.device_name, last).await
+    }
+    async fn track(&self, peer: &str, name: String, last: RemoteDownload) -> Result<()> {
         let mut jobs = self.jobs.lock().await;
         jobs.retain(|job| job.peer != peer || job.last.id != last.id);
         jobs.insert(
             0,
             Job {
                 peer: peer.into(),
-                name: device.name.clone(),
+                name,
                 last,
             },
         );
@@ -355,18 +429,32 @@ impl Network {
             }
             "poll" => {
                 let pending = self.jobs.lock().await.clone();
+                let mut unreachable = std::collections::HashSet::new();
                 for job in pending {
-                    if ended(&job.last) {
+                    if ended(&job.last) || unreachable.contains(&job.peer) {
                         continue;
                     }
                     let Ok(client) = self.registry.client(&job.peer) else {
                         continue;
                     };
-                    let Ok(Ok(update)) =
-                        tokio::time::timeout(Duration::from_secs(4), client.download(&job.last.id))
-                            .await
-                    else {
-                        continue;
+                    let update = match tokio::time::timeout(
+                        Duration::from_secs(4),
+                        client.download(&job.last.id),
+                    )
+                    .await
+                    {
+                        Ok(Ok(update)) => update,
+                        Ok(Err(bododownload_lan::LanError::Network(_))) | Err(_) => {
+                            let Ok((client, _)) = self.registry.reconnect(&job.peer).await else {
+                                unreachable.insert(job.peer);
+                                continue;
+                            };
+                            let Ok(update) = client.download(&job.last.id).await else {
+                                continue;
+                            };
+                            update
+                        }
+                        Ok(Err(_)) => continue,
                     };
                     let mut jobs = self.jobs.lock().await;
                     if let Some(found) = jobs
@@ -398,10 +486,12 @@ fn phone(name: &str) -> bool {
 }
 
 async fn check_device(net: Arc<Network>, id: String) {
-    let result = match net.registry.client(&id) {
-        Ok(client) => client.status().await,
-        Err(error) => Err(error),
-    };
+    let result = net.connected(&id).await.map(|(_, status)| status);
+    let current = net
+        .registry
+        .list()
+        .ok()
+        .and_then(|devices| devices.into_iter().find(|d| d.id == id));
     let (available, problem) = match result {
         Ok(status) => (projection::units(status.available_bytes), ""),
         Err(bododownload_lan::LanError::Unauthorized) => {
@@ -413,6 +503,9 @@ async fn check_device(net: Arc<Network>, id: String) {
         let s = app.global::<Session>();
         let mut peers: Vec<_> = s.get_peers().iter().collect();
         if let Some(peer) = peers.iter_mut().find(|p| p.outgoing && p.id == id.as_str()) {
+            if let Some(current) = current {
+                peer.address = current.address.to_string().into();
+            }
             peer.available = available.into();
             peer.problem = problem.into();
             crate::models::update(
@@ -532,6 +625,16 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
         ui: app.as_weak(),
     });
     let s = app.global::<Session>();
+    let weak_network = Arc::downgrade(&net);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            let Some(network) = weak_network.upgrade() else {
+                break;
+            };
+            let _ = network.rebind_if_moved().await;
+        }
+    });
     let weak = app.as_weak();
     s.on_network(move |command, arg| {
         let Some(app) = weak.upgrade() else { return };
@@ -567,6 +670,11 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
         } else {
             id
         };
+        let detail = s.get_detail().id.to_string();
+        if cmd == "continue" && (s.get_network_busy() || s.get_busy() || detail.is_empty()) {
+            return;
+        }
+        let sending = matches!(cmd.as_str(), "send" | "continue");
         let polling = cmd == "poll";
         if polling && s.get_polling() {
             return;
@@ -580,13 +688,15 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
         let url = s.get_link().trim().to_string();
         let file = s.get_filename().to_string();
         let key = s.get_request_id().to_string();
-        if cmd == "send" {
+        if sending {
             s.set_busy(true);
         }
         let net = net.clone();
         tokio::spawn(async move {
             let result = if cmd == "send" {
                 net.send(&id, url, file, key).await.map(|()| String::new())
+            } else if cmd == "continue" {
+                net.handoff(&id, &detail).await.map(|()| String::new())
             } else {
                 net.action(&cmd, &id, both, allow).await
             };
@@ -604,7 +714,7 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
                 } else {
                     s.set_network_busy(false);
                 }
-                if cmd == "send" {
+                if sending {
                     s.set_busy(false);
                 }
                 match view {
@@ -632,6 +742,19 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
                             s.invoke_dismiss();
                         }
                         s.invoke_act("error".into(), "Device paired".into());
+                    }
+                    Ok(_) if cmd == "continue" => {
+                        if s.get_opened()
+                            && s.get_panel() == "Details"
+                            && s.get_detail().id == detail.as_str()
+                        {
+                            s.invoke_cancel_setting();
+                            s.invoke_dismiss();
+                        }
+                        s.invoke_act(
+                            "error".into(),
+                            "Sent to paired device. This copy stays paused.".into(),
+                        );
                     }
                     Ok(_) if cmd == "send" => {
                         s.set_link("".into());

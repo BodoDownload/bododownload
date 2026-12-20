@@ -70,6 +70,20 @@ impl Activity {
     }
 }
 
+pub(crate) fn condition_reader() -> impl Fn() -> i32 + Send + Sync {
+    let activity = Activity::current().ok();
+    move || {
+        activity
+            .as_ref()
+            .and_then(|activity| {
+                activity
+                    .storage(|env, obj| env.call_method(obj, "transferConditions", "()I", &[])?.i())
+                    .ok()
+            })
+            .unwrap_or_default()
+    }
+}
+
 pub(crate) fn publisher() -> Result<Arc<dyn Publisher>, Box<dyn std::error::Error>> {
     Ok(Arc::new(Activity::current()?))
 }
@@ -336,7 +350,7 @@ pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event
             };
             let s = app.global::<Session>();
             match cmd.as_str() {
-                "share" if links::valid(&text) => {
+                "share" if links::review::parse(&text).is_ok() => {
                     s.set_shared_link(text.into());
                     s.invoke_open_shared();
                 }

@@ -1,4 +1,6 @@
-use bododownload_engine::{AddRequest, DownloadState, Engine, Error, QueueMove, Settings};
+use bododownload_engine::{
+    AddRequest, Conditions, DownloadState, Engine, Error, QueueMove, Settings, TransferPolicy,
+};
 use std::path::Path;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -225,4 +227,152 @@ async fn changing_the_active_limit_drains_existing_workers_then_fills_extra_slot
     b.finish.send(()).unwrap();
     wait_for_state(&engine, &second, DownloadState::Completed).await;
     wait_for_state(&engine, &third, DownloadState::Completed).await;
+}
+
+#[tokio::test]
+async fn an_overnight_schedule_waits_for_verified_wifi_and_power_after_restart() {
+    let mut origin = Origin::start().await;
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let engine = Engine::open(state.clone()).unwrap();
+    let policy = TransferPolicy {
+        start_minute: Some(22 * 60),
+        end_minute: Some(6 * 60),
+        wifi_only: true,
+        charging_only: true,
+    };
+    engine.set_transfer_policy(policy).unwrap();
+    for end_minute in [None, Some(1440), policy.start_minute] {
+        assert!(matches!(
+            engine.set_transfer_policy(TransferPolicy {
+                end_minute,
+                ..policy
+            }),
+            Err(Error::InvalidSchedule)
+        ));
+    }
+    let id = origin.add(&engine, scratch.path(), "night").await;
+    assert!(!engine.has_transfer_work());
+    drop(engine);
+    let engine = Engine::open(state).unwrap();
+    assert_eq!(engine.transfer_policy(), policy);
+    engine.start_queued().unwrap();
+    assert_eq!(engine.waiting_reason(), Some("Waiting for Wi-Fi"));
+    let mut c = Conditions {
+        online: Some(true),
+        wifi: Some(true),
+        ..Default::default()
+    };
+    engine.set_conditions(c).unwrap();
+    assert_eq!(engine.waiting_reason(), Some("Waiting for power"));
+    c.charging = Some(true);
+    for minute in [6 * 60, 22 * 60 - 1] {
+        c.minute = minute;
+        engine.set_conditions(c).unwrap();
+        assert_eq!(engine.waiting_reason(), Some("Outside download hours"));
+    }
+    origin.assert_quiet().await;
+    c.minute = 22 * 60;
+    engine.set_conditions(c).unwrap();
+    let first = origin.next().await;
+    wait_for_state(&engine, &id, DownloadState::Downloading).await;
+    c.wifi = Some(false);
+    engine.set_conditions(c).unwrap();
+    wait_for_state(&engine, &id, DownloadState::Queued).await;
+    drop(first);
+    engine.set_queue_held(true).unwrap();
+    c.minute = 59;
+    c.wifi = Some(true);
+    engine.set_conditions(c).unwrap();
+    assert_eq!(engine.waiting_reason(), None);
+    origin.assert_quiet().await;
+    engine.set_queue_held(false).unwrap();
+    origin.next().await.finish.send(()).unwrap();
+    wait_for_state(&engine, &id, DownloadState::Completed).await;
+}
+
+#[tokio::test]
+async fn changing_conditions_never_undo_manual_pause_or_cancel() {
+    let mut origin = Origin::start().await;
+    let scratch = tempfile::tempdir().unwrap();
+    let engine = Engine::open(scratch.path().join("state")).unwrap();
+    let mut c = Conditions {
+        online: Some(true),
+        minute: 60,
+        ..Default::default()
+    };
+    engine.set_conditions(c).unwrap();
+    let first = origin.add(&engine, scratch.path(), "first").await;
+    let second = origin.add(&engine, scratch.path(), "second").await;
+    let _a = origin.next().await;
+    let _b = origin.next().await;
+    wait_for_state(&engine, &first, DownloadState::Downloading).await;
+    wait_for_state(&engine, &second, DownloadState::Downloading).await;
+    // Neither worker can finish the policy stop before the manual commands.
+    engine
+        .set_transfer_policy(TransferPolicy {
+            start_minute: Some(10),
+            end_minute: Some(60),
+            ..Default::default()
+        })
+        .unwrap();
+    engine.pause(&first).unwrap();
+    engine.cancel(&second).unwrap();
+    wait_for_state(&engine, &first, DownloadState::Paused).await;
+    c.minute = 10;
+    engine.set_conditions(c).unwrap();
+    assert_eq!(engine.waiting_reason(), None);
+    origin.assert_quiet().await;
+    assert_eq!(
+        engine.download(&first).unwrap().state,
+        DownloadState::Paused
+    );
+    assert_eq!(
+        engine.download(&second).unwrap().state,
+        DownloadState::Canceled
+    );
+}
+
+#[tokio::test]
+async fn exhausted_http_retries_free_the_slot_and_reconnect_skips_the_cooldown() {
+    let mut origin = Origin::start().await;
+    let scratch = tempfile::tempdir().unwrap();
+    let engine = Engine::open(scratch.path().join("state")).unwrap();
+    engine.set_max_active(1).unwrap();
+    let mut c = Conditions {
+        online: Some(true),
+        ..Default::default()
+    };
+    engine.set_conditions(c).unwrap();
+    let mut events = engine.transfer_events();
+    let mut wake = engine.recovery_notifications();
+    let first = origin.add(&engine, scratch.path(), "broken").await;
+    let second = origin.add(&engine, scratch.path(), "next").await;
+    for _ in 0..4 {
+        let broken = origin.next().await;
+        assert_eq!(broken.path, "/broken");
+        drop(broken); // Response promised a byte but closed without sending it.
+    }
+    let other = origin.next().await;
+    assert_eq!(other.path, "/next");
+    assert!(wake.has_changed().unwrap());
+    wake.borrow_and_update();
+    assert_eq!(
+        engine.download(&first).unwrap().state,
+        DownloadState::Queued
+    );
+    assert!(events.try_recv().is_err());
+    other.finish.send(()).unwrap();
+    wait_for_state(&engine, &second, DownloadState::Completed).await;
+    origin.assert_quiet().await;
+    c.online = Some(false);
+    engine.set_conditions(c).unwrap();
+    assert_eq!(engine.waiting_reason(), Some("Waiting for network"));
+    c.online = Some(true);
+    engine.set_conditions(c).unwrap();
+    let retry = origin.next().await;
+    assert_eq!(retry.path, "/broken");
+    assert!(wake.has_changed().unwrap());
+    retry.finish.send(()).unwrap();
+    wait_for_state(&engine, &first, DownloadState::Completed).await;
 }

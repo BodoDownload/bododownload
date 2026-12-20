@@ -15,7 +15,7 @@ pub(crate) struct IncomingDownload {
 pub(crate) mod desktop {
     use super::IncomingDownload;
     use crate::browser_host::{offer_from_args, Offer};
-    use bododownload_engine::{Download, DownloadState, Engine};
+    use bododownload_engine::{Download, DownloadErrorCode, DownloadState, Engine};
     use std::collections::VecDeque;
     use std::sync::Mutex;
     use std::time::Duration;
@@ -188,9 +188,10 @@ pub(crate) mod desktop {
                 let _ = offer.finish("cancelled");
                 return None;
             }
-            // A right-click offer has no paused Chrome request. Keep errors
-            // retriable in the app when there is nothing to return to Chrome.
+            // Keep a failed checksum in the app so Chrome cannot resume an
+            // unchecked copy. A manual menu offer has no browser job to resume.
             if offer.captured
+                && download.error_code != Some(DownloadErrorCode::IntegrityFailure)
                 && (download.state == DownloadState::Failed
                     || matches!((offer.total_bytes, download.total_bytes), (Some(a), Some(b)) if a != b))
             {
@@ -274,6 +275,66 @@ pub(crate) mod desktop {
                 reopened.download(&job.id).unwrap().state,
                 DownloadState::Queued
             );
+        }
+
+        #[tokio::test]
+        async fn policy_blocked_offer_is_accepted_as_queued() {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = Engine::open(dir.path().join("state")).unwrap();
+            engine
+                .set_transfer_policy(bododownload_engine::TransferPolicy {
+                    wifi_only: true,
+                    ..Default::default()
+                })
+                .unwrap();
+            let offer = Offer::fixture(dir.path());
+            let job = add(&engine, &dir, &offer).await;
+            let receipt = acknowledge_transfer(&engine, &job.id, &offer)
+                .await
+                .unwrap();
+            assert_eq!(receipt.state, DownloadState::Queued);
+            assert_eq!(
+                fs::read_to_string(dir.path().join("result")).unwrap(),
+                "accepted"
+            );
+            assert!(!engine.has_transfer_work());
+        }
+
+        #[tokio::test]
+        async fn checksum_failure_stays_in_app_instead_of_resuming_in_chrome() {
+            let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let engine = Engine::open(dir.path().join("state")).unwrap();
+            let mut offer = Offer::fixture(dir.path());
+            offer.url = format!("http://{}/file", server.local_addr().unwrap());
+            offer.total_bytes = Some(3);
+            let mut events = engine.transfer_events();
+            let job = add(&engine, &dir, &offer).await;
+            let (mut client, _) = server.accept().await.unwrap();
+            let mut buf = [0; 4096];
+            assert!(client.read(&mut buf).await.unwrap() > 0);
+            client.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nRepr-Digest: sha-256=:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:\r\n\r\naxc").await.unwrap();
+            let failure = tokio::time::timeout(Duration::from_secs(3), events.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(failure.state, DownloadState::Failed);
+            let receipt = acknowledge_transfer(&engine, &job.id, &offer)
+                .await
+                .unwrap();
+            assert_eq!(
+                receipt.error_code,
+                Some(DownloadErrorCode::IntegrityFailure)
+            );
+            assert_eq!(
+                engine.download(&job.id).unwrap().state,
+                DownloadState::Failed
+            );
+            assert_eq!(
+                fs::read_to_string(dir.path().join("result")).unwrap(),
+                "accepted"
+            );
+            assert!(!dir.path().join("file.bin").exists());
         }
 
         #[tokio::test]

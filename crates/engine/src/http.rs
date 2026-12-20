@@ -3,6 +3,7 @@ pub(super) mod preview;
 #[cfg(test)]
 mod session_tests;
 
+use crate::integrity::Digests;
 use crate::model::{Record, Validator};
 use crate::store::{stage_path, sync_directory_async};
 use crate::{Control, Engine, Error, LinkProbe, Result, Segment};
@@ -171,7 +172,7 @@ impl Drop for ActiveStream {
 }
 
 enum Probe {
-    Ranges(Validator, reqwest::Version),
+    Ranges(Validator, reqwest::Version, Digests),
     Sequential(Box<Limited>),
 }
 
@@ -201,7 +202,8 @@ pub(crate) async fn probe_link(engine: &Engine, url: &Url) -> Result<LinkProbe> 
     if let Some((length, etag)) = range {
         verify_probe_byte(response, &stop).await?;
         if response.url() == url {
-            preview::remember(engine, url, length, etag, response.version());
+            let digests = Digests::from_headers(response.headers(), length == 1)?;
+            preview::remember(engine, url, length, etag, response.version(), digests);
         }
     }
     let mut final_url = response.url().clone();
@@ -256,7 +258,7 @@ pub(crate) async fn verify_replacement(
     url: &Url,
     previous: &Record,
     stop: &CancellationToken,
-) -> Result<Validator> {
+) -> Result<(Validator, Digests)> {
     let original = previous
         .validator
         .as_ref()
@@ -277,7 +279,7 @@ pub(crate) async fn verify_replacement(
         return Err(Error::InvalidStage);
     }
 
-    let Probe::Ranges(candidate, _) =
+    let Probe::Ranges(candidate, _, mut digests) =
         tokio::time::timeout(Duration::from_secs(10), probe(engine, url, stop, true))
             .await
             .map_err(|_| Error::Timeout)?
@@ -285,8 +287,11 @@ pub(crate) async fn verify_replacement(
     else {
         return Err(Error::ReplacementMismatch);
     };
+    digests
+        .merge(&previous.digests)
+        .map_err(|_| Error::ReplacementMismatch)?;
     if &candidate == original {
-        return Ok(candidate);
+        return Ok((candidate, digests));
     }
     if candidate.resource == original.resource || candidate.length != original.length {
         return Err(Error::ReplacementMismatch);
@@ -318,6 +323,13 @@ pub(crate) async fn verify_replacement(
         let mut response = get_range(engine, &final_url, &candidate, start, end, None, stop)
             .await
             .map_err(replacement_error)?;
+        let headers = Digests::from_headers(
+            response.response.headers(),
+            start == 0 && end == candidate.length,
+        )?;
+        digests
+            .merge(&headers)
+            .map_err(|_| Error::ReplacementMismatch)?;
         let mut remaining = end - start;
         while let Some(chunk) = read_chunk(&mut response.response, stop).await? {
             remaining = remaining
@@ -342,14 +354,33 @@ pub(crate) async fn verify_replacement(
             return Err(Error::IncompleteBody);
         }
     }
-    Ok(candidate)
+    Ok((candidate, digests))
+}
+
+pub(crate) async fn handoff_validator(engine: &Engine, url: &Url) -> Result<(Validator, Digests)> {
+    let stop = CancellationToken::new();
+    match tokio::time::timeout(Duration::from_secs(10), probe(engine, url, &stop, true))
+        .await
+        .map_err(|_| Error::Timeout)??
+    {
+        Probe::Ranges(validator, _, digests) => Ok((validator, digests)),
+        Probe::Sequential(_) => Err(Error::ReplacementMismatch),
+    }
 }
 
 fn durable_stage_size(record: &Record, length: u64) -> Result<u64> {
+    checkpoint_size(
+        &record.download.segments,
+        record.download.bytes_written,
+        length,
+    )
+}
+
+pub(crate) fn checkpoint_size(segments: &[Segment], expected: u64, length: u64) -> Result<u64> {
     let mut previous_end = 0;
     let mut required = 0;
     let mut written = 0;
-    for segment in &record.download.segments {
+    for segment in segments {
         if segment.start != previous_end
             || segment.start >= segment.end
             || segment.end > length
@@ -363,7 +394,7 @@ fn durable_stage_size(record: &Record, length: u64) -> Result<u64> {
             required = segment.start + segment.written;
         }
     }
-    if previous_end != length || written != record.download.bytes_written {
+    if previous_end != length || written != expected {
         return Err(Error::InvalidStage);
     }
     if written == 0 {
@@ -451,8 +482,8 @@ async fn run_with_probe(
 ) -> Result<()> {
     let stage = stage_path(previous);
     let id = &previous.download.id;
-    let (validator, protocol) = match probe {
-        Probe::Ranges(validator, protocol) => (validator, protocol),
+    let (validator, protocol, digests) = match probe {
+        Probe::Ranges(validator, protocol, digests) => (validator, protocol, digests),
         Probe::Sequential(_) if previous.preserve_on_resume => {
             return Err(Error::ReplacementMismatch);
         }
@@ -488,6 +519,7 @@ async fn run_with_probe(
         Some(validator.clone()),
         Some(validator.length),
         preserve,
+        digests,
     )?;
 
     // Set the persisted generation before creating or truncating its staging file.
@@ -535,7 +567,8 @@ async fn transfer_sequential(
             let length = response.response.content_length();
             let stage_exists = inspect_stage(stage).await?.is_some();
             // A full-body retry has no validated offsets. Record fresh progress before replacing it.
-            let record = engine.prepare_transfer(id, control, None, length, false)?;
+            let digests = Digests::from_headers(response.response.headers(), true)?;
+            let record = engine.prepare_transfer(id, control, None, length, false, digests)?;
             let file = open_stage(stage, stage_exists, true, &control.stop).await?;
             let _active = ActiveStream::new(engine, id);
             let file = Arc::new(file.into_std().await);
@@ -621,7 +654,7 @@ fn folder_error(error: std::io::Error) -> Error {
     }
 }
 
-fn stage_options() -> OpenOptions {
+pub(crate) fn stage_options() -> OpenOptions {
     #[allow(unused_mut)]
     let mut options = OpenOptions::new();
     #[cfg(unix)]
@@ -633,7 +666,7 @@ fn stage_options() -> OpenOptions {
     options
 }
 
-fn validate_stage_file(metadata: &std::fs::Metadata) -> Result<()> {
+pub(crate) fn validate_stage_file(metadata: &std::fs::Metadata) -> Result<()> {
     if !metadata.is_file() {
         return Err(Error::InvalidStage);
     }
@@ -695,6 +728,7 @@ async fn probe_once(
                         length: range.total,
                     },
                     response.response.version(),
+                    Digests::from_headers(response.response.headers(), range.total == 1)?,
                 ));
             }
             if require_ranges {
@@ -1014,8 +1048,20 @@ async fn transfer_wave(
                 Ok(()) => {}
                 Err(Error::Stopped) if redistribute => {}
                 Err(error) => {
-                    let fatal = matches!(error, Error::InvalidRange | Error::UnsupportedEncoding);
-                    if fatal || failure.is_none() {
+                    // A canceled sibling can report Stopped before the real
+                    // disk, protocol or integrity error. Only interruptions
+                    // should be eligible for automatic recovery.
+                    let fatal = matches!(
+                        error,
+                        Error::InvalidRange | Error::UnsupportedEncoding | Error::InvalidDigest
+                    );
+                    let supersedes = failure.as_ref().is_none_or(|previous| {
+                        matches!(previous, Error::Stopped)
+                            || (previous.interrupted_network()
+                                && !matches!(error, Error::Stopped)
+                                && !error.interrupted_network())
+                    });
+                    if fatal || supersedes {
                         failure = Some(error);
                     }
                     wave_stop.cancel();
@@ -1191,6 +1237,23 @@ async fn get_range(
             .is_some_and(|length| length != end - start)
     {
         return Err(Error::InvalidRange);
+    }
+    if let Some(worker) = worker {
+        // Some origins advertise the checksum only on the data responses.
+        let digests = Digests::from_headers(
+            response.response.headers(),
+            start == 0 && end == validator.length,
+        )?;
+        if !digests.is_empty() {
+            let mut queue = engine.queue();
+            let index = queue.index(worker.id)?;
+            let current = &queue.records()[index].digests;
+            let mut merged = current.clone();
+            merged.merge(&digests)?;
+            if &merged != current {
+                engine.update(&mut queue, index, |record| record.digests = merged)?;
+            }
+        }
     }
     Ok(response)
 }
@@ -1515,7 +1578,9 @@ fn check_encoding(response: &Response) -> Result<()> {
 }
 
 fn network_error(error: reqwest::Error) -> Error {
-    if error.is_timeout() {
+    if error.is_redirect() || error.is_builder() {
+        Error::InvalidUrl
+    } else if error.is_timeout() {
         Error::Timeout
     } else {
         Error::Network
@@ -1542,10 +1607,8 @@ fn status_error(response: &Response) -> Error {
 }
 
 fn retryable(error: &Error) -> bool {
-    matches!(
-        error,
-        Error::Network | Error::Timeout | Error::IncompleteBody | Error::RetryStatus(..)
-    ) && !matches!(error, Error::RetryStatus(_, Some(delay)) if *delay > Duration::from_secs(60))
+    error.interrupted_network()
+        || matches!(error, Error::RetryStatus(_, delay) if delay.is_none_or(|delay| delay <= Duration::from_secs(60)))
 }
 
 async fn wait_to_retry(attempt: u32, error: &Error, stop: &CancellationToken) -> Result<()> {

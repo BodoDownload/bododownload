@@ -65,13 +65,47 @@ impl DeviceRegistry {
         Ok(client)
     }
 
+    pub(super) fn paired(&self, id: &str) -> Result<PairedDevice> {
+        let mut registry = self.devices.lock().map_err(|_| LanError::Unavailable)?;
+        self.load(&mut registry)?
+            .iter()
+            .find(|entry| entry.device.peer_id == id)
+            .map(|entry| entry.device.clone())
+            .ok_or(LanError::NotFound)
+    }
+
+    /// Only replace the endpoint after authenticated discovery. Re-read the
+    /// entry under the registry lock so a late reply cannot undo Forget or pair.
+    pub(super) async fn reconnect(
+        &self,
+        id: &str,
+    ) -> Result<(Client, bododownload_lan::SpaceStatus)> {
+        let old = self.paired(id)?;
+        let (found, client, status) = old.rediscover().await?;
+        self.change(|entries| {
+            let Some(entry) = entries.iter_mut().find(|entry| {
+                entry.device.peer_id == id
+                    && entry.device.token == old.token
+                    && entry.device.certificate == old.certificate
+                    && (entry.device.address == old.address
+                        || entry.device.address == found.address)
+            }) else {
+                return Err(LanError::NotFound);
+            };
+            entry.device = found;
+            entry.client = Some(client.clone());
+            Ok(())
+        })??;
+        Ok((client, status))
+    }
+
     pub(super) fn existing(&self, invite: &PairingInvite) -> Result<Option<PairedDevice>> {
         let mut registry = self.devices.lock().map_err(|_| LanError::Unavailable)?;
         Ok(self
             .load(&mut registry)?
             .iter()
             .find(|entry| {
-                entry.device.address == invite.address
+                entry.device.address.port() == invite.address.port()
                     && entry.device.certificate == invite.certificate
             })
             .map(|entry| entry.device.clone()))
@@ -81,7 +115,7 @@ impl DeviceRegistry {
         let info = DeviceInfo::from(&device);
         self.change(|entries| {
             entries.retain(|entry| {
-                entry.device.address != device.address
+                entry.device.address.port() != device.address.port()
                     || entry.device.certificate != device.certificate
             });
             entries.push(Entry::new(device));
@@ -161,6 +195,7 @@ mod tests {
     fn device(id: &str, port: u16) -> PairedDevice {
         PairedDevice {
             local_peer_id: None,
+            certificate_ip: None,
             address: std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port),
             certificate: CERTIFICATE.to_owned(),
             device_name: id.to_owned(),

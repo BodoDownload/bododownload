@@ -1,5 +1,6 @@
+import { Rules, Schedule, Handoff, Review } from "automation.slint";
 import { ContentScroll, SheetLayer } from "motion.slint";
-import { Flow, Icons } from "flow.slint";
+import { Flow, Icons, Outlines } from "flow.slint";
 import { Session, Setting } from "state.slint";
 import { ThemePicker } from "themes.slint";
 import { Devices } from "devices.slint";
@@ -10,26 +11,34 @@ export component Settings inherits VerticalLayout {
     alignment: start; spacing: 22px;
     SettingsGroup {
         heading: "DOWNLOADS";
-        SettingRow { kind: downloads; icon: Icons.layers; value: Session.limit; divider: false; }
-        SettingRow { kind: connections; icon: Icons.streams; value: Session.connections; }
-        SettingRow { kind: speed; icon: Icons.gauge;
+        SettingRow { kind: downloads; icon: Outlines.layers; value: Session.limit; divider: false; }
+        SettingRow { kind: connections; icon: Outlines.streams; value: Session.connections; }
+        SettingRow { kind: speed; icon: Outlines.gauge;
             value: Session.speed-limit == 0 ? "Unlimited" : Session.speed-limit + " MB/s"; }
     }
     SettingsGroup {
         heading: "APPEARANCE";
-        SettingRow { kind: mode; icon: Icons.desktop; divider: false;
+        SettingRow { kind: mode; icon: Outlines.desktop; divider: false;
             value: Flow.appearance == "auto" ? "Auto" : Flow.appearance == "light" ? "Light" : "Dark"; }
-        SettingRow { kind: theme; icon: Icons.palette; value: Flow.theme.name; }
+        SettingRow { kind: theme; icon: Outlines.palette; value: Flow.theme.name; }
     }
     SettingsGroup {
         heading: "INTEGRATIONS";
         if Session.browser-enabled: SettingRow {
-            kind: browser; icon: Icons.browser; value: "Set up"; divider: false;
+            kind: browser; icon: Outlines.browser; value: "Set up"; divider: false;
         }
         SettingRow {
-            kind: devices; icon: Icons.devices; divider: Session.browser-enabled;
+            kind: devices; icon: Outlines.devices; divider: Session.browser-enabled;
             value: Session.peers.length == 0 ? "None paired" : Session.peers.length + " paired";
         }
+    }
+    SettingsGroup {
+        heading: "AUTOMATION";
+        SettingRow { kind: schedule; icon: Outlines.clock; divider: false;
+            value: Session.hours-start != "" ? Session.hours-start + " – " + Session.hours-end :
+                Session.wifi-only && Session.plugged ? "Wi-Fi + power" : Session.wifi-only ? "Wi-Fi only" : Session.plugged ? "Plugged in" : "Any time"; }
+        SettingRow { kind: rules; icon: Outlines.folder;
+            value: Session.rules.length == 0 ? "By file type" : Session.rules.length == 1 ? "1 rule" : Session.rules.length + " rules"; }
     }
 }
 
@@ -238,6 +247,12 @@ export component SettingsSheet inherits SheetLayer {
                 if root.visible && root.kind == Setting.theme: ThemePicker {}
                 if root.visible && root.kind == Setting.browser: BrowserExtension {}
                 if root.visible && root.kind == Setting.devices: Devices {}
+                if root.visible && root.kind == Setting.rules: Rules {}
+                if root.visible && root.kind == Setting.schedule: Schedule {}
+                if root.visible && root.kind == Setting.handoff: Handoff {}
+                if root.visible && (root.kind == Setting.review || root.kind == Setting.duplicate): Review {
+                    duplicate: root.kind == Setting.duplicate;
+                }
             }
         }
     }

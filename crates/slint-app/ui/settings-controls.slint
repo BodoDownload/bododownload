@@ -1,4 +1,4 @@
-import { Flow, Icons } from "flow.slint";
+import { Flow, Icons, Outlines } from "flow.slint";
 import { Session, Setting } from "state.slint";
 import { Action, Label, Glyph } from "controls.slint";
 
@@ -17,6 +17,11 @@ export global SettingsStyle {
             kind == Setting.mode ? "Mode" :
             kind == Setting.theme ? "Theme" :
             kind == Setting.browser ? "Browser extension" :
+            kind == Setting.schedule ? "Download hours" :
+            kind == Setting.rules ? "Folder rules" :
+            kind == Setting.handoff ? "Continue on…" :
+            kind == Setting.review ? "Review links" :
+            kind == Setting.duplicate ? "Already added" :
             kind == Setting.devices ? "Devices" : "";
     }
 }
@@ -43,9 +48,23 @@ export component SettingsGroup inherits Rectangle {
     surface := ChoiceList { y: 27px; @children }
 }
 
+// A changing Image.colorize can require a fresh intermediate texture on
+// every animation frame. Draw these Tabler outlines with a live stroke.
+// Slint fits paths inside the stroke, so inset the 24-unit box by half of
+// Tabler's two-unit stroke to keep the original centerline coordinates.
+component SettingGlyph inherits Path {
+    in property <length> size;
+    in property <string> source;
+    width: size; height: size;
+    viewbox-x: 1; viewbox-y: 1; viewbox-width: 22; viewbox-height: 22;
+    stroke-width: size * 2 / 24;
+    stroke-line-cap: round; stroke-line-join: round;
+    commands: source;
+}
+
 export component SettingRow inherits Rectangle {
     in property <Setting> kind;
-    in property <image> icon;
+    in property <string> icon;
     in property <string> value;
     in property <bool> divider: true;
     private property <string> title: SettingsStyle.title(kind);
@@ -73,9 +92,9 @@ export component SettingRow inherits Rectangle {
         opacity: 1;
         clicked => { root.owner = true; Session.setting = root.kind; }
     }
-    glyph := Glyph {
+    glyph := SettingGlyph {
         x: root.inset; size: root.narrow ? 17px : 19px;
-        source: root.icon; colorize: Flow.t.secondary;
+        source: root.icon; stroke: Flow.t.secondary;
     }
     name := Label {
         x: glyph.x + glyph.width + (root.narrow ? 8px : 12px);
@@ -84,14 +103,18 @@ export component SettingRow inherits Rectangle {
         font-weight: 600; wrap: word-wrap;
     }
     summary := Label {
-        x: arrow.x - self.width - (root.narrow ? 5px : 10px);
-        width: min(self.preferred-width, root.width * 0.42); height: parent.height;
+        // A changing value can be wider than the label's previous text metric.
+        // Give it the unused space after the title before considering elision.
+        private property <length> edge: arrow.x - (root.narrow ? 5px : 10px);
+        x: edge - self.width;
+        width: min(root.width * 0.42, max(self.preferred-width, edge - name.x - name.preferred-width - 8px));
+        height: parent.height;
         text: root.value; color: Flow.t.secondary;
         horizontal-alignment: right; font-size: name.font-size - 1px;
     }
-    arrow := Glyph {
+    arrow := SettingGlyph {
         x: root.width - root.inset - self.width;
-        source: Icons.chevron-down; size: 16px; colorize: Flow.t.mute;
+        source: Outlines.chevron-down; size: 16px; stroke: Flow.t.mute;
     }
 }
 
@@ -117,7 +140,7 @@ export global ReadyOrder {
 
 export component FileConnections inherits PickerRow {
     kind: file-connections;
-    icon: Icons.streams;
+    icon: Outlines.streams;
     value: Session.streams;
 }
 

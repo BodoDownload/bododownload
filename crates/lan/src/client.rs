@@ -52,12 +52,22 @@ pub async fn pair_with_return(
     // A new code can upgrade an existing link without changing who owns its
     // earlier submissions. Only authenticate to the exact same pinned receiver.
     let previous = previous.filter(|device| {
-        device.address == invite.address && device.certificate == invite.certificate
+        device.address.port() == invite.address.port() && device.certificate == invite.certificate
     });
     let request = match previous {
-        Some(device) => Client::new(device)?.request(Method::POST, "/v1/pair"),
+        Some(device) => {
+            let mut candidate = device.clone();
+            candidate.certificate_ip.get_or_insert(*device.address.ip());
+            candidate.address = invite.address;
+            Client::new(&candidate)?.request(Method::POST, "/v1/pair")
+        }
         None => {
-            let (http, origin) = transport(invite.address, &invite.certificate)?;
+            let (http, origin) = transport(
+                invite.address,
+                &invite.certificate,
+                invite.certificate_ip,
+                READ_TIMEOUT,
+            )?;
             http.post(format!("{origin}/v1/pair"))
         }
     };
@@ -80,6 +90,7 @@ pub async fn pair_with_return(
     Ok(PairedDevice {
         local_peer_id,
         address: invite.address,
+        certificate_ip: invite.certificate_ip,
         certificate: invite.certificate,
         peer_id: response.peer_id,
         token: response.token,
@@ -89,11 +100,20 @@ pub async fn pair_with_return(
 
 impl Client {
     pub fn new(device: &PairedDevice) -> Result<Self, LanError> {
+        Self::with_timeout(device, READ_TIMEOUT)
+    }
+
+    fn with_timeout(device: &PairedDevice, timeout: Duration) -> Result<Self, LanError> {
         validate_token(&device.token)?;
         let mut authorization = HeaderValue::from_str(&format!("Bearer {}", device.token))
             .map_err(|_| invalid_token())?;
         authorization.set_sensitive(true);
-        let (http, origin) = transport(device.address, &device.certificate)?;
+        let (http, origin) = transport(
+            device.address,
+            &device.certificate,
+            device.certificate_ip,
+            timeout,
+        )?;
         Ok(Self {
             http,
             origin,
@@ -153,9 +173,66 @@ impl Client {
     }
 }
 
+#[cfg(feature = "host")]
+impl PairedDevice {
+    pub async fn send_handoff(
+        &self,
+        engine: &bododownload_engine::Engine,
+        id: &str,
+    ) -> Result<RemoteDownload, LanError> {
+        if let Some(wait) = engine.waiting_reason() {
+            return Err(LanError::InvalidInput(wait.to_owned()));
+        }
+        let source = engine
+            .export_handoff(id)
+            .await
+            .map_err(|error| match error {
+                bododownload_engine::Error::NoResumableProgress => LanError::InvalidInput(
+                    "This download has no reusable ranges. Resume it here instead.".into(),
+                ),
+                other => LanError::Engine(other),
+            })?;
+        // reqwest starts its response timer when the request starts. Uploads
+        // may last much longer than control requests. Watch for stalls instead.
+        let client = Client::with_timeout(self, crate::HANDOFF_TIMEOUT)?;
+        let (progress, mut observed) = tokio::sync::watch::channel(());
+        let chunks =
+            futures_util::stream::try_unfold((source, progress), |(mut source, progress)| async {
+                let chunk = source.next_chunk().await?;
+                progress.send_replace(());
+                Ok::<_, bododownload_engine::Error>(chunk.map(|chunk| (chunk, (source, progress))))
+            });
+        let sending = client
+            .request(Method::POST, "/v1/handoff")
+            .header(ACCEPT, "application/json")
+            .body(reqwest::Body::wrap_stream(chunks))
+            .send();
+        tokio::pin!(sending);
+        let response = loop {
+            tokio::select! {
+                response = &mut sending => break response?,
+                changed = tokio::time::timeout(Duration::from_secs(90), observed.changed()) => {
+                    if changed.map_err(|_| LanError::Unavailable)?.is_err() {
+                        break tokio::time::timeout(Duration::from_secs(90), sending).await
+                            .map_err(|_| LanError::Unavailable)??;
+                    }
+                }
+            }
+        };
+        tokio::time::timeout(JSON_TIMEOUT, async {
+            let response = check_status(response).await?;
+            Ok(serde_json::from_slice(&read_json_body(response).await?)?)
+        })
+        .await
+        .map_err(|_| LanError::Unavailable)?
+    }
+}
+
 fn transport(
     address: SocketAddrV4,
     certificate: &str,
+    certificate_ip: Option<std::net::Ipv4Addr>,
+    timeout: Duration,
 ) -> Result<(reqwest::Client, String), LanError> {
     if address.port() == 0 || !is_local_address(*address.ip()) {
         return Err(LanError::InvalidInput(
@@ -170,7 +247,13 @@ fn transport(
         .map_err(|_| invalid_certificate())?;
     let certificate = CertificateDer::from(certificate);
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let verifier = PinnedVerifier::new(certificate, Arc::clone(&provider))?;
+    let mut verifier = PinnedVerifier::new(certificate, Arc::clone(&provider))?;
+    if let Some(ip) = certificate_ip {
+        if !is_local_address(ip) {
+            return Err(invalid_certificate());
+        }
+        verifier.original_name = Some(ServerName::from(ip));
+    }
     let tls = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|_| LanError::Protocol)?
@@ -181,7 +264,7 @@ fn transport(
         .use_preconfigured_tls(tls)
         .https_only(true)
         .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(READ_TIMEOUT)
+        .read_timeout(timeout)
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .no_proxy()
@@ -269,6 +352,7 @@ fn invalid_certificate() -> LanError {
 struct PinnedVerifier {
     certificate: CertificateDer<'static>,
     webpki: Arc<WebPkiServerVerifier>,
+    original_name: Option<ServerName<'static>>,
 }
 
 impl PinnedVerifier {
@@ -286,6 +370,7 @@ impl PinnedVerifier {
         Ok(Self {
             certificate,
             webpki,
+            original_name: None,
         })
     }
 }
@@ -305,6 +390,7 @@ impl ServerCertVerifier for PinnedVerifier {
             ));
         }
         // Retain the ordinary hostname/IP and certificate validity checks after matching the pin.
+        let server_name = self.original_name.as_ref().unwrap_or(server_name);
         self.webpki
             .verify_server_cert(end_entity, intermediates, server_name, ocsp, now)
     }
@@ -376,10 +462,10 @@ mod tests {
         let public = "8.8.8.8:443".parse().unwrap();
         let no_port = "127.0.0.1:0".parse().unwrap();
         assert!(
-            matches!(transport(public, ""), Err(LanError::InvalidInput(message)) if message.contains("address"))
+            matches!(transport(public, "", None, READ_TIMEOUT), Err(LanError::InvalidInput(message)) if message.contains("address"))
         );
         assert!(
-            matches!(transport(no_port, ""), Err(LanError::InvalidInput(message)) if message.contains("address"))
+            matches!(transport(no_port, "", None, READ_TIMEOUT), Err(LanError::InvalidInput(message)) if message.contains("address"))
         );
         for id in [
             "..",

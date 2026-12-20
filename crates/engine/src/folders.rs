@@ -57,13 +57,130 @@ pub fn file_folder(name: &str) -> &'static str {
         .map_or("Other", |entry| entry.1)
 }
 
-pub(crate) fn is_category(folder: &str) -> bool {
-    CATEGORIES.iter().any(|entry| entry.1 == folder)
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchBy {
+    Website,
+    Extension,
+    FileName,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FolderRule {
+    pub by: MatchBy,
+    pub pattern: String,
+    pub folder: String,
+}
+
+pub(crate) fn valid_folder(name: &str) -> bool {
+    !name.starts_with('.') && name.trim() == name && crate::valid_file_name(name)
+}
+
+pub(crate) fn validate(rules: &mut [FolderRule]) -> Result<()> {
+    use crate::{Error::InvalidFolderRule as Invalid, Url};
+    if rules.len() > 100 {
+        return Err(Invalid);
+    }
+    for i in 0..rules.len() {
+        let (earlier, rest) = rules.split_at_mut(i);
+        let rule = &mut rest[0];
+        rule.folder = rule.folder.trim().to_owned();
+        let pattern = rule.pattern.trim().to_lowercase();
+        if !valid_folder(&rule.folder)
+            || pattern.len() > 253
+            || pattern.chars().any(char::is_control)
+        {
+            return Err(Invalid);
+        }
+        rule.pattern = match rule.by {
+            MatchBy::Extension => {
+                let ext = pattern.strip_prefix('.').unwrap_or(&pattern);
+                if ext.contains(char::is_whitespace) || !crate::valid_file_name(&format!("x.{ext}"))
+                {
+                    return Err(Invalid);
+                }
+                ext.to_owned()
+            }
+            MatchBy::FileName => pattern,
+            MatchBy::Website => {
+                if pattern.contains(['/', '\\', '@', ':', '#', '?', '%'])
+                    || pattern.contains(char::is_whitespace)
+                {
+                    return Err(Invalid);
+                }
+                let url = Url::parse(&format!("https://{pattern}")).map_err(|_| Invalid)?;
+                let host = url.host_str().ok_or(Invalid)?.trim_end_matches('.');
+                if host.split('.').any(str::is_empty) {
+                    return Err(Invalid);
+                }
+                host.to_owned()
+            }
+        };
+        if rule.pattern.is_empty()
+            || earlier
+                .iter()
+                .any(|r| r.by == rule.by && r.pattern == rule.pattern)
+        {
+            return Err(Invalid);
+        }
+    }
+    Ok(())
+}
+
+impl crate::Engine {
+    pub fn folder_rules(&self) -> Vec<FolderRule> {
+        self.inner
+            .folder_rules
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn set_folder_rules(&self, mut rules: Vec<FolderRule>) -> Result<()> {
+        validate(&mut rules)?;
+        let mut current = self
+            .inner
+            .folder_rules
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        self.inner.store.save_rules(&rules)?;
+        *current = rules;
+        Ok(())
+    }
+
+    pub(crate) fn automatic_folder(&self, url: &crate::Url, name: &str) -> String {
+        let host = url.host_str().unwrap_or_default().trim_end_matches('.');
+        let name = name.to_lowercase();
+        let rules = self
+            .inner
+            .folder_rules
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for rule in rules.iter() {
+            let pattern = rule.pattern.as_str();
+            let matches = match rule.by {
+                MatchBy::Website => {
+                    host == pattern || host.strip_suffix(pattern).is_some_and(|s| s.ends_with('.'))
+                }
+                MatchBy::Extension => name
+                    .strip_suffix(pattern)
+                    .is_some_and(|s| s.len() > 1 && s.ends_with('.')),
+                MatchBy::FileName => name.contains(pattern),
+            };
+            if matches {
+                return rule.folder.clone();
+            }
+        }
+        file_folder(&name).to_owned()
+    }
 }
 
 // Only append a single, application-chosen component. A link inside
 // Downloads must never redirect an automatic write into another directory.
 pub(crate) fn child(root: &Path, component: &str) -> Result<PathBuf> {
+    if !valid_folder(component) {
+        return Err(Error::InvalidDirectory);
+    }
     let path = root.join(component);
     match fs::create_dir(&path) {
         Ok(()) => (),
@@ -79,6 +196,54 @@ pub(crate) fn child(root: &Path, component: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_are_portable_ordered_persistent_and_not_arbitrary_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = || crate::Engine::open(tmp.path().into()).unwrap();
+        let engine = open();
+        let rule = |by, p: &str, f: &str| FolderRule {
+            by,
+            pattern: p.into(),
+            folder: f.into(),
+        };
+        use MatchBy::*;
+        let rules = vec![
+            rule(Website, "Example.COM", "Work"),
+            rule(Extension, ".tar.gz", "Sources"),
+            rule(FileName, "Movie", "Cinema"),
+        ];
+        engine.set_folder_rules(rules.clone()).unwrap();
+        for invalid in [
+            "..",
+            "../up",
+            "\\server",
+            "D:",
+            "CON",
+            "NUL.zip",
+            ".internal",
+            "a/b",
+        ] {
+            assert!(engine
+                .set_folder_rules(vec![rule(Extension, "txt", invalid)])
+                .is_err());
+        }
+        assert!(engine
+            .set_folder_rules(vec![rules[0].clone(), rule(Website, "example.com", "Else")])
+            .is_err());
+        drop(engine);
+        let engine = open();
+        let pick = |host: &str, name: &str| {
+            engine.automatic_folder(
+                &crate::Url::parse(&format!("https://{host}/x")).unwrap(),
+                name,
+            )
+        };
+        assert_eq!(pick("cdn.example.com", "Movie.TAR.GZ"), "Work");
+        assert_eq!(pick("otherexample.com", "Movie.TAR.GZ"), "Sources");
+        assert_eq!(pick("other.com", "a_mOvie.mp4"), "Cinema");
+        assert_eq!(pick("example.com.evil.org", "notes.pdf"), "Documents");
+    }
 
     #[test]
     fn types_are_case_insensitive_and_include_split_archives() {

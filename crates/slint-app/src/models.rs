@@ -2,6 +2,9 @@
 //! attached to the same items across engine and LAN refreshes.
 use slint::{Model, ModelRc, VecModel};
 
+mod viewport;
+pub use viewport::window;
+
 pub fn update<T: Clone + PartialEq + 'static>(
     current: ModelRc<T>,
     next: Vec<T>,

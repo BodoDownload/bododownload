@@ -15,6 +15,7 @@ final class KeyboardInsets extends WindowInsetsAnimation.Callback {
     private final WindowManager windows;
     private final View content;
     private boolean shown;
+    private int transition;
     private WindowInsetsAnimation moving;
     private int lastBottom = -1;
     private float scale = 1;
@@ -33,6 +34,7 @@ final class KeyboardInsets extends WindowInsetsAnimation.Callback {
 
     @Override public void onPrepare(WindowInsetsAnimation animation) {
         if ((animation.getTypeMask() & IME) != 0) {
+            transition++;
             moving = animation;
             scale = 1;
         }
@@ -61,6 +63,10 @@ final class KeyboardInsets extends WindowInsetsAnimation.Callback {
     @Override public void onEnd(WindowInsetsAnimation animation) {
         if (animation != moving) return;
         moving = null;
+        // Slint transfers focus with a hide + show on the same native editor.
+        // Android ends the interrupted hide before preparing the new animation.
+        // The window metrics at this point still describe the cancelled target.
+        if (animation.getFraction() < 1f) return;
         settle(windowInsets());
     }
 
@@ -74,13 +80,17 @@ final class KeyboardInsets extends WindowInsetsAnimation.Callback {
         shown = insets.isVisible(IME);
         // A dismissed IME can leave Slint's editor focused. On return both
         // Android and Slint may then request the keyboard again.
-        if (dismissed && content.hasWindowFocus() && DownloadActivity.attached
-                && content.getResources().getConfiguration().keyboard == Configuration.KEYBOARD_NOKEYS) {
+        if (!dismissed) return;
+        int ended = transition;
+        content.postOnAnimation(() -> {
+            if (ended != transition || moving != null || shown || !content.hasWindowFocus()
+                    || !DownloadActivity.attached || windowInsets().isVisible(IME)
+                    || content.getResources().getConfiguration().keyboard != Configuration.KEYBOARD_NOKEYS) return;
             View editor = content.findFocus();
             if (editor != null && editor.onCheckIsTextEditor()) {
                 DownloadActivity.event("keyboard-dismissed", "");
             }
-        }
+        });
     }
 
     private void report(int bottom) {

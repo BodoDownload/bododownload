@@ -1,0 +1,286 @@
+//! Transfer only durable ranges. The receiver supplies all paths and validates
+//! the original HTTP entity before importing a checkpoint into its own queue.
+use super::*;
+use crate::integrity::Digests;
+use bytes::Bytes;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt};
+
+const CHUNK: usize = 256 * 1024;
+const MAX_METADATA: usize = 128 * 1024;
+
+/// Do not serialize engine records. In particular, local paths, peer IDs, and
+/// final redirect URLs (which often carry temporary credentials) stay local.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    source_id: String,
+    url: String,
+    name: String,
+    entity: [u8; 32],
+    length: u64,
+    written: u64,
+    segments: Vec<Segment>,
+    #[serde(default)]
+    digests: Digests,
+}
+
+fn entity(validator: &Validator) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(validator.resource.as_bytes())
+        .chain_update([0])
+        .chain_update(validator.etag.as_bytes())
+        .finalize()
+        .into()
+}
+
+pub(super) struct Seed {
+    stage: tempfile::TempPath,
+    validator: Validator,
+    manifest: Manifest,
+}
+
+impl Seed {
+    pub(super) fn written(&self) -> u64 {
+        self.manifest.written
+    }
+
+    pub(super) fn install(self, record: &mut Record) -> Result<PathBuf> {
+        let path = stage_path(record);
+        self.stage.persist_noclobber(&path).map_err(|e| e.error)?;
+        record.download.bytes_written = self.manifest.written;
+        record.download.segments = self.manifest.segments;
+        record.validator = Some(self.validator);
+        record.digests = self.manifest.digests;
+        record.preserve_on_resume = true;
+        Ok(path)
+    }
+}
+
+pub struct Outgoing {
+    file: tokio::fs::File,
+    header: Option<Bytes>,
+    segments: std::vec::IntoIter<Segment>,
+    remaining: u64,
+    reservation: StageReservation,
+}
+
+impl Outgoing {
+    /// A length-prefixed manifest, then the saved prefix of each segment in
+    /// order. Nothing from preallocation gaps or uncheckpointed tails is sent.
+    pub async fn next_chunk(&mut self) -> Result<Option<Bytes>> {
+        if self.reservation.control.stop.is_cancelled()
+            || self.reservation.engine.waiting_reason().is_some()
+        {
+            return Err(Error::Stopped);
+        }
+        if let Some(header) = self.header.take() {
+            return Ok(Some(header));
+        }
+        if self.remaining == 0 {
+            let Some(segment) = self.segments.find(|s| s.written > 0) else {
+                return Ok(None);
+            };
+            self.file.seek(io::SeekFrom::Start(segment.start)).await?;
+            self.remaining = segment.written;
+        }
+        let mut chunk = vec![0; self.remaining.min(CHUNK as u64) as usize];
+        self.file.read_exact(&mut chunk).await?;
+        self.remaining -= chunk.len() as u64;
+        Ok(Some(Bytes::from(chunk)))
+    }
+}
+
+impl Engine {
+    pub async fn export_handoff(&self, id: &str) -> Result<Outgoing> {
+        if self.waiting_reason().is_some() {
+            return Err(Error::Stopped);
+        }
+        let control = Control::new();
+        let record = {
+            let mut queue = self.queue();
+            let index = queue.index(id)?;
+            let record = &queue.records()[index];
+            if queue.running.contains_key(id) {
+                return Err(Error::StillStopping);
+            }
+            if record.download.state != DownloadState::Paused || !record.can_replace_source() {
+                return Err(Error::NoResumableProgress);
+            }
+            let record = record.clone();
+            queue
+                .running
+                .insert(id.to_owned(), Run::for_verification(control.clone()));
+            record
+        };
+        let reservation = StageReservation {
+            queued: false,
+            engine: self.clone(),
+            id: id.to_owned(),
+            control,
+        };
+        let validator = record
+            .validator
+            .as_ref()
+            .ok_or(Error::NoResumableProgress)?;
+        if record.download.bytes_written >= validator.length || !http::has_reusable_stage(&record) {
+            return Err(Error::InvalidStage);
+        }
+        let file = http::stage_options()
+            .read(true)
+            .open(stage_path(&record))
+            .await?;
+        http::validate_stage_file(&file.metadata().await?)?;
+        let manifest = Manifest {
+            source_id: record.download.id,
+            url: record.download.url,
+            name: record.download.file_name,
+            entity: entity(validator),
+            length: validator.length,
+            written: record.download.bytes_written,
+            segments: record.download.segments,
+            digests: record.digests,
+        };
+        let mut header = vec![0; 4];
+        serde_json::to_writer(&mut header, &manifest)?;
+        let size = header.len() - 4;
+        if size > MAX_METADATA {
+            return Err(Error::InvalidStage);
+        }
+        header[..4].copy_from_slice(&(size as u32).to_be_bytes());
+        Ok(Outgoing {
+            file,
+            header: Some(Bytes::from(header)),
+            segments: manifest.segments.into_iter(),
+            remaining: 0,
+            reservation,
+        })
+    }
+
+    /// Consume an authenticated peer's explicit upload. Do not publish a queue
+    /// row until the header, origin validator and exact body have all succeeded.
+    pub async fn receive_handoff(
+        &self,
+        mut input: impl AsyncRead + Unpin,
+        directory: &Path,
+        reserve_bytes: u64,
+        peer_id: &str,
+    ) -> Result<Download> {
+        if self.waiting_reason().is_some() {
+            return Err(Error::Stopped);
+        }
+        let mut manifest: Manifest = tokio::time::timeout(Duration::from_secs(20), async {
+            let n = input.read_u32().await? as usize;
+            if n == 0 || n > MAX_METADATA {
+                return Err(Error::InvalidStage);
+            }
+            let mut bytes = vec![0; n];
+            input.read_exact(&mut bytes).await?;
+            serde_json::from_slice(&bytes).map_err(|_| Error::InvalidStage)
+        })
+        .await
+        .map_err(|_| Error::Timeout)??;
+        if manifest.segments.len() > model::MAX_STORED_SEGMENTS
+            || manifest.written >= manifest.length
+            || manifest.length > i64::MAX as u64
+            || Uuid::parse_str(&manifest.source_id).is_err()
+            || !valid_file_name(&manifest.name)
+        {
+            return Err(Error::InvalidStage);
+        }
+        http::checkpoint_size(&manifest.segments, manifest.written, manifest.length)?;
+        let url = parse_url(&manifest.url)?;
+        let request_id = format!("handoff-{}", manifest.source_id);
+        let directory = directory.canonicalize()?;
+        let available = self.available_remote_space(&directory, reserve_bytes)?;
+        if manifest.length > available {
+            return Err(Error::InsufficientSpace {
+                required: manifest.length,
+                available,
+            });
+        }
+        self.inner.store.check_container_space(manifest.length)?;
+        let (validator, digests) = http::handoff_validator(self, &url).await?;
+        manifest.digests.merge(&digests)?;
+        if validator.length != manifest.length || entity(&validator) != manifest.entity {
+            return Err(Error::ReplacementMismatch);
+        }
+        let target = self
+            .inner
+            .store
+            .private_stages
+            .as_deref()
+            .unwrap_or(&directory);
+        let (mut file, stage) = tempfile::Builder::new()
+            .prefix(".bododownload-")
+            .suffix(".incoming")
+            .tempfile_in(target)?
+            .into_parts();
+        let stop = CancellationToken::new();
+        let mut buffer = vec![0; CHUNK];
+        for segment in &manifest.segments {
+            let mut remaining = segment.written;
+            let mut offset = segment.start;
+            while remaining > 0 {
+                if self.waiting_reason().is_some() {
+                    return Err(Error::Stopped);
+                }
+                let size = remaining.min(CHUNK as u64) as usize;
+                tokio::time::timeout(
+                    Duration::from_secs(30),
+                    input.read_exact(&mut buffer[..size]),
+                )
+                .await
+                .map_err(|_| Error::Timeout)??;
+                self.wait_for_transfer_budget(size as u64, &stop).await?;
+                let path = stage.to_path_buf();
+                let engine = self.clone();
+                (file, buffer) = tokio::task::spawn_blocking(move || {
+                    use std::io::{Seek, Write};
+                    engine.write_remote(&path, reserve_bytes, size as u64, || {
+                        file.seek(io::SeekFrom::Start(offset))?;
+                        file.write_all(&buffer[..size])?;
+                        Ok((file, buffer))
+                    })
+                })
+                .await
+                .map_err(|_| Error::Worker)??;
+                remaining -= size as u64;
+                offset += size as u64;
+            }
+        }
+        if tokio::time::timeout(Duration::from_secs(30), input.read(&mut buffer[..1]))
+            .await
+            .map_err(|_| Error::Timeout)??
+            != 0
+        {
+            return Err(Error::UnexpectedLength);
+        }
+        tokio::task::spawn_blocking(move || file.sync_all())
+            .await
+            .map_err(|_| Error::Worker)??;
+        let request = AddRequest {
+            url: manifest.url.clone(),
+            directory: directory
+                .to_str()
+                .ok_or(Error::InvalidDirectory)?
+                .to_owned(),
+            file_name: Some(manifest.name.clone()),
+            connections: None,
+        };
+        self.add_remote_seed(
+            request,
+            manifest.length,
+            reserve_bytes,
+            peer_id,
+            &request_id,
+            Some(Seed {
+                stage,
+                validator,
+                manifest,
+            }),
+        )
+        .await
+    }
+}

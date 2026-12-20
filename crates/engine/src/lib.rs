@@ -1,8 +1,11 @@
 mod events;
 mod folders;
-pub use folders::{file_folder, file_kind};
+pub use folders::{file_folder, file_kind, FolderRule, MatchBy};
+pub mod handoff;
 mod http;
+mod integrity;
 mod model;
+pub mod native;
 mod queue;
 mod rate_limit;
 mod removal;
@@ -12,7 +15,7 @@ mod store;
 pub use events::TransferEnded;
 pub use model::{AddRequest, Download, DownloadErrorCode, DownloadState, LinkProbe, Segment};
 pub use queue::CompletedCandidate;
-pub use scheduler::{QueueEdge, QueueMove, Settings};
+pub use scheduler::{Conditions, QueueEdge, QueueMove, Settings, TransferPolicy};
 
 use model::{now_ms, segments_for, tail_split_counts, Record, RemoteAdmission, Validator};
 use queue::{Control, Queue, Run};
@@ -75,6 +78,12 @@ pub enum Error {
     InvalidActiveCount,
     #[error("Choose a positive speed limit or turn the limit off.")]
     InvalidSpeedLimit,
+    #[error("Choose distinct start and end times within the day.")]
+    InvalidSchedule,
+    #[error("The server sent an invalid or conflicting checksum.")]
+    InvalidDigest,
+    #[error("Checksum mismatch. The file was not saved. Retry to download a fresh copy.")]
+    DigestMismatch,
     #[error("That queue position does not exist.")]
     InvalidQueuePosition,
     #[error("This download is already being removed.")]
@@ -93,6 +102,10 @@ pub enum Error {
     NameCollision,
     #[error("The download queue is already open in another process.")]
     QueueInUse,
+    #[error("Check the match and folder name. Use a unique match and one folder without slashes.")]
+    InvalidFolderRule,
+    #[error("This link was just added. Open the existing download or add it again explicitly.")]
+    Duplicate,
     #[error("The download queue format version {0} is unsupported.")]
     InvalidQueueVersion(u32),
     #[error("Download operations require a running Tokio runtime.")]
@@ -145,27 +158,35 @@ pub enum Error {
     QueueFormat(#[from] serde_json::Error),
 }
 
+impl Error {
+    fn interrupted_network(&self) -> bool {
+        matches!(self, Self::Network | Self::Timeout | Self::IncompleteBody)
+    }
+}
+
 #[derive(Clone)]
 pub struct Engine {
     inner: Arc<Inner>,
 }
 
-struct ReplacementGuard<'a> {
-    engine: &'a Engine,
-    id: &'a str,
-    control: &'a Control,
+/// Keeps a paused stage immutable while verifying a replacement link or
+/// streaming an explicit handoff. Cancellation is finalized when the reader exits.
+struct StageReservation {
+    engine: Engine,
+    id: String,
+    control: Control,
     queued: bool,
 }
 
-impl Drop for ReplacementGuard<'_> {
+impl Drop for StageReservation {
     fn drop(&mut self) {
         if self.queued {
             return;
         }
         let mut queue = self.engine.queue();
-        queue.running.remove(self.id);
+        queue.running.remove(&self.id);
         if self.control.action() == Control::CANCEL {
-            let index = queue.index(self.id).expect("reserved download exists");
+            let index = queue.index(&self.id).expect("reserved download exists");
             self.engine.clean_canceled_stage(&mut queue, index);
             self.engine.notify_transfer_ended(&queue, index);
         }
@@ -173,7 +194,9 @@ impl Drop for ReplacementGuard<'_> {
 }
 
 struct Inner {
+    folder_rules: Mutex<Vec<FolderRule>>,
     client: Client,
+    native: OnceLock<Arc<dyn native::NativeWorker>>,
     h2_clients: [OnceLock<Option<Client>>; MAX_H2_SESSIONS - 1],
     preview: Mutex<Option<http::preview::Preview>>,
     store: Store,
@@ -183,6 +206,7 @@ struct Inner {
     streams: Arc<Pool>,
     origins: Mutex<HashMap<String, Weak<Pool>>>,
     transfer_events: tokio::sync::broadcast::Sender<TransferEnded>,
+    recovery_notifications: tokio::sync::watch::Sender<u64>,
 }
 
 impl Engine {
@@ -265,7 +289,9 @@ impl Engine {
         let settings = store.load_settings()?;
         Ok(Self {
             inner: Arc::new(Inner {
+                folder_rules: Mutex::new(store.load_rules()?),
                 client: Self::http_client(false)?,
+                native: OnceLock::new(),
                 h2_clients: Default::default(),
                 preview: Mutex::new(None),
                 store,
@@ -275,6 +301,7 @@ impl Engine {
                 streams: Pool::new(GLOBAL_STREAMS),
                 origins: Mutex::new(HashMap::new()),
                 transfer_events: tokio::sync::broadcast::channel(64).0,
+                recovery_notifications: tokio::sync::watch::channel(0).0,
             }),
         })
     }
@@ -376,7 +403,81 @@ impl Engine {
         request: AddRequest,
         expected_length: Option<u64>,
     ) -> Result<Download> {
-        self.add_request(request, expected_length, None).await
+        self.add_request(request, expected_length, None, None, None)
+            .await
+    }
+
+    /// User-initiated imports check again under the admission lock. A second
+    /// window or an overlapping paste can arrive after the UI's initial check.
+    pub async fn import(
+        &self,
+        request: AddRequest,
+        expected_length: Option<u64>,
+        batch: Option<&str>,
+        allow_copy: bool,
+    ) -> Result<Download> {
+        self.add_request(
+            request,
+            expected_length,
+            None,
+            None,
+            Some((batch, allow_copy)),
+        )
+        .await
+    }
+
+    pub fn existing(&self, link: &str) -> Option<Download> {
+        let url = parse_url(link).ok()?;
+        let queue = self.queue();
+        queue
+            .records()
+            .iter()
+            .rev()
+            .find(|r| r.matches_link(url.as_str()))
+            .map(|r| r.download.clone())
+    }
+
+    /// Match one paste against one queue snapshot. Keep the latest copy of
+    /// each matching link, even when a previous download used a different name.
+    pub fn existing_links(&self, links: &[Url]) -> HashMap<String, Download> {
+        let wanted = links
+            .iter()
+            .map(Url::as_str)
+            .collect::<std::collections::HashSet<_>>();
+        let queue = self.queue();
+        let mut matches = HashMap::new();
+        for record in queue.records().iter().rev() {
+            let url = record.download.url.as_str();
+            if !record.removal_pending
+                && record.download.state != DownloadState::Canceled
+                && wanted.contains(url)
+            {
+                matches
+                    .entry(url.to_owned())
+                    .or_insert_with(|| record.download.clone());
+                if matches.len() == wanted.len() {
+                    break;
+                }
+            }
+        }
+        matches
+    }
+
+    pub fn batch_members(&self, id: &str) -> Vec<String> {
+        let queue = self.queue();
+        let Some(batch) = queue
+            .index(id)
+            .ok()
+            .and_then(|i| queue.records()[i].batch.as_ref())
+        else {
+            return Vec::new();
+        };
+        queue
+            .records()
+            .iter()
+            .filter(|r| r.batch.as_ref() == Some(batch) && !r.removal_pending)
+            .map(|r| r.download.id.clone())
+            .collect()
     }
 
     pub async fn add_remote(
@@ -386,6 +487,26 @@ impl Engine {
         reserve_bytes: u64,
         peer_id: &str,
         request_id: &str,
+    ) -> Result<Download> {
+        self.add_remote_seed(
+            request,
+            expected_length,
+            reserve_bytes,
+            peer_id,
+            request_id,
+            None,
+        )
+        .await
+    }
+
+    async fn add_remote_seed(
+        &self,
+        request: AddRequest,
+        expected_length: u64,
+        reserve_bytes: u64,
+        peer_id: &str,
+        request_id: &str,
+        seed: Option<handoff::Seed>,
     ) -> Result<Download> {
         if expected_length == 0 || expected_length > i64::MAX as u64 {
             return Err(Error::InvalidExpectedLength);
@@ -407,7 +528,7 @@ impl Engine {
                 .map(str::to_owned),
             reserve_bytes,
         };
-        self.add_request(request, Some(expected_length), Some(remote))
+        self.add_request(request, Some(expected_length), Some(remote), seed, None)
             .await
     }
 
@@ -416,6 +537,8 @@ impl Engine {
         request: AddRequest,
         expected_length: Option<u64>,
         remote: Option<RemoteAdmission>,
+        seed: Option<handoff::Seed>,
+        import: Option<(Option<&str>, bool)>,
     ) -> Result<Download> {
         let runtime = Handle::try_current().map_err(|_| Error::RuntimeUnavailable)?;
         let url = parse_url(&request.url)?;
@@ -439,7 +562,7 @@ impl Engine {
                 .to_owned(),
         };
         let directory = if self.inner.store.organized.as_ref() == Some(&directory) {
-            folders::child(&directory, file_folder(&name))?
+            folders::child(&directory, &self.automatic_folder(&url, &name))?
         } else if self.inner.store.private_stages.is_some() {
             return Err(Error::InvalidDirectory);
         } else {
@@ -457,6 +580,11 @@ impl Engine {
         let id = Uuid::new_v4().to_string();
         let download = {
             let mut queue = self.queue();
+            if matches!(import, Some((_, false)))
+                && queue.records().iter().any(|r| r.matches_link(&url))
+            {
+                return Err(Error::Duplicate);
+            }
             if let Some(remote) = &remote {
                 if let Some(record) = queue.records().iter().find(|record| {
                     record.remote.as_ref().is_some_and(|existing| {
@@ -480,7 +608,10 @@ impl Engine {
                 }
                 let available =
                     self.remote_space(&queue, &directory, remote.reserve_bytes, None)?;
-                let required = expected_length.expect("remote downloads have a length");
+                // Imported ranges are already allocated on this volume.
+                let required = expected_length
+                    .expect("remote downloads have a length")
+                    .saturating_sub(seed.as_ref().map_or(0, handoff::Seed::written));
                 if required > available {
                     return Err(Error::InsufficientSpace {
                         required,
@@ -510,23 +641,30 @@ impl Engine {
                 segments: Vec::new(),
             };
             let order = queue.next_queue_order();
-            queue.append(
-                &self.inner.store,
-                Record {
-                    download: download.clone(),
-                    stage_directory: self.inner.store.private_stages.clone(),
-                    queue_order: Some(order),
-                    requested_connections,
-                    expected_length,
-                    remote,
-                    validator: None,
-                    preserve_on_resume: false,
-                    ready_to_publish: false,
-                    publication_identity: None,
-                    removal_pending: false,
-                    resume_on_open: false,
-                },
-            )?;
+            let mut record = Record {
+                download,
+                stage_directory: self.inner.store.private_stages.clone(),
+                batch: import.and_then(|(batch, _)| batch.map(String::from)),
+                queue_order: Some(order),
+                requested_connections,
+                expected_length,
+                remote,
+                validator: None,
+                digests: Default::default(),
+                preserve_on_resume: false,
+                ready_to_publish: false,
+                publication_identity: None,
+                removal_pending: false,
+                resume_on_open: false,
+            };
+            let imported = seed.map(|seed| seed.install(&mut record)).transpose()?;
+            let download = record.download.clone();
+            if let Err(error) = queue.append(&self.inner.store, record) {
+                if let Some(path) = imported {
+                    let _ = std::fs::remove_file(path);
+                }
+                return Err(error);
+            }
             download
         };
         self.dispatch(&runtime);
@@ -556,6 +694,7 @@ impl Engine {
             record.queue_order = None;
             record.resume_on_open = false;
         })?;
+        queue.recovery.remove(id);
         if let Some(run) = queue.running.get(id) {
             run.control.request(Control::PAUSE);
         } else {
@@ -631,13 +770,14 @@ impl Engine {
                 .insert(id.to_owned(), Run::for_verification(control.clone()));
             previous
         };
-        let mut guard = ReplacementGuard {
-            engine: self,
-            id,
-            control: &control,
+        let mut guard = StageReservation {
+            engine: self.clone(),
+            id: id.to_owned(),
+            control: control.clone(),
             queued: false,
         };
-        let validator = http::verify_replacement(self, &url, &previous, &control.stop).await?;
+        let (validator, digests) =
+            http::verify_replacement(self, &url, &previous, &control.stop).await?;
         let download = {
             let mut queue = self.queue();
             let index = queue.index(id)?;
@@ -652,6 +792,7 @@ impl Engine {
                 record.download.error_code = None;
                 record.queue_order = Some(order);
                 record.validator = Some(validator);
+                record.digests = digests;
                 record.preserve_on_resume = true;
             })?;
             queue.running.remove(id);
@@ -672,12 +813,14 @@ impl Engine {
         }
         self.update(&mut queue, index, |record| {
             record.download.state = DownloadState::Canceled;
+            record.resume_on_open = false;
             record.queue_order = None;
             record.download.error = None;
             record.download.error_code = None;
             record.download.speed_bps = 0;
             record.download.connections = 0;
         })?;
+        queue.recovery.remove(id);
         if let Some(run) = queue.running.get(id) {
             run.control.request(Control::CANCEL);
         } else {
@@ -773,8 +916,11 @@ impl Engine {
         let engine = self.clone();
         runtime.spawn(async move {
             let result = engine.run(&id, &control).await;
-            engine.finish_run(&id, &control, result);
+            let returned_to_queue = engine.finish_run(&id, &control, result);
             engine.dispatch(&Handle::current());
+            if returned_to_queue {
+                engine.notify_recovery();
+            }
         });
     }
 
@@ -794,7 +940,10 @@ impl Engine {
         if record.ready_to_publish {
             return self.publish(id, control).await;
         }
-        http::run(self, &record, control).await?;
+        let native_lease = native::try_run(self, &record, control).await?;
+        if native_lease.is_none() {
+            http::run(self, &record, control).await?;
+        }
         self.publish(id, control).await
     }
 
@@ -805,6 +954,7 @@ impl Engine {
         validator: Option<Validator>,
         length: Option<u64>,
         has_stage: bool,
+        mut digests: integrity::Digests,
     ) -> Result<Record> {
         let mut queue = self.queue();
         let index = queue.index(id)?;
@@ -823,6 +973,9 @@ impl Engine {
         };
         let current = &queue.records()[index];
         let resume = validator.is_some() && validator == current.validator && has_stage;
+        if resume {
+            digests.merge(&current.digests)?;
+        }
         if current.preserve_on_resume && !resume {
             return Err(Error::ReplacementMismatch);
         }
@@ -854,6 +1007,7 @@ impl Engine {
             record.download.connections = 0;
             record.download.state = DownloadState::Downloading;
             record.validator = validator;
+            record.digests = digests;
         })?;
         let record = queue.records()[index].clone();
         queue
@@ -1052,8 +1206,11 @@ impl Engine {
     }
 
     async fn publish(&self, id: &str, control: &Control) -> Result<()> {
-        let publication_identity = {
-            let queue = self.queue();
+        let (publication_identity, check) = {
+            let mut queue = self.queue();
+            if control.stop.is_cancelled() {
+                return Err(Error::Stopped);
+            }
             let record = &queue.records()[queue.index(id)?];
             let identity = match record.publication_identity {
                 Some(identity) => identity,
@@ -1069,8 +1226,28 @@ impl Engine {
             if identity.length != expected_length {
                 return Err(Error::InvalidStage);
             }
-            identity
+            if record
+                .expected_length
+                .is_some_and(|size| size != expected_length)
+            {
+                return Err(Error::UnexpectedLength);
+            }
+            let check =
+                (!record.digests.is_empty()).then(|| (record.digests.clone(), stage_path(record)));
+            if check.is_some() {
+                // Network work is complete. A route change during a large
+                // local hash must not discard a whole sequential download.
+                queue
+                    .running
+                    .get_mut(id)
+                    .expect("active run")
+                    .checking_digest = true;
+            }
+            (identity, check)
         };
+        if let Some((digests, stage)) = check {
+            digests.verify(stage, control.stop.clone()).await?;
+        }
         let record = {
             let mut queue = self.queue();
             let index = queue.index(id)?;
@@ -1078,18 +1255,6 @@ impl Engine {
                 return Err(Error::Stopped);
             }
             let received = queue.running.get(id).expect("active run").received;
-            let current = &queue.records()[index];
-            let length = if current.ready_to_publish {
-                current.download.bytes_written
-            } else {
-                received
-            };
-            if current
-                .expected_length
-                .is_some_and(|expected| expected != length)
-            {
-                return Err(Error::UnexpectedLength);
-            }
             self.update(&mut queue, index, |record| {
                 if !record.ready_to_publish {
                     record.download.bytes_written = received;
@@ -1115,7 +1280,7 @@ impl Engine {
                 if let Some(folder) = dir
                     .file_name()
                     .and_then(|s| s.to_str())
-                    .filter(|s| folders::is_category(s))
+                    .filter(|s| folders::valid_folder(s))
                 {
                     folders::child(root, folder)?;
                 }
@@ -1184,6 +1349,7 @@ impl Engine {
                 if let Some(name) = published_name {
                     record.download.file_name = name;
                 }
+                record.resume_on_open = false;
                 record.download.mark_completed();
             })?;
         }
@@ -1191,27 +1357,47 @@ impl Engine {
         Ok(())
     }
 
-    fn finish_run(&self, id: &str, control: &Control, result: Result<()>) {
+    /// Returns true when a policy interruption or a transient network error
+    /// put the job back in the queue without a terminal transfer event.
+    fn finish_run(&self, id: &str, control: &Control, result: Result<()>) -> bool {
         let mut queue = self.queue();
         let index = queue.index(id).expect("active download exists");
         queue.running.remove(id);
         let record = &queue.records()[index];
         let action = control.action();
         if record.download.state == DownloadState::Completed {
+            queue.recovery.remove(id);
             self.notify_transfer_ended(&queue, index);
-            return;
+            return false;
         }
         if action == Control::CANCEL {
             self.clean_canceled_stage(&mut queue, index);
             self.notify_transfer_ended(&queue, index);
-            return;
+            return false;
         }
-        let invalidate = !record.preserve_on_resume
-            && matches!(
-                result,
-                Err(Error::InvalidRange | Error::UnsupportedEncoding | Error::InvalidStage)
-            );
+        let integrity_error = matches!(result, Err(Error::DigestMismatch | Error::InvalidDigest))
+            .then_some(DownloadErrorCode::IntegrityFailure);
+        let invalidate = matches!(result, Err(Error::DigestMismatch))
+            || (!record.preserve_on_resume
+                && matches!(
+                    result,
+                    Err(Error::InvalidRange
+                        | Error::UnsupportedEncoding
+                        | Error::InvalidStage
+                        | Error::InvalidDigest)
+                ));
         let error = result.err();
+        // The policy can change again while a writer is checkpointing. Always
+        // return deferred work to dispatch and let it check the current policy.
+        let deferred = action == Control::DEFER
+            && error.as_ref().is_some_and(|error| {
+                matches!(error, Error::Stopped) || error.interrupted_network()
+            });
+        let retrying = action == 0
+            && error
+                .as_ref()
+                .is_some_and(|error| self.retry_later(&mut queue, id, error));
+        let order = (deferred || retrying).then(|| queue.next_queue_order());
         let persisted = self.update(&mut queue, index, |record| {
             record.download.connections = 0;
             record.download.error_code = None;
@@ -1220,16 +1406,26 @@ impl Engine {
                 record.ready_to_publish = false;
                 record.publication_identity = None;
                 record.validator = None;
+                record.digests = Default::default();
+                record.preserve_on_resume = false;
                 record.download.bytes_written = 0;
                 record.download.segments.clear();
             }
-            if action == Control::PAUSE {
+            if action != Control::PAUSE {
+                record.resume_on_open = false;
+            }
+            if let Some(order) = order {
+                record.download.state = DownloadState::Queued;
+                record.queue_order = Some(order);
+                record.download.error = None;
+            } else if action == Control::PAUSE {
                 record.download.state = DownloadState::Paused;
                 record.download.error = error
                     .filter(|error| !matches!(error, Error::Stopped))
                     .map(|error| error.to_string());
             } else {
                 record.download.state = DownloadState::Failed;
+                record.download.error_code = integrity_error;
                 if matches!(
                     error,
                     Some(
@@ -1251,13 +1447,23 @@ impl Engine {
             record.download.state = DownloadState::Failed;
             record.download.connections = 0;
             record.download.error = Some(error.to_string());
-            record.download.error_code = None;
+            record.download.error_code = integrity_error;
         }
         let record = &queue.records()[index];
-        if record.has_dead_stage() {
+        let requeued = record.download.state == DownloadState::Queued;
+        // Non-resumable partials cannot be reused. Release their disk space
+        // before the next dispatch performs a full-size admission check.
+        if record.has_dead_stage()
+            || (requeued && record.validator.is_none() && !record.ready_to_publish)
+        {
             let _ = remove_stage(record);
         }
+        if requeued {
+            return true;
+        }
+        queue.recovery.remove(id);
         self.notify_transfer_ended(&queue, index);
+        false
     }
 
     fn clean_canceled_stage(&self, queue: &mut Queue, index: usize) {

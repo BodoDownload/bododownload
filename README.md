@@ -1,6 +1,6 @@
 # BodoDownload
 
-BodoDownload is a download manager from ByBodo Inc. It uses a Rust transfer engine and a shared Svelte interface in Tauri, with dedicated desktop and Android layouts.
+BodoDownload is a download manager from ByBodo Inc. The native apps share a Rust transfer engine and a [Slint interface](crates/slint-app/README.md) on macOS, Linux, Windows, Android and iOS.
 
 ## Run locally
 
@@ -19,6 +19,22 @@ To start the web UI with simulated downloads instead of the native engine:
 pnpm run dev
 ```
 
+## Downloading several files
+
+Paste up to 100 HTTP or HTTPS links separated by spaces or newlines. **Review links** lets you choose which ones to add. Repeated URLs in one paste count once. Previously added items start unchecked. The queue ignores fragments when comparing addresses and keeps different query strings distinct. From a file's details, **Select files in this batch** selects the other visible members on that tab.
+
+For one repeated link, open the existing file, resume the paused download or show its details. **Download again** creates a separate copy. The original stays in place.
+
+## Automation
+
+In **Settings → Automation**, choose **Download hours** for a local time window, Wi-Fi only or external power. Enter two 24-hour times for a custom window. An end time earlier than the start crosses midnight. All selected conditions must be met. An unknown power or Wi-Fi reading keeps a restricted download waiting. The app must be running to observe changes. See [iPhone background transfers](docs/ios.md) for system-managed downloads.
+
+In **Folder rules**, add a website (including its subdomains), extension or part of a filename and a single subfolder name. Rules match from top to bottom. The first match takes precedence over the automatic file type. An explicitly selected destination takes precedence over all rules. Editing a rule leaves existing items alone.
+
+Interrupted network transfers retry automatically with increasing delays. Reconnecting can trigger an earlier retry. Manual pauses, expired links, storage errors and checksum failures need your attention. When a server supplies a supported whole-file SHA-256 or SHA-512 digest, BodoDownload checks it before publishing the file.
+
+To continue a partially downloaded file elsewhere, pause it, open its details and choose **Continue on…**. Both [paired devices](docs/lan.md) must be reachable on the local network. The sender keeps its paused copy.
+
 ## Browser download handoff
 
 The [browser extension](https://bododownload.com/#browser-extension) works in Chrome, Edge, Brave,
@@ -32,7 +48,10 @@ to a folder you’ll keep. On your browser’s extensions page, enable **Develop
 **Catch downloads** is on by default. For eligible HTTP(S) downloads, BodoDownload opens **New download**.
 Choose **Start download** to accept. Closing the prompt cancels the download. If the app cannot
 take the download, the browser can try again. To leave ordinary downloads in your browser, turn off
-**Catch downloads** in the extension. You can still right-click a link and choose **Download with BodoDownload**.
+**Catch downloads** in the extension. You can still right-click a link, video, audio player or image and
+choose **Download with BodoDownload** when the browser provides a direct HTTP(S) file URL.
+The extension uses Chrome’s download metadata to suggest filenames for media. It leaves playback,
+streaming playlists and browser-only blob URLs alone.
 
 On Android, long-press the file link in Chrome, choose **Share link**, and select **BodoDownload**.
 Review the link in **New download** before starting it.

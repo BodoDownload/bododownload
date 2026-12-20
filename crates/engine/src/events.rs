@@ -1,5 +1,5 @@
 use crate::{Control, Download, DownloadState, Engine, Queue, Result};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 /// The result of a single live transfer, with the queue state at the time it ended.
 #[derive(Clone, Debug)]
@@ -14,6 +14,18 @@ impl Engine {
     /// Subscribe to live terminal events after a worker stops or finishes.
     pub fn transfer_events(&self) -> broadcast::Receiver<TransferEnded> {
         self.inner.transfer_events.subscribe()
+    }
+
+    /// Coalesced wakeups for automatic queue changes. Re-read the current
+    /// snapshot on change, including when a retry starts after a long idle.
+    pub fn recovery_notifications(&self) -> watch::Receiver<u64> {
+        self.inner.recovery_notifications.subscribe()
+    }
+
+    pub(super) fn notify_recovery(&self) {
+        self.inner.recovery_notifications.send_modify(|generation| {
+            *generation = generation.wrapping_add(1);
+        });
     }
 
     /// A full queue can contain years of history. For the tray, only snapshot live workers.

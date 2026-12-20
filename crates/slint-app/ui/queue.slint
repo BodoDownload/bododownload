@@ -1,5 +1,5 @@
 import { Reveal } from "motion.slint";
-import { Flow, Icons, Curves } from "flow.slint";
+import { Flow, Icons, Outlines, Curves } from "flow.slint";
 import { Session, Transfer, Section } from "state.slint";
 import { FilenameTip, Label, Action, Glyph, Tile, Pill, Filename } from "controls.slint";
 import { PickerRow } from "settings-controls.slint";
@@ -24,7 +24,7 @@ component Group inherits Rectangle {
         font-size: 13px; height: parent.height; font-weight: 600; color: Flow.t.mute; }
     if !Flow.phone && section.name == "Downloading": PickerRow {
         x: parent.width - self.width; width: 248px; height: parent.height;
-        kind: downloads; icon: Icons.layers; value: Session.limit;
+        kind: downloads; icon: Outlines.layers; value: Session.limit;
     }
     if section.name == "Up next": Action {
         x: parent.width - self.width; icon: Session.held ? Icons.play : Icons.hold;
@@ -57,7 +57,7 @@ component Row inherits Rectangle {
     private property <length> shift: 0px;
     in property <bool> exiting;
     private property <bool> fresh: true;
-    private property <float> entry: exiting ? (fresh ? 1 : 0) : fresh && !Session.quiet ? 0 : 1;
+    private property <float> entry: exiting ? (fresh ? 1 : 0) : fresh && !Session.quiet && !root.item.scrolled-in ? 0 : 1;
     private property <float> flash: 0;
     private property <bool> light-up;
     changed item => { if (root.item.landed) { root.light-up = true; root.flash = 1; } }
@@ -185,6 +185,7 @@ component Row inherits Rectangle {
                     root.item.state == "Preparing" ? root.item.host + " · checking the link…" :
                     root.item.state == "Pausing" ? "Pausing…" :
                     root.item.state == "Finalizing" ? "Finalizing…    " + root.item.amount :
+                    root.item.state == "Queued" && Session.waiting != "" ? Session.waiting :
                     (root.item.state == "Canceled" ? "Canceled" : root.item.size) + "    " + (root.done ? root.item.category : root.item.host);
                 color: root.failed ? Flow.t.danger-ink : Flow.t.secondary;
                 font-weight: root.failed ? 600 : 500;
@@ -299,6 +300,7 @@ component Placeholder inherits Rectangle {
 }
 
 export component Queue inherits Rectangle {
+    in property <[Transfer]> visible-rows: Session.rows;
     out property <length> pending-height: links.height + limit-slot.height;
     height: pending-height + (Session.rows.length == 0 ? Session.sent.length > 0 || Session.pending.length > 0 ? 0px : 248px :
         (Flow.phone ? Session.phone-height : Session.list-height) * 1px);
@@ -332,7 +334,7 @@ export component Queue inherits Rectangle {
     limit-slot := Reveal {
         y: links.height; extent: limit.height + 12px;
         expanded: Flow.phone && Session.active > 0;
-        limit := PickerRow { y: 0; kind: downloads; icon: Icons.layers; value: Session.limit; }
+        limit := PickerRow { y: 0; kind: downloads; icon: Outlines.layers; value: Session.limit; }
     }
     // The origin follows expanding space above the list. Animate only
     // changes of position within the list, never the origin a second time.
@@ -342,7 +344,7 @@ export component Queue inherits Rectangle {
             section: group; y: (Flow.phone ? group.phone-top : group.top) * 1px;
             animate y { duration: Session.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
         }
-        for row in (Session.ready ? [] : Session.rows): Row {
+        for row in (Session.ready ? [] : root.visible-rows): Row {
             item: row; y: (Flow.phone ? row.phone-top : row.top) * 1px;
             animate y { duration: Session.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
         }

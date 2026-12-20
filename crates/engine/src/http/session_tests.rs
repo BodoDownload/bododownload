@@ -98,7 +98,7 @@ async fn refused_extra_session_retries_the_same_range_on_the_probe_connection() 
     let mut engine = Engine::open(tmp.path().to_owned()).unwrap();
     Arc::get_mut(&mut engine.inner).unwrap().client = Engine::http_client(true).unwrap();
     let stop = CancellationToken::new();
-    let Probe::Ranges(validator, Version::HTTP_2) =
+    let Probe::Ranges(validator, Version::HTTP_2, _) =
         probe(&engine, &url, &stop, false).await.unwrap()
     else {
         panic!("expected a range-capable HTTP/2 resource");
@@ -215,7 +215,14 @@ async fn prepare(engine: &Engine, directory: &Path, length: u64) -> (Record, Con
         length,
     };
     let record = engine
-        .prepare_transfer(&id, &control, Some(validator), Some(length), false)
+        .prepare_transfer(
+            &id,
+            &control,
+            Some(validator),
+            Some(length),
+            false,
+            Default::default(),
+        )
         .unwrap();
     (record, control)
 }
@@ -262,4 +269,75 @@ async fn pause_after_final_flush_keeps_all_offsets_on_reopen() {
     assert_eq!(file.state, crate::DownloadState::Paused);
     assert_eq!(file.bytes_written, 8);
     assert_eq!(file.segments[0].written, 8);
+}
+
+#[tokio::test]
+async fn recovered_ranges_keep_the_first_digest_only_for_the_same_generation() {
+    let root = tempfile::tempdir().unwrap();
+    let state = root.path().join("state");
+    let engine = Engine::open(state.clone()).unwrap();
+    let (record, control) = prepare(&engine, root.path(), 3).await;
+    let id = &record.download.id;
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        "repr-digest",
+        "sha-256=:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:"
+            .parse()
+            .unwrap(),
+    );
+    let checksum = Digests::from_headers(&headers, false).unwrap();
+    engine
+        .prepare_transfer(
+            id,
+            &control,
+            record.validator.clone(),
+            Some(3),
+            false,
+            checksum,
+        )
+        .unwrap();
+    let path = stage_path(&record);
+    std::fs::write(&path, b"abc").unwrap();
+    engine.checkpoint_ranges(id, vec![2], false).unwrap();
+    engine
+        .set_conditions(crate::Conditions {
+            online: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(engine.finish_run(id, &control, Err(Error::Stopped)));
+    drop(engine);
+    let engine = Engine::open(state).unwrap();
+    let (_, control) = {
+        let mut queue = engine.queue();
+        queue.settings.queue_held = false;
+        queue.claim_waiting().pop().unwrap()
+    };
+    // The resumed response has the same validator but omits the checksum.
+    let current = engine
+        .prepare_transfer(
+            id,
+            &control,
+            record.validator.clone(),
+            Some(3),
+            true,
+            Digests::default(),
+        )
+        .unwrap();
+    assert_eq!(current.download.bytes_written, 2);
+    std::fs::write(&path, b"axc").unwrap();
+    engine.report(id, Some(0), 1);
+    assert!(matches!(
+        engine.publish(id, &control).await,
+        Err(Error::DigestMismatch)
+    ));
+    assert!(!root.path().join("file").exists());
+    // A genuinely new entity must not inherit offsets or a stale checksum.
+    let mut next = record.validator.unwrap();
+    next.etag = "\"v2\"".into();
+    let current = engine
+        .prepare_transfer(id, &control, Some(next), Some(3), true, Digests::default())
+        .unwrap();
+    assert_eq!(current.download.bytes_written, 0);
+    assert!(current.digests.is_empty());
 }

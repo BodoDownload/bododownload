@@ -45,6 +45,7 @@ for face, family, weights in (("geist", "Geist", [400, 500, 600, 700]),
 
 # Read the exact path data of the installed Tabler version used by Svelte.
 lines.append("export global Icons {")
+outlines = []
 exports = (repo / "src/lib/icons.ts").read_text(encoding="utf-8")
 for alias, icon in re.findall(r"export \{ default as Icon(\w+) \} from '.*?/icons/([\w-]+)'", exports):
     source = repo / f"node_modules/@tabler/icons-svelte-runes/dist/icons/{icon}.svelte"
@@ -58,6 +59,13 @@ for alias, icon in re.findall(r"export \{ default as Icon(\w+) \} from '.*?/icon
     (out / f"{icon}.svg").write_text("".join(svg) + "</svg>", encoding="utf-8")
     key = re.sub("([a-z])([A-Z])", r"\1-\2", alias).lower()
     lines.append(f'out property <image> {key}: @image-url("{icon}.svg");')
+    # Keep the same Tabler geometry for glyphs that animate their stroke.
+    # Each independent path must start at an absolute point to join safely.
+    if not icon.endswith("-filled") and all(
+            tag == "path" and set(props) == {"d"} and props["d"].startswith("M")
+            for tag, props in nodes):
+        commands = " ".join(props["d"] for _, props in nodes)
+        outlines.append(f"out property <string> {key}: {json.dumps(commands)};")
 # A single alpha mask keeps the stripe angle identical across CPU and GPU renderers.
 # CSS repeating-linear-gradient(135deg, ink 0 6px, transparent 6px 12px).
 for key, band, step, height in [("stripes", 6, 12, 72), ("small-stripes", 4, 7, 10)]:
@@ -101,6 +109,7 @@ kinds = tokens["theme"]["kindHue"]
 fields = list(themes[0]["color"]) + ["chrome", "on-chrome", "secondary", "tint", "wall-fill", "bar-fill"]
 fields += ["settings-paper", "settings-surface"]
 fields += ["k-" + kind for kind in kinds]
+lines += ["export global Outlines {", *outlines, "}"]
 lines.append("export struct ThemeColors {")
 lines.extend(f"{f}: color," for f in fields)
 lines.append("}")
@@ -153,13 +162,15 @@ for key, value in tokens["gesture"].items():
     lines.append(f'out property <float> {key.replace("_", "-")}: {value};')
 lines.append("}")
 # Globals cannot own animations. A single window-level component animates
-# only the colors. Reading static metadata through the animated struct would
+# the colors and the exposed window background on the same timeline.
+# Reading static metadata through the animated struct would
 # invalidate SVG sources, glass layers and layout on every frame of a fade.
 lines += ["export component ThemeTransition {",
-          "in property <bool> immediate;"]
+          "in property <bool> immediate;",
+          "out property <brush> wall: Flow.theme.wall;"]
 for field in fields:
     lines.append(f"private property <color> paint-{field}: Flow.theme.colors.{field};")
-lines.append("animate " + ", ".join("paint-" + f for f in fields)
+lines.append("animate wall, " + ", ".join("paint-" + f for f in fields)
              + " { enabled: !root.immediate; duration: Flow.fade; easing: Easing.ease-in-out; }")
 lines.append("private property <ThemeColors> painted: {")
 lines.extend(f"{f}: paint-{f}," for f in fields)

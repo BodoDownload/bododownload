@@ -43,8 +43,11 @@ pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slin
                 s.set_offer_id("".into());
                 main.global::<Session>().invoke_browser("poll".into());
             }
-            "accept" if !s.get_offer_id().is_empty() => {
-                accept(&main, &card, engine.clone(), inbox.clone())
+            "accept" | "copy" if !s.get_offer_id().is_empty() => {
+                if cmd == "accept" && crate::links::review::browser(&main, &card, &engine) {
+                    return;
+                }
+                accept(&main, &card, engine.clone(), inbox.clone(), cmd == "copy")
             }
             "expand" => {
                 s.set_more_options(!s.get_more_options());
@@ -164,7 +167,7 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
     }
 }
 
-fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>) {
+fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy: bool) {
     let s = card.global::<Session>();
     let id = s.get_offer_id().to_string();
     let req = AddRequest {
@@ -186,7 +189,7 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>) {
                 ..req
             };
             match engine
-                .add_with_expected_length(req, offer.total_bytes)
+                .import(req, offer.total_bytes, None, allow_copy)
                 .await
             {
                 Ok(item) => Ok(acknowledge_transfer(&engine, &item.id, &offer)

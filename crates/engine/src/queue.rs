@@ -1,4 +1,5 @@
 use crate::model::Record;
+use crate::scheduler::{Conditions, Recovery};
 use crate::store::Store;
 use crate::{
     valid_file_name, Download, DownloadState, Error, QueueMove, Result, Segment, Settings,
@@ -21,6 +22,8 @@ pub(super) struct Queue {
     indices: HashMap<String, usize>,
     pub(super) running: HashMap<String, Run>,
     pub(super) settings: Settings,
+    pub(super) conditions: Option<Conditions>,
+    pub(super) recovery: HashMap<String, Recovery>,
     pub(super) dispatch_suspended: bool,
 }
 
@@ -31,6 +34,8 @@ impl Queue {
             records,
             running: HashMap::new(),
             settings,
+            conditions: None,
+            recovery: HashMap::new(),
             dispatch_suspended: false,
         };
         queue.reindex();
@@ -147,11 +152,12 @@ impl Queue {
         self.active_run_count() > 0
             || (!self.settings.queue_held
                 && !self.dispatch_suspended
+                && self.waiting_reason().is_none()
                 && self.records.iter().any(|record| self.is_waiting(record)))
     }
 
     pub(super) fn claim_waiting(&mut self) -> Vec<(String, Control)> {
-        if self.settings.queue_held || self.dispatch_suspended {
+        if self.settings.queue_held || self.dispatch_suspended || self.waiting_reason().is_some() {
             return Vec::new();
         }
         let available = self
@@ -161,7 +167,14 @@ impl Queue {
         if available == 0 {
             return Vec::new();
         }
-        self.waiting_indices()
+        let now = tokio::time::Instant::now();
+        let mut waiting = self.waiting_indices();
+        waiting.retain(|&index| {
+            self.recovery
+                .get(&self.records[index].download.id)
+                .is_none_or(|recovery| recovery.deadline <= now)
+        });
+        waiting
             .into_iter()
             .take(available)
             .map(|index| {
@@ -270,6 +283,7 @@ pub(super) struct Control {
 impl Control {
     pub(super) const PAUSE: u8 = 1;
     pub(super) const CANCEL: u8 = 2;
+    pub(super) const DEFER: u8 = 3;
 
     pub(super) fn new() -> Self {
         Self {
@@ -296,6 +310,8 @@ pub(super) struct Run {
     recent_start: Instant,
     speed: u64,
     pub(super) active_streams: usize,
+    pub(super) native: bool,
+    pub(super) checking_digest: bool,
     verification: bool,
 }
 
@@ -309,6 +325,8 @@ impl Run {
             recent_start: Instant::now(),
             speed: 0,
             active_streams: 0,
+            native: false,
+            checking_digest: false,
             verification: false,
         }
     }
@@ -370,11 +388,13 @@ mod tests {
                 completed_at_ms: None,
                 segments: Vec::new(),
             },
+            batch: None,
             queue_order: None,
             requested_connections: 1,
             expected_length: None,
             remote: None,
             validator: None,
+            digests: Default::default(),
             preserve_on_resume: false,
             stage_directory: None,
             ready_to_publish: false,

@@ -60,10 +60,15 @@ unsafe extern "C" fn bodo_action(command: *const c_char, argument: *const c_char
             "paste" => {
                 show(&app);
                 let link = arg.trim();
-                if crate::links::valid(link) {
-                    let mut uri = url::Url::parse(link).unwrap();
-                    uri.set_fragment(None);
-                    s.set_shared_link(uri.as_str().into());
+                if let Ok(links) = crate::links::review::parse(link) {
+                    s.set_shared_link(
+                        links
+                            .iter()
+                            .map(|u| u.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .into(),
+                    );
                     s.invoke_open_shared();
                 } else if !s.get_opened() && !s.get_busy() {
                     s.invoke_options();

@@ -1,15 +1,113 @@
-use crate::{Download, Engine, Error, Result};
+use crate::{Control, Download, DownloadState, Engine, Error, Queue, Result};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::runtime::Handle;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 const MAX_ACTIVE: usize = 20;
+
+/// Local minutes since midnight. An overnight window ends the following day.
+/// Both bounds are absent for all-day operation. The end is exclusive.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TransferPolicy {
+    pub start_minute: Option<u16>,
+    pub end_minute: Option<u16>,
+    pub wifi_only: bool,
+    pub charging_only: bool,
+}
+
+/// Latest native observations. Unknown network access allows ordinary HTTP
+/// transfers. Explicit Wi-Fi and power restrictions require positive evidence.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Conditions {
+    pub minute: u16,
+    pub online: Option<bool>,
+    pub wifi: Option<bool>,
+    pub charging: Option<bool>,
+}
+
+impl TransferPolicy {
+    fn validate(self) -> Result<()> {
+        match (self.start_minute, self.end_minute) {
+            (None, None) => Ok(()),
+            (Some(a), Some(b)) if a < 1440 && b < 1440 && a != b => Ok(()),
+            _ => Err(Error::InvalidSchedule),
+        }
+    }
+
+    fn waiting_reason(self, snapshot: Option<Conditions>) -> Option<&'static str> {
+        let conditions = snapshot.unwrap_or_default();
+        if conditions.online == Some(false) {
+            return Some("Waiting for network");
+        }
+        if self.wifi_only && conditions.wifi != Some(true) {
+            return Some("Waiting for Wi-Fi");
+        }
+        if self.charging_only && conditions.charging != Some(true) {
+            return Some("Waiting for power");
+        }
+        if let (Some(start), Some(end)) = (self.start_minute, self.end_minute) {
+            let minute = conditions.minute;
+            let inside = if start < end {
+                (start..end).contains(&minute)
+            } else {
+                minute >= start || minute < end
+            };
+            if snapshot.is_none() || !inside {
+                return Some("Outside download hours");
+            }
+        }
+        None
+    }
+}
+
+// HTTP retries short interruptions in place. Longer outages should free
+// the queue slot so an unrelated host can still make progress.
+pub(super) struct Recovery {
+    attempt: usize,
+    pub(super) deadline: Instant,
+}
+
+impl Queue {
+    pub(super) fn waiting_reason(&self) -> Option<&'static str> {
+        self.settings
+            .transfer_policy
+            .waiting_reason(self.conditions)
+    }
+
+    fn enforce_conditions(&self) {
+        let blocked = self.waiting_reason().is_some();
+        for (id, run) in &self.running {
+            // A native worker must yield to the engine when a newly enabled
+            // restriction requires shared bandwidth or future policy checks.
+            if (blocked || (run.native && !self.settings.allows_native_worker()))
+                && !run.checking_digest
+                && run.control.action() == 0
+                && self.index(id).is_ok_and(|index| {
+                    matches!(
+                        self.records()[index].download.state,
+                        DownloadState::Queued
+                            | DownloadState::Preparing
+                            | DownloadState::Downloading
+                    )
+                })
+            {
+                run.control.request(Control::DEFER);
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub max_active: usize,
     pub queue_held: bool,
+    pub transfer_policy: TransferPolicy,
     pub speed_limit_bytes_per_second: Option<u64>,
 }
 
@@ -18,12 +116,18 @@ impl Default for Settings {
         Self {
             max_active: 3,
             queue_held: false,
+            transfer_policy: TransferPolicy::default(),
             speed_limit_bytes_per_second: None,
         }
     }
 }
 
 impl Settings {
+    pub(super) fn allows_native_worker(self) -> bool {
+        self.speed_limit_bytes_per_second.is_none()
+            && self.transfer_policy == TransferPolicy::default()
+    }
+
     pub(crate) fn validate(self) -> Result<Self> {
         if !(1..=MAX_ACTIVE).contains(&self.max_active) {
             return Err(Error::InvalidActiveCount);
@@ -31,6 +135,7 @@ impl Settings {
         if self.speed_limit_bytes_per_second == Some(0) {
             return Err(Error::InvalidSpeedLimit);
         }
+        self.transfer_policy.validate()?;
         Ok(self)
     }
 }
@@ -61,6 +166,82 @@ impl QueueMove {
 }
 
 impl Engine {
+    pub fn transfer_policy(&self) -> TransferPolicy {
+        self.queue().settings.transfer_policy
+    }
+
+    pub fn set_transfer_policy(&self, policy: TransferPolicy) -> Result<()> {
+        self.update_settings(|settings| settings.transfer_policy = policy)?;
+        self.dispatch_if_running();
+        Ok(())
+    }
+
+    /// Set before start_queued and on changes to local time, network or power.
+    /// Dispatch needs the Tokio runtime, as with set_queue_held.
+    pub fn set_conditions(&self, conditions: Conditions) -> Result<()> {
+        if conditions.minute >= 1440 {
+            return Err(Error::InvalidSchedule);
+        }
+        let mut queue = self.queue();
+        let previous = queue.conditions.replace(conditions);
+        if previous == Some(conditions) {
+            return Ok(());
+        }
+        if conditions.online == Some(true) && previous.is_some_and(|last| last.online != Some(true))
+        {
+            for recovery in queue.recovery.values_mut() {
+                recovery.deadline = Instant::now();
+                recovery.attempt = 0;
+            }
+        }
+        queue.enforce_conditions();
+        drop(queue);
+        self.dispatch_if_running();
+        Ok(())
+    }
+
+    pub fn waiting_reason(&self) -> Option<&'static str> {
+        self.queue().waiting_reason()
+    }
+
+    pub(super) fn retry_later(&self, queue: &mut Queue, id: &str, error: &Error) -> bool {
+        // Native hosts opt into background recovery by supplying conditions.
+        // Never retry HTTP rejections, expired links, storage or integrity errors.
+        if queue.conditions.is_none() || !error.interrupted_network() {
+            return false;
+        }
+        const DELAYS: [u64; 3] = [10, 30, 120];
+        let attempt = queue.recovery.get(id).map_or(0, |r| r.attempt);
+        let Some(&seconds) = DELAYS.get(attempt) else {
+            return false;
+        };
+        let deadline = Instant::now() + Duration::from_secs(seconds);
+        queue.recovery.insert(
+            id.to_owned(),
+            Recovery {
+                attempt: attempt + 1,
+                deadline,
+            },
+        );
+        let inner = Arc::downgrade(&self.inner);
+        let id = id.to_owned();
+        tokio::spawn(async move {
+            tokio::time::sleep_until(deadline).await;
+            if let Some(inner) = inner.upgrade() {
+                let engine = Engine { inner };
+                let due = engine
+                    .queue()
+                    .recovery
+                    .get(&id)
+                    .is_some_and(|r| r.deadline == deadline);
+                if due {
+                    engine.dispatch(&Handle::current());
+                }
+            }
+        });
+        true
+    }
+
     pub fn settings(&self) -> Settings {
         self.queue().settings
     }
@@ -101,6 +282,11 @@ impl Engine {
                     .set(settings.speed_limit_bytes_per_second);
             }
             queue.settings = settings;
+            if settings.transfer_policy != before.transfer_policy
+                || settings.speed_limit_bytes_per_second != before.speed_limit_bytes_per_second
+            {
+                queue.enforce_conditions();
+            }
         }
         Ok(settings)
     }
@@ -133,9 +319,21 @@ impl Engine {
     }
 
     pub(super) fn dispatch(&self, runtime: &Handle) {
-        let launches = self.queue().claim_waiting();
+        let (launches, recovering) = {
+            let mut queue = self.queue();
+            let launches = queue.claim_waiting();
+            // A timer may wake while all slots are occupied. Notify on the
+            // actual launch, even if another worker frees the slot later.
+            let recovering = launches
+                .iter()
+                .any(|(id, _)| queue.recovery.contains_key(id));
+            (launches, recovering)
+        };
         for (id, control) in launches {
             self.spawn(runtime, id, control);
+        }
+        if recovering {
+            self.notify_recovery();
         }
     }
 
@@ -145,5 +343,86 @@ impl Engine {
         stop: &CancellationToken,
     ) -> Result<()> {
         self.inner.rate_limit.acquire(bytes, stop).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::AddRequest;
+
+    // Reserve a real queue slot without spawning its network task. This lets
+    // the tests reproduce precise failure and cancellation races.
+    async fn reserved(engine: &Engine, dir: &std::path::Path, url: String) -> (String, Control) {
+        engine.set_conditions(Conditions::default()).unwrap();
+        engine.set_queue_held(true).unwrap();
+        engine
+            .add(AddRequest {
+                url,
+                directory: dir.to_string_lossy().into_owned(),
+                file_name: Some("file.bin".into()),
+                connections: Some(1),
+            })
+            .await
+            .unwrap();
+        let mut queue = engine.queue();
+        queue.settings.queue_held = false;
+        queue.claim_waiting().pop().unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timer_only_retry_wakes_a_sleeping_consumer_after_dispatch() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::open(root.path().join("state")).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        let (id, control) = reserved(&engine, root.path(), url).await;
+        let mut wakes = engine.recovery_notifications();
+        assert!(engine.finish_run(&id, &control, Err(Error::Timeout)));
+        engine.start_queued().unwrap();
+        tokio::time::advance(Duration::from_secs(9)).await;
+        assert!(!wakes.has_changed().unwrap());
+        assert!(!engine.has_running_transfers());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        tokio::time::timeout(Duration::from_secs(1), wakes.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(engine.has_running_transfers());
+        engine.cancel(&id).unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn manual_pause_invalidates_a_pending_timer_without_emitting_a_wakeup() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::open(root.path().join("state")).unwrap();
+        let (id, control) = reserved(&engine, root.path(), "http://127.0.0.1:1/".into()).await;
+        let wake = engine.recovery_notifications();
+        assert!(engine.finish_run(&id, &control, Err(Error::Network)));
+        engine.pause(&id).unwrap();
+        tokio::time::advance(Duration::from_secs(500)).await;
+        tokio::task::yield_now().await;
+        assert!(!wake.has_changed().unwrap());
+        assert_eq!(engine.download(&id).unwrap().state, DownloadState::Paused);
+    }
+
+    #[tokio::test]
+    async fn disk_failures_during_a_policy_stop_are_terminal() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::open(root.path().join("state")).unwrap();
+        let (id, control) = reserved(&engine, root.path(), "http://127.0.0.1:1/".into()).await;
+        engine
+            .set_conditions(Conditions {
+                online: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(control.action(), Control::DEFER);
+        let error = Error::Io(std::io::Error::other("checkpoint write failed"));
+        assert!(!engine.finish_run(&id, &control, Err(error)));
+        let record = engine.download(&id).unwrap();
+        assert_eq!(record.state, DownloadState::Failed);
+        assert!(record.error.unwrap().contains("checkpoint write failed"));
+        assert!(engine.queue().recovery.is_empty());
     }
 }

@@ -150,7 +150,7 @@ export component Hero inherits Rectangle {
             y: metrics.extent - 10px; height: 10px; border-radius: 5px; clip: true;
             HorizontalLayout {
                 spacing: 2px;
-                for item in Session.bars: Rectangle {
+                for item in Session.meter-bars: Rectangle {
                     horizontal-stretch: item.weight;
                     background: Flow.wall-fill;
                     Rectangle {
@@ -171,13 +171,13 @@ export component Paste inherits Field {
     backdrop-blur: Flow.theme.glass;
     height: Flow.phone ? 52px : 56px; border-radius: 28px;
     value <=> Session.link;
-    hint: "Paste a link"; pad: 48px; trailing: 110px;
+    hint: "Paste links"; pad: 48px; trailing: 110px;
     submitted => { Session.quick-add(); }
     Glyph { x: 18px; source: Icons.link; colorize: Flow.t.mute; }
     Action { x: parent.width - 98px; icon: Icons.dots; label: "More download options";
         clicked => { Session.options(); } }
     Action { x: parent.width - 50px; height: 44px; icon-size: 20px;
-        icon: Icons.down; label: "Download"; enabled: Session.link != "" && !Session.busy;
+        icon: Icons.down; label: "Download"; enabled: root.has-text && !Session.busy;
         base: Flow.t.accent; tint: Flow.t.on-accent; hoverable: false;
         clicked => { Session.quick-add(); } }
 }

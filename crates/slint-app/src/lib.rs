@@ -4,6 +4,7 @@ mod android;
 #[path = "../../../src-tauri/src/browser_host.rs"]
 mod browser_host;
 pub mod commands;
+mod conditions;
 mod controller;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop;
@@ -77,7 +78,7 @@ fn create_window(
     let app = App::new()?;
     #[cfg(target_os = "ios")]
     if native {
-        ios::connect(&app, &downloads, &state)?;
+        ios::connect(&app, &downloads, &state, &engine)?;
     }
     #[cfg(target_os = "android")]
     {
@@ -93,7 +94,10 @@ fn create_window(
     if native && !cfg!(debug_assertions) && !platform::tester_build() {
         updates::connect(&app, engine.clone());
     }
-    engine.start_queued()?;
+    conditions::connect(&app, engine.clone(), native);
+    if !native {
+        engine.start_queued()?;
+    }
     controller::connect(
         &app,
         engine.clone(),

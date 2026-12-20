@@ -91,8 +91,8 @@ fn create_window(
     file_icons::connect(&app, &engine);
     links::connect(&app, engine.clone());
     #[cfg(feature = "production")]
-    if native && !cfg!(debug_assertions) && !platform::tester_build() {
-        updates::connect(&app, engine.clone());
+    if native && !cfg!(debug_assertions) {
+        updates::connect(&app, engine.clone(), &state);
     }
     conditions::connect(&app, engine.clone(), native);
     if !native {
@@ -292,6 +292,14 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     app.global::<Session>().invoke_browser("quit".into());
+    #[cfg(all(dev_updater, feature = "production", any(windows, target_os = "macos")))]
+    {
+        drop(app);
+        drop(_entered);
+        drop(runtime);
+        drop(_owner);
+        updates::dev::finish()?;
+    }
     Ok(())
 }
 

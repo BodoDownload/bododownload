@@ -40,7 +40,18 @@ export global Session {
     in-out property <string> release-action;
     in-out property <string> release-error;
     in-out property <bool> release-required;
+    in-out property <bool> release-dev;
+    in-out property <bool> release-busy;
+    in-out property <string> release-note;
     callback accept-release();
+    callback cancel-update();
+    public function dismiss-release() {
+        if (!root.release-required) {
+            if (root.release-busy) { root.cancel-update(); }
+            root.release-busy = false;
+            root.release-version = "";
+        }
+    }
     out property <bool> release-modal: release-version != "" && (release-required || release-action != "Restart now");
     in-out property <[Pending]> pending;
     in-out property <string> preview-name;

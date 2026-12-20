@@ -19,6 +19,18 @@ fn main() {
         .ok()
         .and_then(|json| serde_json::from_str(&json).ok())
         .unwrap_or_default();
+    println!("cargo:rustc-check-cfg=cfg(dev_updater)");
+    println!("cargo:rerun-if-env-changed=BODO_DEV_BUILD");
+    if let Ok(build) = env::var("BODO_DEV_BUILD") {
+        assert_eq!(
+            overrides["identifier"], "com.bododownload.client.dev",
+            "Only the Dev bundle may opt into the development channel"
+        );
+        let number: u64 = build.parse().expect("Invalid development build number");
+        assert!(number > 0 && !cfg!(feature = "mac-app-store"));
+        println!("cargo:rustc-cfg=dev_updater");
+        println!("cargo:rustc-env=BODO_DEV_BUILD={number}");
+    }
     for (key, var) in [
         ("identifier", "BODO_APP_ID"),
         ("productName", "BODO_PRODUCT_NAME"),

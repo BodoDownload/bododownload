@@ -23,8 +23,11 @@ case "$mode" in
         if [[ ${BODO_TESTER:-false} == true ]]; then
             export TAURI_CONFIG="$(cat src-tauri/tauri.dev.conf.json)"
             profile=release
+        else
+            unset BODO_DEV_BUILD
         fi ;;
     release)
+        unset BODO_DEV_BUILD
         [[ ${2:-} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected an X.Y.Z version" >&2; exit 1; }
         export TAURI_CONFIG="{\"version\":\"$2\"}"
         tasks=(:app:assembleUniversalRelease :app:bundleUniversalRelease "-PbodoVersion=$2") ;;

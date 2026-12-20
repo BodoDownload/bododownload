@@ -8,7 +8,7 @@ export component UpdatePrompt inherits Rectangle {
     private property <string> displayed: version;
     changed version => { if (self.version != "") { self.displayed = self.version; } }
     private property <bool> restart: Session.release-action == "Restart now";
-    private property <bool> waiting: restart && (Session.active > 0 || Session.busy || Session.accepting);
+    private property <bool> waiting: (restart || (Session.release-dev && Session.release-action != "View build")) && (Session.active > 0 || Session.busy || Session.accepting);
     private property <float> progress: Session.release-modal ? 1 : 0;
     animate progress { duration: Motion.duration(Flow.modal); easing: Curves.ease-out; }
     if root.progress > 0: Rectangle {
@@ -19,10 +19,14 @@ export component UpdatePrompt inherits Rectangle {
             border-radius: 24px; background: Flow.t.surface;
             transform-scale: Flow.reduced ? 1 : 0.96 + 0.04 * root.progress;
             Label { x: 24px; y: 22px; font-size: 22px; font-weight: 600;
-                text: Session.release-required ? "Update required" : "Update available"; }
+                text: Session.release-dev ? "Dev update available" : Session.release-required ? "Update required" : "Update available"; }
             Label { x: 24px; y: 58px; width: parent.width - 48px; height: 98px;
                 vertical-alignment: top; wrap: word-wrap; color: Flow.t.secondary;
-                text: (root.restart ? "BodoDownload " + root.displayed + " is ready. " :
+                text: Session.release-dev ? "BodoDownload " + root.displayed + " is available. " +
+                    (Session.release-busy ? "Downloading and verifying the update…" :
+                     root.waiting ? "Pause or finish your downloads before updating." :
+                     Session.release-error != "" ? Session.release-error : Session.release-note)
+                    : (root.restart ? "BodoDownload " + root.displayed + " is ready. " :
                     Session.release-required ? "Update to BodoDownload " + root.displayed + " to keep using the app. " :
                     "BodoDownload " + root.displayed + " is available. ") +
                     (root.restart ? (root.waiting ? "Your downloads are still running. Once they finish, restart the app to continue." :
@@ -30,9 +34,10 @@ export component UpdatePrompt inherits Rectangle {
                     "Open the store to install it." : "Download the installer, then open it to update.") + " " + Session.release-error;
             }
             if !Session.release-required: Pill { x: accept.x - 92px; y: accept.y; width: 84px; height: 42px;
-                caption: "Later"; clicked => { Session.release-version = ""; } }
+                caption: Session.release-busy ? "Cancel" : "Later"; clicked => { Session.dismiss-release(); } }
             accept := Pill { x: parent.width - self.width - 20px; y: 164px; width: 156px; height: 42px;
-                caption: Session.release-action; base: Flow.t.chrome; tint: Flow.t.on-chrome; enabled: !root.waiting;
+                caption: Session.release-busy ? "Updating…" : Session.release-action;
+                base: Flow.t.chrome; tint: Flow.t.on-chrome; enabled: !root.waiting && !Session.release-busy;
                 clicked => { Session.accept-release(); } }
         }
         if !Session.release-modal: TouchArea {}

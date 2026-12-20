@@ -3,6 +3,18 @@ use crate::{App, Session};
 use slint::ComponentHandle;
 include!("../../../src-tauri/src/updates/policy.rs");
 
+#[cfg(all(
+    any(dev_updater, test),
+    not(any(target_os = "ios", target_os = "android"))
+))]
+mod desktop_dev;
+#[cfg(any(dev_updater, test))]
+pub(crate) mod dev;
+#[cfg(any(dev_updater, test))]
+mod dev_feed;
+#[cfg(all(any(dev_updater, test), not(target_os = "ios")))]
+mod dev_package;
+
 #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "mac-app-store")))]
 #[path = "../../../src-tauri/src/updates/app_store.rs"]
 mod app_store;
@@ -125,7 +137,12 @@ fn open(url: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn connect(app: &App, engine: bododownload_engine::Engine) {
+pub fn connect(app: &App, engine: bododownload_engine::Engine, _state: &std::path::Path) {
+    if crate::platform::tester_build() {
+        #[cfg(dev_updater)]
+        dev::connect(app, engine, _state.to_owned());
+        return;
+    }
     let store = STORE.filter(|s| !s.is_empty()).map(str::to_owned);
     #[cfg(target_os = "android")]
     let store = store.or_else(|| {

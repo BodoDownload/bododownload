@@ -30,3 +30,32 @@ try {
 } finally {
     if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
 }
+
+# Exercise the same NSIS handoff used by the updater on an existing install.
+# A repeat install also proves the updater flags skip the reinstall dialog.
+if (!$app.WaitForExit(15000)) { throw 'First process did not exit before update' }
+$marker = Join-Path $state 'dev-update-smoke.txt'
+Set-Content -LiteralPath $marker -Value 'keep'
+$stagedDir = Join-Path $state "dev-updates/$env:GITHUB_RUN_NUMBER"
+New-Item -Path $stagedDir -ItemType Directory -Force | Out-Null
+$staged = Join-Path $stagedDir 'BodoDownload-Dev-setup.exe'
+Copy-Item $installer[0].FullName $staged
+$update = Start-Process -FilePath $staged -ArgumentList '/UPDATE /P /R' -PassThru
+if (!$update.WaitForExit(120000) -or $update.ExitCode -ne 0) { throw 'Dev update installer failed' }
+$restarted = $null
+try {
+    for ($i = 0; $i -lt 60; ++$i) {
+        Start-Sleep -Seconds 1
+        $restarted = Get-Process -Name 'bododownload-dev' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $exe } | Select-Object -First 1
+        if ($restarted -and $restarted.MainWindowHandle -ne 0 -and $restarted.Responding) { break }
+    }
+    if (!$restarted -or $restarted.MainWindowHandle -eq 0 -or !$restarted.Responding) {
+        throw 'Dev update did not reopen a responsive window at the existing install path'
+    }
+    if ((Get-Content -LiteralPath $marker -Raw).Trim() -ne 'keep') { throw 'Dev profile lost on update' }
+    if (Test-Path "$env:LOCALAPPDATA/com.bododownload.client/queue.lock") { throw 'Update opened stable profile' }
+    Write-Host 'Verified NSIS update, Dev profile preservation and automatic relaunch'
+} finally {
+    if ($restarted -and !$restarted.HasExited) { Stop-Process -Id $restarted.Id -Force }
+}

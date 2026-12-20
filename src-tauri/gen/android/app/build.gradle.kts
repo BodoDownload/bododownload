@@ -9,6 +9,12 @@ val nativeRoot = file("../../../../crates/slint-app")
 val config = JsonSlurper().parse(file("../../../tauri.conf.json")) as Map<*, *>
 val releaseName = providers.gradleProperty("bodoVersion").getOrElse(config["version"] as String)
 val (major, minor, patch) = releaseName.split(".").map(String::toInt)
+val tester = providers.environmentVariable("BODO_TESTER").orNull == "true"
+// Earlier Dev APKs used 0.1.0's code (1000). Keep future Dev versions
+// monotonic independently of the production release number.
+val devBuild = if (tester) providers.environmentVariable("BODO_DEV_BUILD").orNull?.toInt() else null
+val devBase = 1_000
+if (devBuild != null) require(devBuild in 1..(2_100_000_000 - devBase))
 require(major in 0..2100 && minor in 0..999 && patch in 0..999 && major * 1_000_000L + minor * 1000 + patch <= 2_100_000_000L)
 
 // The release (upload) key, from key.properties beside this file (gitignored; the release workflow
@@ -26,6 +32,12 @@ android {
     sourceSets.getByName("main") {
         java.setSrcDirs(listOf(nativeRoot.resolve("mobile/android")))
         jniLibs.setSrcDirs(listOf(layout.buildDirectory.dir("slint/jniLibs")))
+    }
+    if (devBuild != null) {
+        sourceSets.getByName("debug") {
+            manifest.srcFile("src/dev/AndroidManifest.xml")
+            java.srcDir("src/dev/java")
+        }
     }
     flavorDimensions += "abi"
     productFlavors { create("universal") { dimension = "abi" } }
@@ -64,9 +76,9 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            if (System.getenv("BODO_TESTER") == "true") {
+            if (tester) {
                 applicationIdSuffix = ".dev"
-                versionNameSuffix = "-dev"
+                versionNameSuffix = if (devBuild == null) "-dev" else "-dev.$devBuild"
                 manifestPlaceholders["appLabel"] = "BodoDownload Dev"
             }
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -97,5 +109,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
+    }
+}
+
+if (devBuild != null) {
+    androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+        variant.outputs.forEach { it.versionCode.set(devBase + devBuild) }
     }
 }

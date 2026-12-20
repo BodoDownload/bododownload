@@ -245,6 +245,42 @@ pub(crate) fn icon_resolver() -> impl Fn(&str) -> Option<image::RgbaImage> {
     }
 }
 
+/// The installer is packaged only in the Dev source set. Resolve it with
+/// the activity's loader, since the Slint event loop is attached via JNI.
+#[cfg(all(dev_updater, feature = "production"))]
+pub(crate) fn install_dev_update(path: &std::path::Path) -> bool {
+    if !platform::tester_build() {
+        return false;
+    }
+    let (Ok(activity), Some(path)) = (Activity::current(), path.to_str()) else {
+        return false;
+    };
+    activity
+        .storage(|env, obj| {
+            let loader = env
+                .call_method(obj, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+                .l()?;
+            let name = env.new_string("com.bododownload.client.slint.DevUpdateProvider")?;
+            let installer = env
+                .call_method(
+                    loader,
+                    "loadClass",
+                    "(Ljava/lang/String;)Ljava/lang/Class;",
+                    &[(&name).into()],
+                )?
+                .l()?;
+            let apk = env.new_string(path)?;
+            env.call_static_method(
+                JClass::from(installer),
+                "install",
+                "(Landroid/app/Activity;Ljava/lang/String;)Z",
+                &[obj.into(), (&apk).into()],
+            )?
+            .z()
+        })
+        .unwrap_or(false)
+}
+
 #[cfg(feature = "production")]
 pub fn installed_from_play() -> bool {
     let Ok(activity) = Activity::current() else {
@@ -357,11 +393,7 @@ pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event
                 "scanned" => crate::network::scanned(&app, text),
                 "keyboard-dismissed" => app.invoke_focus_queue(),
                 "timeout" => s.invoke_act("pause-all".into(), "".into()),
-                "back" if s.get_release_modal() => {
-                    if !s.get_release_required() {
-                        s.set_release_version("".into());
-                    }
-                }
+                "back" if s.get_release_modal() => s.invoke_dismiss_release(),
                 "back" if s.get_opened() || s.get_setting() != crate::Setting::None => {
                     s.invoke_dismiss()
                 }

@@ -14,7 +14,7 @@ import java.io.IOException;
 
 // Old releases kept completed files beside private checkpoints. Give a viewer
 // a temporary read grant for one explicitly opened file without publishing it.
-public final class PrivateDownloadProvider extends ContentProvider {
+public class PrivateDownloadProvider extends ContentProvider {
     static Uri uri(Context context, String name) {
         return new Uri.Builder().scheme("content").authority(context.getPackageName() + ".private-download")
             .appendPath(name).build();
@@ -22,7 +22,7 @@ public final class PrivateDownloadProvider extends ContentProvider {
 
     @Override public boolean onCreate() { return true; }
 
-    private File file(Uri uri) {
+    File file(Uri uri) {
         String name = uri.getLastPathSegment();
         if (name == null || name.startsWith(".bododownload-") || !uri(getContext(), name).equals(uri))
             throw new SecurityException("Invalid name");

@@ -124,7 +124,7 @@ export component App inherits Window {
         key-pressed(event) => {
             Session.keyboard-action();
             if (Session.release-modal) {
-                if (event.text == Key.Escape && !Session.release-required) { Session.release-version = ""; }
+                if (event.text == Key.Escape) { Session.dismiss-release(); }
                 return accept;
             }
             if (event.text == Key.Escape) {

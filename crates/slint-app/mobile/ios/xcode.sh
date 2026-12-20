@@ -16,6 +16,14 @@ if [[ $CONFIGURATION = release || $CONFIGURATION = Release ||
     profile=release
     args+=(--release)
 fi
+# Xcode passes custom build settings to this phase. Keep the updater's
+# number in sync with the Info.plist that simctl and the Mac companion read.
+if [[ $PLATFORM_NAME = iphonesimulator && $PRODUCT_BUNDLE_IDENTIFIER = com.bododownload.client.dev ]]; then
+    [[ "$CURRENT_PROJECT_VERSION" =~ ^[1-9][0-9]*$ ]]
+    export BODO_DEV_BUILD="$CURRENT_PROJECT_VERSION"
+else
+    unset BODO_DEV_BUILD
+fi
 export TAURI_CONFIG="{\"version\":\"$MARKETING_VERSION\",\"identifier\":\"$PRODUCT_BUNDLE_IDENTIFIER\"}"
 unset SDKROOT CFLAGS CXXFLAGS LDFLAGS
 cargo rustc --locked --features production --lib --crate-type staticlib --target "$target" ${args[@]+"${args[@]}"}

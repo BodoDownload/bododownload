@@ -99,6 +99,18 @@ fn offers_done(app: &App, engine: &Engine, inbox: &Inbox) {
     }
 }
 
+#[cfg(target_os = "macos")]
+use crate::macos::notify as send_notification;
+
+#[cfg(not(target_os = "macos"))]
+fn send_notification(title: &str, body: &str) {
+    let _ = notify_rust::Notification::new()
+        .appname("BodoDownload")
+        .summary(title)
+        .body(body)
+        .show();
+}
+
 fn notifications(engine: Engine, inbox: Arc<Inbox>, app: &App) {
     let mut events = engine.transfer_events();
     let weak = app.as_weak();
@@ -138,16 +150,9 @@ fn notifications(engine: Engine, inbox: Arc<Inbox>, app: &App) {
                 break;
             }
             tokio::task::spawn_blocking(move || {
-                let _ = notify_rust::Notification::new()
-                    .appname("BodoDownload")
-                    .summary(title)
-                    .body(&event.file_name)
-                    .show();
+                send_notification(title, &event.file_name);
                 if all {
-                    let _ = notify_rust::Notification::new()
-                        .appname("BodoDownload")
-                        .summary("All downloads finished")
-                        .show();
+                    send_notification("All downloads finished", "");
                 }
             });
         }

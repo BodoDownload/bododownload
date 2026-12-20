@@ -362,19 +362,29 @@ fn settings_controls_and_back_navigation() {
     for (width, mobile) in [(1200., false), (320., true)] {
         s.set_mobile_storage(mobile);
         app.window().set_size(LogicalSize::new(width, 760.));
+        s.set_pausable(true);
         settle();
-        if !mobile {
-            let spot = center("Pause all");
-            click("Pause all");
-            assert_eq!(actions.borrow().last().unwrap().0, "pause-all");
-            s.set_active(0);
-            s.set_resumable(true);
-            settle();
-            assert_eq!(spot, center("Resume all"));
-            click("Resume all");
-            assert_eq!(actions.borrow().last().unwrap().0, "resume-paused");
-            s.set_active(2);
-        }
+        let spot = center("Pause all");
+        click("Pause all");
+        assert_eq!(actions.borrow().last().unwrap().0, "pause-all");
+        s.set_active(0);
+        s.set_pausable(false);
+        s.set_resumable(true);
+        settle();
+        assert_eq!(spot, center("Resume all"));
+        click("Resume all");
+        assert_eq!(actions.borrow().last().unwrap().0, "resume-paused");
+        s.set_resumable(false);
+        settle();
+        assert!(
+            s.get_tooltip().is_empty(),
+            "stale tooltip: {}",
+            s.get_tooltip()
+        );
+        assert!(!ElementHandle::find_by_accessible_label(&app, "Resume all")
+            .any(|el| el.accessible_role() == Some(AccessibleRole::Button)));
+        s.set_active(2);
+        s.set_pausable(true);
         s.set_limit(3);
         settle();
         click("Downloads at once");

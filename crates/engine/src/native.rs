@@ -31,6 +31,8 @@ pub struct Response {
 }
 
 pub trait NativeWorker: Send + Sync {
+    /// Only a foreground session can expect timely progress callbacks.
+    fn foreground(&self) -> watch::Receiver<bool>;
     /// Reconnect to system tasks belonging to eligible queued records only.
     fn connect(&self, inbox: &Path, candidates: &HashMap<String, String>) -> Result<()>;
     fn start(&self, id: &str, url: &str, events: watch::Sender<Option<Event>>) -> Result<()>;
@@ -59,28 +61,91 @@ impl Engine {
             .as_ref()
             .ok_or(Error::InvalidDirectory)?;
         let inbox = crate::folders::child(dir, "background")?;
-        let mut candidates = HashMap::new();
-        {
-            let queue = self.queue();
-            if queue.settings.allows_native_worker() && !queue.settings.queue_held {
-                for record in queue.records() {
-                    if record.download.state == DownloadState::Queued
-                        && record
-                            .queue_order
-                            .is_some_and(|i| i < queue.settings.max_active)
-                        && eligible(record)
-                    {
-                        candidates.insert(record.download.id.clone(), record.download.url.clone());
-                    }
-                }
-            }
-        }
         if self.inner.native.get().is_some() {
             return Err(Error::Worker);
+        }
+        // Use the scheduler's ordering. A restored queue may have gaps in its
+        // persisted positions after earlier jobs have already left the queue.
+        let pending: Vec<_> = {
+            let queue = self.queue();
+            if queue.settings.allows_native_worker() && !queue.settings.queue_held {
+                queue
+                    .waiting_indices()
+                    .into_iter()
+                    .take(queue.settings.max_active)
+                    .map(|index| &queue.records()[index])
+                    .filter(|record| eligible(record))
+                    .map(|record| {
+                        (
+                            record.download.id.clone(),
+                            record.download.url.clone(),
+                            stage_path(record),
+                        )
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        };
+        // Inspect only the bounded set of restored jobs, before Foundation
+        // can race us by delivering a new completed body for the same UUID.
+        // One unreadable delivery must not prevent other jobs from starting.
+        let mut candidates = HashMap::new();
+        for (id, url, stage) in pending {
+            if recover_delivery(&inbox, &stage, &id, &url).is_ok() {
+                candidates.insert(id, url);
+            }
         }
         worker.connect(&inbox, &candidates)?;
         self.inner.native.set(worker).map_err(|_| Error::Worker)
     }
+}
+
+/// A crash or incomplete container restore can leave one half of a delivery.
+/// Never mistake it for a finished request or let it suppress a new GET.
+fn recover_delivery(inbox: &Path, stage: &Path, id: &str, url: &str) -> Result<()> {
+    let receipt = inbox.join(format!("{id}.json"));
+    let body = inbox.join(format!("{id}.body"));
+    let read = |path: &Path| match std::fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    };
+    let meta = read(&receipt)?;
+    let file = read(&body)?;
+    if let (Some(meta), Some(file)) = (&meta, &file) {
+        if meta.is_file() && file.is_file() {
+            let result =
+                serde_json::from_reader::<_, Response>(store::open_regular_file(&receipt)?);
+            match result {
+                Ok(response)
+                    if matches!(
+                        response.validate(url, file.len()),
+                        Ok(_) | Err(Error::HttpStatus(_))
+                    ) =>
+                {
+                    return Ok(())
+                }
+                Err(error) if error.is_io() => return Err(error.into()),
+                _ => {}
+            }
+        }
+    }
+    if meta.is_some() {
+        std::fs::remove_file(receipt)?;
+    }
+    if let Some(file) = file {
+        // Only remove a verification link to this exact receipt. A different
+        // stage is owned by the HTTP worker and must remain untouched.
+        if file.is_file()
+            && read(stage)?.is_some_and(|s| s.is_file())
+            && same_file::is_same_file(stage, &body)?
+        {
+            std::fs::remove_file(stage)?;
+        }
+        std::fs::remove_file(body)?;
+    }
+    Ok(())
 }
 
 fn https(url: &str) -> bool {
@@ -92,6 +157,7 @@ fn eligible(record: &Record) -> bool {
     record.stage_directory.is_some()
         && record.remote.is_none()
         && record.validator.is_none()
+        && record.sequential_source.is_none()
         && !record.preserve_on_resume
         && !record.ready_to_publish
         && !record.removal_pending
@@ -130,7 +196,9 @@ impl Response {
             if value
                 .to_str()
                 .ok()
-                .and_then(|s| s.trim().parse::<u64>().ok())
+                .map(str::trim)
+                .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|s| s.parse::<u64>().ok())
                 != Some(size)
             {
                 return Err(Error::UnexpectedLength);
@@ -203,11 +271,21 @@ pub(super) async fn try_run<'a>(
         run.native = true;
     }
     let (send, mut events) = watch::channel(None);
+    let mut active = worker.foreground();
     worker.start(id, &previous.download.url, send)?;
+    // Unlike direct HTTP, background sessions can legitimately stay silent
+    // while iOS schedules the transfer or suspends our process. Reset the
+    // foreground read deadline whenever the scene returns or bytes advance.
+    let idle = tokio::time::sleep(crate::READ_TIMEOUT);
+    tokio::pin!(idle);
     let response = loop {
         tokio::select! {
             biased;
             _ = control.stop.cancelled() => return Err(Error::Stopped),
+            result = active.changed() => {
+                result.map_err(|_| Error::Worker)?;
+                idle.as_mut().reset(tokio::time::Instant::now() + crate::READ_TIMEOUT);
+            }
             result = events.changed() => {
                 result.map_err(|_| Error::Worker)?;
                 match events.borrow_and_update().clone() {
@@ -224,6 +302,9 @@ pub(super) async fn try_run<'a>(
                             queue.record_mut(index).download.total_bytes = Some(length);
                         }
                         let run = queue.running.get_mut(id).ok_or(Error::Stopped)?;
+                        if received != run.received {
+                            idle.as_mut().reset(tokio::time::Instant::now() + crate::READ_TIMEOUT);
+                        }
                         if received < run.received {
                             run.reset_progress(&[]);
                         }
@@ -232,6 +313,7 @@ pub(super) async fn try_run<'a>(
                     None => {}
                 }
             }
+            _ = &mut idle, if *active.borrow() => return Err(Error::Timeout),
         }
     };
     let size = tokio::task::spawn_blocking({
@@ -241,10 +323,14 @@ pub(super) async fn try_run<'a>(
     .await
     .map_err(|_| Error::Worker)??;
     let mut digests = response.validate(&previous.download.url, size)?;
-    digests.merge(&previous.digests)?;
+    // An earlier HTTP attempt may have seen a different representation at
+    // this URL. Only a linked verification stage proves we have the same body.
+    if linked {
+        digests.merge(&previous.digests)?;
+    }
     // The complete body is already on disk. Passing its length as a new
     // allocation would wrongly demand twice the free space.
-    engine.prepare_transfer(id, control, None, None, false, digests)?;
+    engine.prepare_transfer(id, control, crate::Body::Native, None, digests)?;
     if !linked {
         tokio::fs::hard_link(&body, &stage).await?;
     } else if !same_file::is_same_file(&body, &stage)? {
@@ -270,12 +356,16 @@ mod tests {
 
     #[derive(Default)]
     struct Session {
+        active: watch::Sender<bool>,
         inbox: Mutex<PathBuf>,
         candidates: Mutex<HashMap<String, String>>,
         events: Mutex<Option<watch::Sender<Option<Event>>>>,
         stopped: Mutex<Vec<String>>,
     }
     impl NativeWorker for Session {
+        fn foreground(&self) -> watch::Receiver<bool> {
+            self.active.subscribe()
+        }
         fn connect(&self, inbox: &Path, candidates: &HashMap<String, String>) -> Result<()> {
             *self.inbox.lock().unwrap() = inbox.to_owned();
             *self.candidates.lock().unwrap() = candidates.clone();
@@ -360,6 +450,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn previous_sequential_identity_stays_with_http() {
+        let temp = tempfile::tempdir().unwrap();
+        let (engine, _, id) = start(temp.path()).await;
+        let mut record = engine.queue().records()[0].clone();
+        assert!(eligible(&record));
+        record.sequential_source = Some(crate::model::ChecksumSource {
+            resource: URL.into(),
+            etag: "\"previous\"".into(),
+        });
+        assert!(!eligible(&record));
+        engine.pause(&id).unwrap();
+        wait(|| !engine.has_running_transfers()).await;
+    }
+
+    #[tokio::test]
     async fn applying_restrictions_immediately_releases_the_os_worker() {
         let temp = tempfile::tempdir().unwrap();
         let (engine, session, id) = start(temp.path()).await;
@@ -412,9 +517,15 @@ mod tests {
             // Copy only the durable queue to simulate an unclean stop and
             // container relocation while the daemon still has the task.
             std::fs::create_dir_all(after.path().join("state")).unwrap();
-            std::fs::copy(
-                before.path().join("state/queue.json"),
+            let mut journal: serde_json::Value = serde_json::from_slice(
+                &std::fs::read(before.path().join("state/queue.json")).unwrap(),
+            )
+            .unwrap();
+            // The previous attempt had a checksum, but no validator.
+            journal["downloads"][0]["digests"] = serde_json::json!({"sha256": vec![1u8; 32]});
+            std::fs::write(
                 after.path().join("state/queue.json"),
+                serde_json::to_vec(&journal).unwrap(),
             )
             .unwrap();
             first.pause(&id).unwrap();
@@ -449,6 +560,7 @@ mod tests {
             let file = after.path().join("files/Documents/report.pdf");
             let row = engine.download(&id).unwrap();
             if digest.contains("AAAA") {
+                assert_eq!(row.error, Some(Error::DigestMismatch.to_string()));
                 assert_eq!(row.state, DownloadState::Failed);
                 assert!(!file.exists());
             } else {
@@ -456,5 +568,127 @@ mod tests {
                 assert_eq!(std::fs::read(file).unwrap(), b"abc");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn stale_private_receipts_do_not_poison_recovery() {
+        let before = tempfile::tempdir().unwrap();
+        let (first, _, id) = start(before.path()).await;
+        let mut journal: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(before.path().join("state/queue.json")).unwrap())
+                .unwrap();
+        // Removing earlier jobs can leave a sparse queue with this row first.
+        let row = &mut journal["downloads"][0];
+        row["download"]["state"] = "queued".into();
+        row["resume_on_open"] = false.into();
+        row["queue_order"] = 42.into();
+        let journal = serde_json::to_vec(&journal).unwrap();
+        first.pause(&id).unwrap();
+        wait(|| !first.has_running_transfers()).await;
+        let good = serde_json::to_vec(&serde_json::json!({
+            "status": 200, "original": URL, "url": URL, "headers": {"Content-Length": "3"}
+        }))
+        .unwrap();
+        for (receipt, contents, keep) in [
+            (good.as_slice(), None, false),
+            (b"{".as_slice(), Some(b"abc".as_slice()), false),
+            (good.as_slice(), Some(b"ab".as_slice()), false),
+            (good.as_slice(), Some(b"abc".as_slice()), true),
+        ] {
+            let after = tempfile::tempdir().unwrap();
+            let state = after.path().join("state");
+            let inbox = state.join("downloads/background");
+            std::fs::create_dir_all(&inbox).unwrap();
+            std::fs::write(state.join("queue.json"), &journal).unwrap();
+            let meta = inbox.join(format!("{id}.json"));
+            let body = inbox.join(format!("{id}.body"));
+            std::fs::write(&meta, receipt).unwrap();
+            if let Some(contents) = contents {
+                std::fs::write(&body, contents).unwrap();
+            }
+            let stage = state
+                .join("downloads")
+                .join(format!(".bododownload-{id}.part"));
+            if body.exists() {
+                std::fs::hard_link(&body, &stage).unwrap();
+            } else {
+                std::fs::write(&stage, b"private stage").unwrap();
+            }
+            let engine = open(after.path());
+            let session = Arc::new(Session::default());
+            engine.set_native_worker(session.clone()).unwrap();
+            assert_eq!(stage.exists(), keep || contents.is_none());
+            assert_eq!(meta.exists(), keep);
+            assert_eq!(body.exists(), keep);
+            assert!(session.candidates.lock().unwrap().contains_key(&id));
+        }
+    }
+
+    #[test]
+    fn invalid_signed_content_length_never_validates_as_an_unsigned_size() {
+        let mut res = response();
+        res.headers.insert("Content-Length".into(), "+3".into());
+        assert!(matches!(res.validate(URL, 3), Err(Error::UnexpectedLength)));
+    }
+
+    #[tokio::test]
+    async fn foreground_timeout_excludes_suspension_and_resets_on_progress() {
+        let temp = tempfile::tempdir().unwrap();
+        let (engine, session, id) = start(temp.path()).await;
+        tokio::time::pause();
+        tokio::time::advance(crate::READ_TIMEOUT * 8).await;
+        assert!(engine.has_running_transfers());
+        session.active.send_replace(true);
+        tokio::task::yield_now().await;
+        tokio::time::advance(crate::READ_TIMEOUT - Duration::from_secs(1)).await;
+        session
+            .events
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .send(Some(Event::Progress {
+                received: 1,
+                total: Some(3),
+            }))
+            .unwrap();
+        wait(|| engine.download(&id).unwrap().bytes_written == 1).await;
+        tokio::time::advance(Duration::from_secs(2)).await;
+        assert!(engine.has_running_transfers());
+        session.active.send_replace(false);
+        tokio::task::yield_now().await;
+        tokio::time::advance(crate::READ_TIMEOUT * 8).await;
+        assert!(engine.has_running_transfers());
+        session.active.send_replace(true);
+        tokio::task::yield_now().await;
+        tokio::time::advance(crate::READ_TIMEOUT + Duration::from_secs(1)).await;
+        wait(|| !engine.has_running_transfers()).await;
+        assert_eq!(
+            engine.download(&id).unwrap().error,
+            Some(Error::Timeout.to_string())
+        );
+        assert_eq!(session.stopped.lock().unwrap().as_slice(), &[id]);
+    }
+
+    #[tokio::test]
+    async fn canceled_attempt_cannot_publish_or_receive_a_late_completion() {
+        let temp = tempfile::tempdir().unwrap();
+        let (engine, session, id) = start(temp.path()).await;
+        let old = session.events.lock().unwrap().clone().unwrap();
+        engine.pause(&id).unwrap();
+        wait(|| !engine.has_running_transfers()).await;
+        engine.resume(&id).unwrap();
+        wait(|| session.events.lock().unwrap().is_some()).await;
+        assert!(old.send(Some(Event::Complete(response()))).is_err());
+        let current = session.events.lock().unwrap().clone().unwrap();
+        engine.cancel(&id).unwrap();
+        wait(|| !engine.has_running_transfers()).await;
+        assert!(current.send(Some(Event::Complete(response()))).is_err());
+        assert_eq!(engine.download(&id).unwrap().state, DownloadState::Canceled);
+        assert!(!temp.path().join("files/Documents/report.pdf").exists());
+        drop(engine);
+        let again = open(temp.path());
+        again.set_native_worker(session.clone()).unwrap();
+        assert!(session.candidates.lock().unwrap().is_empty());
     }
 }

@@ -33,6 +33,20 @@ static BodoMenu *owner;
 - (void)reopen:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
     bodo_action("open","");
 }
+// Slint installs a new application menu on first window activation. Route
+// its Quit item through the same checkpoint path as the status menu.
+- (void)connectQuit {
+    for (NSMenuItem *item in NSApp.mainMenu.itemArray.firstObject.submenu.itemArray) {
+        if (item.action == @selector(terminate:)) {
+            item.target = self;
+            item.action = @selector(invoke:);
+            item.representedObject = @"quit";
+        }
+    }
+}
+- (void)windowBecameKey:(NSNotification *)notification {
+    dispatch_async(dispatch_get_main_queue(), ^{ [self connectQuit]; });
+}
 - (void)install:(NSData *)svg {
     self.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
     NSImage *image = [[NSImage alloc] initWithData:svg];
@@ -55,13 +69,9 @@ static BodoMenu *owner;
     [self item:@"Open BodoDownload" action:@"open" menu:menu];
     [self item:@"Quit BodoDownload" action:@"quit" menu:menu];
     self.status.menu = menu;
-    for (NSMenuItem *item in NSApp.mainMenu.itemArray.firstObject.submenu.itemArray) {
-        if (item.action == @selector(terminate:)) {
-            item.target = self;
-            item.action = @selector(invoke:);
-            item.representedObject = @"quit";
-        }
-    }
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowBecameKey:)
+        name:NSWindowDidBecomeKeyNotification object:nil];
+    [self windowBecameKey:nil];
     [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(reopen:reply:)
         forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
 }

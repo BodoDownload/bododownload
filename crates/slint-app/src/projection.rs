@@ -94,6 +94,10 @@ fn host(d: &Download) -> String {
         .unwrap_or_default()
 }
 
+pub(crate) fn needs_fresh_link(d: &Download) -> bool {
+    d.state == State::Failed && d.error_code == Some(DownloadErrorCode::LinkRefreshRequired)
+}
+
 pub fn transfer(d: &Download, selected: bool) -> Transfer {
     transfer_at(
         d,
@@ -134,11 +138,7 @@ fn transfer_at(
         })
     };
     let error = d.error.as_deref().unwrap_or("The download stopped.");
-    let expired = d.state == State::Failed
-        && (d.error_code == Some(DownloadErrorCode::LinkRefreshRequired)
-            || ["401", "403", "404", "410"]
-                .iter()
-                .any(|code| error.contains(&format!("HTTP {code}"))));
+    let expired = needs_fresh_link(d);
     let remaining = if d.speed_bps > 0 && d.total_bytes.is_some() {
         eta(left(d) as f64 / d.speed_bps as f64)
     } else {
@@ -368,11 +368,8 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
         } else if seconds < 3600. {
             (seconds / 60.).ceil().to_string()
         } else {
-            format!(
-                "{}:{:02}",
-                (seconds / 3600.).floor(),
-                (seconds % 3600. / 60.).round()
-            )
+            let minutes = (seconds / 60.).round() as u64;
+            format!("{}:{:02}", minutes / 60, minutes % 60)
         };
         let em = number.len() as f32 * 0.6 + 0.85;
         (number, em)
@@ -560,6 +557,30 @@ mod tests {
         assert_eq!(
             ids(&project(&items, Settings::default(), &view)),
             ["x", "z"]
+        );
+    }
+
+    #[test]
+    fn queue_eta_carries_rounded_minutes_into_the_next_hour() {
+        let item = Download {
+            id: "1".into(),
+            url: "https://example.invalid/file".into(),
+            file_name: "file.zip".into(),
+            directory: "/files".into(),
+            state: State::Downloading,
+            bytes_written: 0,
+            total_bytes: Some(7199),
+            speed_bps: 1,
+            connections: 1,
+            error: None,
+            error_code: None,
+            added_at_ms: None,
+            completed_at_ms: None,
+            segments: vec![],
+        };
+        assert_eq!(
+            project(&[item], Settings::default(), &View::default()).headline,
+            "2:00"
         );
     }
 

@@ -164,10 +164,48 @@ async fn paired_computer_fetches_only_the_gap_and_leaves_the_phone_paused() {
         computer.download(&remote.id).unwrap().segments,
         before.segments
     );
-    assert_eq!(
-        remote.id,
-        peer.send_handoff(&phone, &item.id).await.unwrap().id
-    );
+    // The receiver may already have committed when the connection carrying
+    // its answer drops. A retry must not depend on a still-live source.
+    origin
+        .changed
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let retry = peer
+        .send_handoff(&phone, &item.id)
+        .await
+        .expect("an acknowledged upload must not re-probe a changed URL");
+    assert_eq!(remote.id, retry.id);
+    origin
+        .changed
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    // Even if that first reservation consumed the last space, no second
+    // reservation or duplicate body should be needed.
+    let replay = computer
+        .receive_handoff(&header[..], &destination, u64::MAX, &peer.peer_id)
+        .await
+        .expect("committed retries must require only metadata");
+    assert_eq!(remote.id, replay.id);
+    let metadata = &header[4..];
+    assert!(computer
+        .handoff_status(metadata, "different")
+        .unwrap()
+        .is_none());
+    let original: serde_json::Value = serde_json::from_slice(metadata).unwrap();
+    let mut conflicting = original.clone();
+    conflicting["name"] = "other.zip".into();
+    assert!(matches!(
+        computer.handoff_status(&serde_json::to_vec(&conflicting).unwrap(), &peer.peer_id),
+        Err(bododownload_engine::Error::RemoteRequestConflict)
+    ));
+    let mut malformed = original;
+    malformed["segments"][0]["written"] = u64::MAX.into();
+    assert!(matches!(
+        computer.handoff_status(&serde_json::to_vec(&malformed).unwrap(), &peer.peer_id),
+        Err(bododownload_engine::Error::InvalidStage)
+    ));
+    assert!(computer
+        .receive_handoff(&header[..], &destination, u64::MAX, "different")
+        .await
+        .is_err());
     assert_eq!(computer.list().len(), 1);
     computer.set_queue_held(false).unwrap();
     until(|| computer.download(&remote.id).unwrap().state == DownloadState::Completed).await;
@@ -180,6 +218,10 @@ async fn paired_computer_fetches_only_the_gap_and_leaves_the_phone_paused() {
         destination.canonicalize().unwrap().join("Archives")
     );
     assert!(std::fs::read(path).unwrap() == contents(0, SIZE));
-    host.stop().await.unwrap();
     fixture.abort();
+    let after_completion = peer.send_handoff(&phone, &item.id).await.unwrap();
+    assert_eq!(after_completion.id, remote.id);
+    assert_eq!(after_completion.state, DownloadState::Completed);
+    assert_eq!(computer.list().len(), 1);
+    host.stop().await.unwrap();
 }

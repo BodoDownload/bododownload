@@ -1,4 +1,4 @@
-mod filename;
+pub(crate) mod filename;
 pub(super) mod preview;
 #[cfg(test)]
 mod session_tests;
@@ -6,7 +6,7 @@ mod session_tests;
 use crate::integrity::Digests;
 use crate::model::{Record, Validator};
 use crate::store::{stage_path, sync_directory_async};
-use crate::{Control, Engine, Error, LinkProbe, Result, Segment};
+use crate::{Body, Control, Engine, Error, LinkProbe, Result, Segment};
 use bytes::Bytes;
 use reqwest::header::{
     ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, RANGE, RETRY_AFTER,
@@ -219,7 +219,7 @@ pub(crate) async fn probe_link(engine: &Engine, url: &Url) -> Result<LinkProbe> 
 fn probe_total_bytes(response: &Response) -> Result<Option<u64>> {
     match response.status() {
         StatusCode::OK => {
-            check_encoding(response)?;
+            check_full_body(response)?;
             Ok(response.content_length())
         }
         StatusCode::PARTIAL_CONTENT => {
@@ -377,6 +377,9 @@ fn durable_stage_size(record: &Record, length: u64) -> Result<u64> {
 }
 
 pub(crate) fn checkpoint_size(segments: &[Segment], expected: u64, length: u64) -> Result<u64> {
+    if segments.len() > crate::model::MAX_STORED_SEGMENTS {
+        return Err(Error::InvalidStage);
+    }
     let mut previous_end = 0;
     let mut required = 0;
     let mut written = 0;
@@ -502,23 +505,21 @@ async fn run_with_probe(
         }
         true
     } else {
-        let required = previous
-            .download
-            .segments
-            .iter()
-            .filter(|segment| segment.written > 0)
-            .map(|segment| segment.start + segment.written)
-            .max()
-            .unwrap_or(0);
+        // A damaged journal can have the expected byte count but overlap
+        // ranges or leave gaps. Validate the layout before trusting offsets.
         previous.validator.as_ref() == Some(&validator)
-            && old_stage.is_some_and(|size| size >= required)
+            && durable_stage_size(previous, validator.length).is_ok_and(|required| {
+                old_stage.is_some_and(|size| (required..=validator.length).contains(&size))
+            })
     };
     let record = engine.prepare_transfer(
         id,
         control,
-        Some(validator.clone()),
+        Body::Ranges {
+            validator: validator.clone(),
+            has_stage: preserve,
+        },
         Some(validator.length),
-        preserve,
         digests,
     )?;
 
@@ -568,7 +569,12 @@ async fn transfer_sequential(
             let stage_exists = inspect_stage(stage).await?.is_some();
             // A full-body retry has no validated offsets. Record fresh progress before replacing it.
             let digests = Digests::from_headers(response.response.headers(), true)?;
-            let record = engine.prepare_transfer(id, control, None, length, false, digests)?;
+            let source = strong_etag(&response.response).map(|etag| crate::model::ChecksumSource {
+                resource: response.response.url().to_string(),
+                etag,
+            });
+            let record =
+                engine.prepare_transfer(id, control, Body::Sequential(source), length, digests)?;
             let file = open_stage(stage, stage_exists, true, &control.stop).await?;
             let _active = ActiveStream::new(engine, id);
             let file = Arc::new(file.into_std().await);
@@ -710,7 +716,7 @@ async fn probe_once(
             Err(Error::ReplacementMismatch)
         }
         StatusCode::OK => {
-            check_encoding(&response.response)?;
+            check_full_body(&response.response)?;
             Ok(Probe::Sequential(Box::new(response)))
         }
         StatusCode::PARTIAL_CONTENT => {
@@ -762,7 +768,7 @@ async fn get_sequential(engine: &Engine, url: &Url, stop: &CancellationToken) ->
     if response.response.status() != StatusCode::OK {
         return Err(status_error(&response.response));
     }
-    check_encoding(&response.response)?;
+    check_full_body(&response.response)?;
     Ok(response)
 }
 
@@ -1207,12 +1213,17 @@ async fn get_range(
     match response.response.status() {
         StatusCode::PARTIAL_CONTENT => {}
         StatusCode::OK => {
-            check_encoding(&response.response)?;
-            if response.response.url().as_str() != validator.resource
-                || (response.response.headers().contains_key(ETAG)
-                    && strong_etag(&response.response).as_deref() != Some(&validator.etag))
-            {
+            check_full_body(&response.response)?;
+            if response.response.url().as_str() != validator.resource {
                 return Err(Error::InvalidRange);
+            }
+            if response.response.headers().contains_key(ETAG) {
+                if strong_etag(&response.response).as_deref() != Some(&validator.etag) {
+                    return Err(Error::InvalidRange);
+                }
+                // The server ignored If-Range but confirmed the same entity.
+                // Preserve its claim for the subsequent whole-body request.
+                remember_digests(engine, worker, &response.response, true)?;
             }
             return Err(Error::RangeIgnored);
         }
@@ -1238,24 +1249,36 @@ async fn get_range(
     {
         return Err(Error::InvalidRange);
     }
-    if let Some(worker) = worker {
-        // Some origins advertise the checksum only on the data responses.
-        let digests = Digests::from_headers(
-            response.response.headers(),
-            start == 0 && end == validator.length,
-        )?;
-        if !digests.is_empty() {
-            let mut queue = engine.queue();
-            let index = queue.index(worker.id)?;
-            let current = &queue.records()[index].digests;
-            let mut merged = current.clone();
-            merged.merge(&digests)?;
-            if &merged != current {
-                engine.update(&mut queue, index, |record| record.digests = merged)?;
-            }
-        }
-    }
+    remember_digests(
+        engine,
+        worker,
+        &response.response,
+        start == 0 && end == validator.length,
+    )?;
     Ok(response)
+}
+
+fn remember_digests(
+    engine: &Engine,
+    worker: Option<RangeWorker<'_>>,
+    response: &Response,
+    full_body: bool,
+) -> Result<()> {
+    // Some origins advertise the checksum only on the data responses.
+    let Some(worker) = worker else { return Ok(()) };
+    let digests = Digests::from_headers(response.headers(), full_body)?;
+    if digests.is_empty() {
+        return Ok(());
+    }
+    let mut queue = engine.queue();
+    let index = queue.index(worker.id)?;
+    let current = &queue.records()[index].digests;
+    let mut merged = current.clone();
+    merged.merge(&digests)?;
+    if &merged != current {
+        engine.update(&mut queue, index, |record| record.digests = merged)?;
+    }
+    Ok(())
 }
 
 struct Progress<'a> {
@@ -1558,6 +1581,15 @@ fn strong_etag(response: &Response) -> Option<String> {
         return None;
     }
     Some(value.to_owned())
+}
+
+fn check_full_body(response: &Response) -> Result<()> {
+    // A broken origin may label a one-byte probe response 200 instead
+    // of 206. Never publish its Content-Length as the whole file.
+    if response.headers().contains_key(CONTENT_RANGE) {
+        return Err(Error::InvalidRange);
+    }
+    check_encoding(response)
 }
 
 fn check_encoding(response: &Response) -> Result<()> {

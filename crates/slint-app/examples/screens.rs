@@ -173,7 +173,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.set_menu_x(720.);
         s.set_menu_y(485.);
         s.set_commands(
-            bododownload_slint::commands::actions(item, &page.rows, phone, phone)
+            bododownload_slint::commands::actions(item, &page.rows, phone, phone, true)
                 .as_slice()
                 .into(),
         );

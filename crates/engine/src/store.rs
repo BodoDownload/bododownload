@@ -1,6 +1,6 @@
 use crate::{
-    model::PublicationIdentity, model::Record, valid_file_name, DownloadState, Error, Result,
-    Settings,
+    model::PublicationIdentity, model::Record, valid_file_name, DownloadErrorCode, DownloadState,
+    Error, Result, Settings,
 };
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -149,12 +149,23 @@ impl Store {
                 record.queue_order = None;
                 record.download.error_code = None;
                 changed = true;
-            } else if record.download.error_code.is_some()
-                && (record.download.state != DownloadState::Failed
-                    || !record.can_replace_source()
-                    || !crate::http::has_reusable_stage(record))
+            } else if record.download.error_code == Some(DownloadErrorCode::LinkRefreshRequired) {
+                if record.download.state != DownloadState::Failed || !record.can_refresh_source() {
+                    record.download.error_code = None;
+                    changed = true;
+                }
+            } else if record.download.state == DownloadState::Failed
+                && record.download.error_code.is_none()
+                && record.download.error.as_ref().is_some_and(|message| {
+                    [401, 403, 404, 410]
+                        .into_iter()
+                        .any(|code| *message == Error::HttpStatus(code).to_string())
+                })
+                && record.can_refresh_source()
             {
-                record.download.error_code = None;
+                // Older queues only tagged expired links after the first
+                // durable range. Upgrade their exact HTTP errors on load.
+                record.download.error_code = Some(DownloadErrorCode::LinkRefreshRequired);
                 changed = true;
             }
         }
@@ -260,7 +271,7 @@ impl Store {
             Ok(file) => {
                 let mut rules =
                     serde_json::from_reader::<_, Vec<crate::FolderRule>>(BufReader::new(file))?;
-                crate::folders::validate(&mut rules)?;
+                crate::folders::validate(&mut rules, |_| true)?;
                 Ok(rules)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -569,6 +580,7 @@ mod tests {
             remote: None,
             validator: None,
             digests: Default::default(),
+            sequential_source: None,
             preserve_on_resume: false,
             stage_directory: None,
             ready_to_publish: true,

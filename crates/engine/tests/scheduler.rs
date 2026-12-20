@@ -376,3 +376,89 @@ async fn exhausted_http_retries_free_the_slot_and_reconnect_skips_the_cooldown()
     retry.finish.send(()).unwrap();
     wait_for_state(&engine, &first, DownloadState::Completed).await;
 }
+
+#[tokio::test]
+async fn a_full_queue_respects_manual_stops_when_the_connection_flaps_and_the_app_restarts() {
+    const SLOTS: usize = 20;
+    let mut origin = Origin::start().await;
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let engine = Engine::open(state.clone()).unwrap();
+    engine.set_max_active(SLOTS).unwrap();
+    engine
+        .set_transfer_policy(TransferPolicy {
+            wifi_only: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let mut ids = vec![];
+    for n in 0..SLOTS + 4 {
+        ids.push(origin.add(&engine, scratch.path(), &n.to_string()).await);
+    }
+    let connected = Conditions {
+        online: Some(true),
+        wifi: Some(true),
+        ..Default::default()
+    };
+    let disconnected = Conditions {
+        online: Some(false),
+        wifi: Some(false),
+        ..Default::default()
+    };
+    engine.set_conditions(connected).unwrap();
+    let mut pending = vec![];
+    for _ in 0..SLOTS {
+        pending.push(origin.next().await);
+    }
+    for id in &ids[..SLOTS] {
+        wait_for_state(&engine, id, DownloadState::Downloading).await;
+    }
+    // Reconnect before the first cancellation has drained, then go offline again.
+    engine.set_conditions(disconnected).unwrap();
+    engine.set_conditions(connected).unwrap();
+    engine.set_conditions(disconnected).unwrap();
+    let (groups, remainder) = ids.as_chunks::<3>();
+    assert!(remainder.is_empty());
+    for [paused, canceled, _] in groups {
+        engine.pause(paused).unwrap();
+        engine.cancel(canceled).unwrap();
+    }
+    drop(pending);
+    timeout(Duration::from_secs(5), async {
+        while engine.has_running_transfers() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    origin.assert_quiet().await;
+    drop(engine);
+
+    let engine = Engine::open(state).unwrap();
+    engine.start_queued().unwrap();
+    origin.assert_quiet().await;
+    engine.set_conditions(connected).unwrap();
+    let mut expected: std::collections::HashSet<_> =
+        (2..ids.len()).step_by(3).map(|n| format!("/{n}")).collect();
+    while !expected.is_empty() {
+        let incoming = origin.next().await;
+        assert!(
+            expected.remove(&incoming.path),
+            "unexpected request: {}",
+            incoming.path
+        );
+        incoming.finish.send(()).unwrap();
+    }
+    for [paused, canceled, resumed] in groups {
+        assert_eq!(
+            engine.download(paused).unwrap().state,
+            DownloadState::Paused
+        );
+        assert_eq!(
+            engine.download(canceled).unwrap().state,
+            DownloadState::Canceled
+        );
+        wait_for_state(&engine, resumed, DownloadState::Completed).await;
+    }
+    origin.assert_quiet().await;
+}

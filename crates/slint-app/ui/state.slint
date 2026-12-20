@@ -50,6 +50,7 @@ export global Session {
     callback pending-action(string,string);
     callback check-link(bool);
     callback request-quit();
+    callback finish-removal() -> bool;
     callback browser(string);
     in-out property <bool> compact;
     in-out property <bool> more-options;
@@ -133,6 +134,11 @@ export global Session {
     in-out property <bool> selected-resume;
     in-out property <bool> pausable;
     in-out property <bool> resumable;
+    out property <string> bulk-action: root.pausable ? "pause-all" : root.resumable ? "resume-paused" : "";
+    out property <bool> has-bulk-action: root.bulk-action != "";
+    // A removed button receives no hover-exit event. Clear its old tooltip
+    // when the queue switches actions or finishes.
+    changed bulk-action => { root.tooltip = ""; }
     in-out property <int> active;
     in-out property <int> limit;
     in-out property <float> speed-limit;
@@ -142,6 +148,7 @@ export global Session {
     in-out property <string> destination;
     in-out property <string> default-dir;
     in-out property <string> link;
+    in-out property <string> replacement-link;
     in-out property <string> filename;
     in-out property <int> streams;
     in-out property <bool> busy;

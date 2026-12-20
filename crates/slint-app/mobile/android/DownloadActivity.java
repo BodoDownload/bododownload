@@ -170,7 +170,10 @@ public final class DownloadActivity extends NativeActivity {
                     boolean active = "yes".equals(value);
                     TransferService.update(this, active);
                     if (active && !asked && Build.VERSION.SDK_INT >= 33 &&
-                        checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+                        checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0 &&
+                        !shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS")) {
+                        // An earlier denial survives activity recreation. Do not
+                        // ask again just because a transfer was resumed.
                         asked = true;
                         requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 103);
                     }

@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt};
 
 const CHUNK: usize = 256 * 1024;
-const MAX_METADATA: usize = 128 * 1024;
+pub const MAX_METADATA: usize = 128 * 1024;
 
 /// Do not serialize engine records. In particular, local paths, peer IDs, and
 /// final redirect URLs (which often carry temporary credentials) stay local.
@@ -24,6 +24,31 @@ struct Manifest {
     segments: Vec<Segment>,
     #[serde(default)]
     digests: Digests,
+}
+
+impl Manifest {
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        if bytes.is_empty() || bytes.len() > MAX_METADATA {
+            return Err(Error::InvalidStage);
+        }
+        let mut manifest: Self = serde_json::from_slice(bytes).map_err(|_| Error::InvalidStage)?;
+        if manifest.segments.len() > model::MAX_STORED_SEGMENTS
+            || manifest.written >= manifest.length
+            || manifest.length > i64::MAX as u64
+            || !valid_file_name(&manifest.name)
+        {
+            return Err(Error::InvalidStage);
+        }
+        manifest.source_id = Uuid::parse_str(&manifest.source_id)
+            .map_err(|_| Error::InvalidStage)?
+            .to_string();
+        http::checkpoint_size(&manifest.segments, manifest.written, manifest.length)?;
+        Ok(manifest)
+    }
+
+    fn request_id(&self) -> String {
+        format!("handoff-{}", self.source_id)
+    }
 }
 
 fn entity(validator: &Validator) -> [u8; 32] {
@@ -67,6 +92,15 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
+    /// A retry can ask for its receipt without streaming the saved ranges.
+    /// Only available before the first call to next_chunk.
+    pub fn metadata(&self) -> Result<Bytes> {
+        self.header
+            .as_ref()
+            .map(|h| h.slice(4..))
+            .ok_or(Error::InvalidStage)
+    }
+
     /// A length-prefixed manifest, then the saved prefix of each segment in
     /// order. Nothing from preallocation gaps or uncheckpointed tails is sent.
     pub async fn next_chunk(&mut self) -> Result<Option<Bytes>> {
@@ -158,6 +192,44 @@ impl Engine {
         })
     }
 
+    /// Return only this peer's previous admission. A lost reply must not cost
+    /// a second upload, free-space reservation, or access to an expired link.
+    pub fn handoff_status(&self, metadata: &[u8], peer_id: &str) -> Result<Option<Download>> {
+        let manifest = Manifest::parse(metadata)?;
+        let url = parse_url(&manifest.url)?;
+        self.previous_handoff(&manifest, &url, peer_id)
+    }
+
+    fn previous_handoff(
+        &self,
+        manifest: &Manifest,
+        url: &Url,
+        peer_id: &str,
+    ) -> Result<Option<Download>> {
+        let key = manifest.request_id();
+        let queue = self.queue();
+        for record in queue.records() {
+            let Some(remote) = &record.remote else {
+                continue;
+            };
+            if remote.peer_id != peer_id || remote.request_id != key {
+                continue;
+            }
+            if record.download.url != url.as_str()
+                || remote.file_name.as_deref() != Some(manifest.name.trim())
+                || record.expected_length != Some(manifest.length)
+                || record
+                    .validator
+                    .as_ref()
+                    .is_some_and(|v| entity(v) != manifest.entity)
+            {
+                return Err(Error::RemoteRequestConflict);
+            }
+            return Ok(Some(queue.snapshot(queue.index(&record.download.id)?)));
+        }
+        Ok(None)
+    }
+
     /// Consume an authenticated peer's explicit upload. Do not publish a queue
     /// row until the header, origin validator and exact body have all succeeded.
     pub async fn receive_handoff(
@@ -177,21 +249,15 @@ impl Engine {
             }
             let mut bytes = vec![0; n];
             input.read_exact(&mut bytes).await?;
-            serde_json::from_slice(&bytes).map_err(|_| Error::InvalidStage)
+            Manifest::parse(&bytes)
         })
         .await
         .map_err(|_| Error::Timeout)??;
-        if manifest.segments.len() > model::MAX_STORED_SEGMENTS
-            || manifest.written >= manifest.length
-            || manifest.length > i64::MAX as u64
-            || Uuid::parse_str(&manifest.source_id).is_err()
-            || !valid_file_name(&manifest.name)
-        {
-            return Err(Error::InvalidStage);
-        }
-        http::checkpoint_size(&manifest.segments, manifest.written, manifest.length)?;
         let url = parse_url(&manifest.url)?;
-        let request_id = format!("handoff-{}", manifest.source_id);
+        if let Some(download) = self.previous_handoff(&manifest, &url, peer_id)? {
+            return Ok(download);
+        }
+        let request_id = manifest.request_id();
         let directory = directory.canonicalize()?;
         let available = self.available_remote_space(&directory, reserve_bytes)?;
         if manifest.length > available {

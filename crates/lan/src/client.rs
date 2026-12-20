@@ -90,7 +90,14 @@ pub async fn pair_with_return(
     Ok(PairedDevice {
         local_peer_id,
         address: invite.address,
-        certificate_ip: invite.certificate_ip,
+        // Save the SAN used for the successful TLS handshake. Re-pairing
+        // an existing pin must not replace it with unverified code metadata.
+        certificate_ip: match previous {
+            Some(device) => device.certificate_ip.or_else(|| {
+                (device.address.ip() != invite.address.ip()).then_some(*device.address.ip())
+            }),
+            None => invite.certificate_ip,
+        },
         certificate: invite.certificate,
         peer_id: response.peer_id,
         token: response.token,
@@ -195,6 +202,18 @@ impl PairedDevice {
         // reqwest starts its response timer when the request starts. Uploads
         // may last much longer than control requests. Watch for stalls instead.
         let client = Client::with_timeout(self, crate::HANDOFF_TIMEOUT)?;
+        // A previous upload may have committed before its connection dropped.
+        // Older hosts have no receipt endpoint and still accept a single POST.
+        let status = client
+            .request(Method::POST, "/v1/handoff/status")
+            .header(ACCEPT, "application/json")
+            .timeout(JSON_TIMEOUT)
+            .body(source.metadata()?)
+            .send()
+            .await?;
+        if let Some(download) = handoff_receipt(status).await? {
+            return Ok(download);
+        }
         let (progress, mut observed) = tokio::sync::watch::channel(());
         let chunks =
             futures_util::stream::try_unfold((source, progress), |(mut source, progress)| async {
@@ -219,13 +238,18 @@ impl PairedDevice {
                 }
             }
         };
-        tokio::time::timeout(JSON_TIMEOUT, async {
-            let response = check_status(response).await?;
-            Ok(serde_json::from_slice(&read_json_body(response).await?)?)
-        })
-        .await
-        .map_err(|_| LanError::Unavailable)?
+        tokio::time::timeout(JSON_TIMEOUT, decode_json(response))
+            .await
+            .map_err(|_| LanError::Unavailable)?
     }
+}
+
+#[cfg(feature = "host")]
+async fn handoff_receipt(response: Response) -> Result<Option<RemoteDownload>, LanError> {
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    decode_json(response).await
 }
 
 fn transport(
@@ -282,6 +306,10 @@ async fn send_json<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, La
         .timeout(JSON_TIMEOUT)
         .send()
         .await?;
+    decode_json(response).await
+}
+
+async fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T, LanError> {
     let response = check_status(response).await?;
     Ok(serde_json::from_slice(&read_json_body(response).await?)?)
 }
@@ -479,6 +507,28 @@ mod tests {
         }
         assert!(check_id("AZ_12-89").is_ok());
         assert!(validate_token("token\r\nsecond-header").is_err());
+    }
+
+    #[cfg(feature = "host")]
+    #[tokio::test]
+    async fn receipt_falls_back_for_legacy_hosts_but_propagates_access_errors() {
+        let response = |status, body: &'static str| {
+            axum::http::Response::builder()
+                .status(status)
+                .body(body)
+                .unwrap()
+                .into()
+        };
+        assert!(handoff_receipt(response(404, "")).await.unwrap().is_none());
+        assert!(handoff_receipt(response(200, "null"))
+            .await
+            .unwrap()
+            .is_none());
+        let denied = response(401, r#"{"code":"unauthorized","message":"Access revoked"}"#);
+        assert!(
+            matches!(handoff_receipt(denied).await, Err(LanError::Remote(e)) if e.code == "unauthorized")
+        );
+        assert!(handoff_receipt(response(200, "bad data")).await.is_err());
     }
 
     #[tokio::test]

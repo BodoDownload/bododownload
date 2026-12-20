@@ -13,7 +13,8 @@ component FormLabel inherits Label {
 struct LinkSummary { name: string, kind: string, note: string }
 
 component NewDownload inherits Rectangle {
-    private property <bool> refresh: Session.panel == "Use a fresh link";
+    in-out property <string> link;
+    in property <bool> refresh;
     private property <bool> expanded;
     height: submit.y + submit.height;
     FormLabel { y: 0; text: "Download URL"; }
@@ -21,15 +22,15 @@ component NewDownload inherits Rectangle {
     function focus-empty-link() {
         // Prefilled shares are ready to review. Don't start a composing
         // session or cover the download options until the user edits the URL.
-        if (root.entering && Session.link == "") { url.focus(); }
+        if (root.entering && root.link == "") { url.focus(); }
     }
     changed entering => { if (entering) { root.expanded = false; root.focus-empty-link(); } }
     init => { root.focus-empty-link(); }
-    url := Field { x: 0; y: 24px; width: parent.width - 52px; value <=> Session.link; hint: "https://example.com/file.zip";
+    url := Field { x: 0; y: 24px; width: parent.width - 52px; value <=> root.link; hint: "https://example.com/file.zip";
         submitted => { Session.submit(); } }
     Action { y: 24px; x: parent.width - 44px; height: 44px; icon: Icons.clipboard; icon-size: 20px;
         label: "Paste link"; base: Flow.fill; clicked => { url.paste-link(); } }
-    private property <string> checked-link: url.composing ? "" : Session.link + "|" + Session.target;
+    private property <string> checked-link: url.composing || refresh ? "" : root.link + "|" + Session.target;
     changed checked-link => { Session.check-link(url.composing); }
     private property <LinkSummary> current: {
         name: Session.preview-name, kind: Session.preview-kind, note: Session.preview-note
@@ -93,7 +94,7 @@ component NewDownload inherits Rectangle {
         y: root.refresh ? 96px : more.y + 60px + options.height;
         width: Flow.phone ? parent.width : Session.target == "" ? 176px : parent.width - 124px; x: parent.width - self.width;
         height: Flow.phone ? 52px : 44px; base: Flow.t.chrome; tint: Flow.t.on-chrome;
-        hoverable: false; caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(Session.link) ? "Review links" : "Start download";
+        hoverable: false; caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(root.link) ? "Review links" : "Start download";
         enabled: !Session.busy;
         clicked => { Session.submit(); }
     }
@@ -290,7 +291,8 @@ export component Panels inherits Rectangle {
                 if Session.panel == "Remove device?": RemovePeer {}
                 if Session.panel == "Details": Details {}
                 if Session.panel == "Delete downloads?": Confirm {}
-                if Session.panel == "New download" || Session.panel == "Use a fresh link": NewDownload {}
+                if Session.panel == "New download": NewDownload { link <=> Session.link; }
+                if Session.panel == "Use a fresh link": NewDownload { link <=> Session.replacement-link; refresh: true; }
             }
         }
         if root.visible && (root.drawer || Session.panel == "New download"): SettingsSheet { inset: panel.pad; }

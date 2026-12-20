@@ -12,12 +12,15 @@ pub(super) fn suggest(headers: &HeaderMap, url: &Url) -> String {
         }
         disposition_name(header.to_str().ok()?)
     });
-    name.or_else(|| {
-        let component = url.path_segments()?.next_back()?;
-        let decoded = percent_decode_str(component).decode_utf8().ok()?;
-        checked_name(&decoded)
-    })
-    .unwrap_or_else(|| "download".to_owned())
+    name.unwrap_or_else(|| from_url(url))
+}
+
+pub(crate) fn from_url(url: &Url) -> String {
+    url.path_segments()
+        .and_then(|mut parts| parts.next_back())
+        .and_then(|component| percent_decode_str(component).decode_utf8().ok())
+        .and_then(|decoded| checked_name(&decoded))
+        .unwrap_or_else(|| "download".to_owned())
 }
 
 fn disposition_name(header: &str) -> Option<String> {

@@ -113,6 +113,7 @@ mod tests {
             remote: None,
             validator: None,
             digests: Default::default(),
+            sequential_source: None,
             preserve_on_resume: false,
             stage_directory: None,
             ready_to_publish: false,

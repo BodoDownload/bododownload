@@ -32,24 +32,27 @@ export component Tabs inherits Rectangle {
     }
 }
 
+component BulkAction inherits Action {
+    icon: Session.pausable ? Icons.pause : Icons.play;
+    label: Session.pausable ? "Pause all" : "Resume all";
+    clicked => { Session.act(Session.bulk-action, ""); }
+}
+
 export component TopBar inherits Rectangle {
     in property <bool> scrolled;
     private property <color> fill: scrolled || Flow.theme.glass > 0px ? Flow.fill : Flow.t.bar-fill;
-    private property <bool> show-bulk: Session.active > 0 || Session.resumable;
     height: 72px;
     background: !scrolled || Flow.theme.glass > 0px ? transparent : Flow.t.bg.with-alpha(0.84);
     backdrop-blur: scrolled ? 14px : 0px;
     TouchArea { }
     Tabs { x: 24px; fill: root.fill; }
     if Session.sample: Rectangle {
-        x: parent.width - self.width - (root.show-bulk ? 162px : 116px);
+        x: parent.width - self.width - (Session.has-bulk-action ? 162px : 116px);
         width: tag.preferred-width + 20px; height: 28px; border-radius: 14px; background: root.fill;
         tag := Label { text: "Preview · sample data"; color: Flow.t.mute; font-weight: 600; font-size: 12px; }
     }
-    if root.show-bulk: Action {
-        x: parent.width - 152px; icon: Session.active > 0 ? Icons.pause : Icons.play;
-        label: Session.active > 0 ? "Pause all" : "Resume all"; base: root.fill;
-        clicked => { Session.act(Session.active > 0 ? "pause-all" : "resume-paused", ""); }
+    if Session.has-bulk-action: BulkAction {
+        x: parent.width - 152px; base: root.fill;
     }
     Action { x: parent.width - 106px; icon: Icons.select-all; label: "Select all"; base: root.fill;
         clicked => { Session.act("select-all", ""); } }
@@ -76,7 +79,7 @@ export component Hero inherits Rectangle {
     private property <length> inset: Flow.phone ? 4px : 8px;
     private property <length> title-x: mark + (Flow.phone ? 16px : 20px);
     private property <bool> has-stats: Flow.phone ? Session.total > 0 : Session.bars.length > 0;
-    private property <length> available: max(1px, self.width - title-x - (Flow.phone && Session.bars.length > 0 ? 60px : 0px));
+    private property <length> available: max(1px, self.width - title-x - (Flow.phone && Session.has-bulk-action ? 60px : 0px));
     private property <length> head: min(Flow.phone ? 64px : 88px, available / Session.headline-em);
     height: inset + mark + metrics.height;
     Image {
@@ -120,12 +123,9 @@ export component Hero inherits Rectangle {
             background: Flow.t.ink;
         }
     }
-    if Flow.phone && Session.bars.length > 0: Action {
-        x: parent.width - 44px; y: 18px; height: 44px;
-        icon: Session.pausable ? Icons.pause : Icons.play; icon-size: 20px;
-        label: Session.pausable ? "Pause everything" : "Resume everything";
+    if Flow.phone && Session.has-bulk-action: BulkAction {
+        x: parent.width - 44px; y: 18px; height: 44px; icon-size: 20px;
         base: Flow.t.chrome; tint: Flow.t.on-chrome;
-        clicked => { Session.act(Session.pausable ? "pause-all" : "resume-all", ""); }
     }
     metrics := Reveal {
         y: root.inset + root.mark;

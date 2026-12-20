@@ -65,11 +65,25 @@ unsafe extern "C" fn bodo_scanned(value: *const c_char) {
 }
 
 struct Background;
+
+// UIKit may suspend the whole process between two URLSession callbacks.
+// Preserve the latest scene state even when there is no active download.
+static ACTIVE: LazyLock<watch::Sender<bool>> = LazyLock::new(Default::default);
+
+#[no_mangle]
+extern "C" fn bodo_session_active(active: bool) {
+    ACTIVE.send_replace(active);
+}
+
 type Subscriber = (String, watch::Sender<Option<Event>>);
 // A per-attempt token keeps late callbacks from overwriting a newer attempt.
 static SUBSCRIBERS: LazyLock<Mutex<HashMap<u64, Subscriber>>> = LazyLock::new(Default::default);
 
 impl NativeWorker for Background {
+    fn foreground(&self) -> watch::Receiver<bool> {
+        ACTIVE.subscribe()
+    }
+
     fn connect(&self, inbox: &Path, candidates: &HashMap<String, String>) -> Result<()> {
         let directory = CString::new(inbox.as_os_str().as_encoded_bytes())
             .map_err(|_| Error::InvalidDirectory)?;

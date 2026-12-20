@@ -109,7 +109,36 @@ struct Job {
     peer: String,
     name: String,
     last: RemoteDownload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tracking_error: Option<TrackingError>,
 }
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum TrackingError {
+    Removed,
+    Revoked,
+}
+
+impl Job {
+    fn pending(&self) -> bool {
+        use bododownload_engine::DownloadState::*;
+        self.tracking_error.is_none() && !matches!(self.last.state, Completed | Failed | Canceled)
+    }
+
+    fn note(&self) -> String {
+        match self.tracking_error {
+            Some(TrackingError::Removed) => format!("{} · No longer listed", self.name),
+            Some(TrackingError::Revoked) => format!("{} · Access revoked", self.name),
+            None => format!(
+                "{} · {:?} · {}",
+                self.name,
+                self.last.state,
+                projection::units(self.last.bytes_written)
+            ),
+        }
+    }
+}
+
 type View = (
     Vec<DeviceInfo>,
     Vec<bododownload_lan::PairedPeer>,
@@ -278,7 +307,21 @@ impl Network {
             None
         };
         let device = bododownload_lan::pair_with_return(invite, name(), back, old.as_ref()).await?;
-        self.registry.remember(device)?;
+        let paired = self.registry.remember(device)?;
+        self.resume_tracking(&paired.id).await
+    }
+    async fn resume_tracking(&self, peer: &str) -> Result<()> {
+        let mut jobs = self.jobs.lock().await;
+        let mut changed = false;
+        for job in jobs.iter_mut() {
+            if job.peer == peer && matches!(job.tracking_error, Some(TrackingError::Revoked)) {
+                job.tracking_error = None;
+                changed = true;
+            }
+        }
+        if changed {
+            save(&self.registry.directory().join("sent.json"), &*jobs)?;
+        }
         Ok(())
     }
     async fn invite(&self, allow_copy: bool) -> Result<String> {
@@ -294,13 +337,14 @@ impl Network {
         let registry = self.registry.clone();
         let ui = self.ui.clone();
         let invite = host.invite_with_return(allow_copy, move |_, device| {
-            if let Some(d) = device {
-                registry.remember(d)?;
-            }
-            let _ = ui.upgrade_in_event_loop(|app| {
+            let renewed = match device {
+                Some(d) => registry.remember(d)?.id,
+                None => String::new(),
+            };
+            let _ = ui.upgrade_in_event_loop(move |app| {
                 let s = app.global::<Session>();
                 s.set_invite("".into());
-                s.invoke_network("refresh".into(), "".into());
+                s.invoke_network("refresh".into(), renewed.into());
                 if s.get_opened() && s.get_panel() == "Pair a device" {
                     s.invoke_dismiss();
                 }
@@ -366,6 +410,10 @@ impl Network {
     }
     async fn track(&self, peer: &str, name: String, last: RemoteDownload) -> Result<()> {
         let mut jobs = self.jobs.lock().await;
+        // A remote response can arrive after Forget finished. Check under
+        // the same lock as removal before saving any returned file details.
+        self.registry.paired(peer)?;
+        let state = last.state;
         jobs.retain(|job| job.peer != peer || job.last.id != last.id);
         jobs.insert(
             0,
@@ -373,9 +421,23 @@ impl Network {
                 peer: peer.into(),
                 name,
                 last,
+                tracking_error: None,
             },
         );
-        save(&self.registry.directory().join("sent.json"), &*jobs)
+        save(&self.registry.directory().join("sent.json"), &*jobs)?;
+        // Replaying an idempotent request returns the existing job, even if
+        // it has already stopped. Keep the receipt but don't announce success.
+        use bododownload_engine::DownloadState;
+        match state {
+            DownloadState::Failed => {
+                Err("Download failed on the paired device. Check it there.".into())
+            }
+            DownloadState::Canceled => Err(
+                "Download canceled on the paired device. Remove it there before sending again."
+                    .into(),
+            ),
+            _ => Ok(()),
+        }
     }
     async fn action(&self, cmd: &str, id: &str, both: bool, allow: bool) -> Result<String> {
         match cmd {
@@ -385,6 +447,7 @@ impl Network {
                     self.receive(setting).await?;
                 }
             }
+            "refresh" if !id.is_empty() => self.resume_tracking(id).await?,
             "refresh" => (),
             "enable" | "disable" => {
                 self.receive(Config {
@@ -428,55 +491,98 @@ impl Network {
                 save(&self.registry.directory().join("sent.json"), &*jobs)?;
             }
             "poll" => {
-                let pending = self.jobs.lock().await.clone();
-                let mut unreachable = std::collections::HashSet::new();
-                for job in pending {
-                    if ended(&job.last) || unreachable.contains(&job.peer) {
-                        continue;
-                    }
-                    let Ok(client) = self.registry.client(&job.peer) else {
-                        continue;
-                    };
-                    let update = match tokio::time::timeout(
-                        Duration::from_secs(4),
-                        client.download(&job.last.id),
-                    )
+                use bododownload_lan::LanError;
+                let pending: Vec<_> = self
+                    .jobs
+                    .lock()
                     .await
-                    {
-                        Ok(Ok(update)) => update,
-                        Ok(Err(bododownload_lan::LanError::Network(_))) | Err(_) => {
-                            let Ok((client, _)) = self.registry.reconnect(&job.peer).await else {
-                                unreachable.insert(job.peer);
-                                continue;
-                            };
-                            let Ok(update) = client.download(&job.last.id).await else {
-                                continue;
-                            };
-                            update
-                        }
-                        Ok(Err(_)) => continue,
-                    };
-                    let mut jobs = self.jobs.lock().await;
-                    if let Some(found) = jobs
-                        .iter_mut()
-                        .find(|j| j.peer == job.peer && j.last.id == job.last.id)
-                    {
-                        let finished = ended(&update);
-                        found.last = update;
-                        if finished {
-                            save(&self.registry.directory().join("sent.json"), &*jobs)?;
-                        }
+                    .iter()
+                    .filter(|job| job.pending())
+                    .map(|job| (job.peer.clone(), job.last.id.clone()))
+                    .collect();
+                let mut unreachable = std::collections::HashSet::new();
+                for (peer, id) in pending {
+                    if unreachable.contains(&peer) {
+                        continue;
                     }
+                    let previous = self.registry.paired(&peer).ok();
+                    let update = match self.remote_status(&peer, &id).await {
+                        Ok(download) => Ok(download),
+                        Err(LanError::Remote(error)) if error.code == "not_found" => {
+                            Err(TrackingError::Removed)
+                        }
+                        Err(LanError::Remote(error))
+                            if error.code == "unauthorized" || error.code == "forbidden" =>
+                        {
+                            Err(TrackingError::Revoked)
+                        }
+                        Err(LanError::Unauthorized | LanError::Forbidden | LanError::NotFound) => {
+                            Err(TrackingError::Revoked)
+                        }
+                        Err(_) => {
+                            // A connection failure may clear when the device
+                            // wakes. Discover it at most once per polling cycle.
+                            unreachable.insert(peer);
+                            continue;
+                        }
+                    };
+                    self.apply_poll(&peer, &id, previous.as_ref(), update)
+                        .await?;
                 }
             }
             _ => return Err("Unknown device command".into()),
         }
         Ok(String::new())
     }
-}
-fn ended(d: &RemoteDownload) -> bool {
-    use bododownload_engine::DownloadState::*;
-    matches!(d.state, Completed | Failed | Canceled)
+
+    async fn apply_poll(
+        &self,
+        peer: &str,
+        id: &str,
+        previous: Option<&PairedDevice>,
+        update: std::result::Result<RemoteDownload, TrackingError>,
+    ) -> Result<()> {
+        let mut jobs = self.jobs.lock().await;
+        // A successful renewal keeps the peer ID, but invalidates old requests.
+        // A concurrent rediscovery can also invalidate the old address.
+        match (previous, self.registry.paired(peer)) {
+            (Some(old), Ok(current)) if current_reply(old, &current, update.is_ok()) => {}
+            (None, Err(bododownload_lan::LanError::NotFound)) => {}
+            _ => return Ok(()),
+        }
+        if let Some(found) = jobs
+            .iter_mut()
+            .find(|j| j.peer == peer && j.last.id == id && j.pending())
+        {
+            match update {
+                Ok(download) => found.last = download,
+                Err(issue) => found.tracking_error = Some(issue),
+            }
+            if !found.pending() {
+                save(&self.registry.directory().join("sent.json"), &*jobs)?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn remote_status(
+        &self,
+        peer: &str,
+        id: &str,
+    ) -> std::result::Result<RemoteDownload, bododownload_lan::LanError> {
+        use bododownload_lan::LanError;
+        let client = self.registry.client(peer)?;
+        let timeout = Duration::from_secs(4);
+        match tokio::time::timeout(timeout, client.download(id)).await {
+            Ok(Err(LanError::Network(_))) | Err(_) => {
+                let (client, _) = self.registry.reconnect(peer).await?;
+                tokio::time::timeout(timeout, client.download(id))
+                    .await
+                    .map_err(|_| LanError::Unavailable)?
+            }
+            Ok(result) => result,
+        }
+    }
 }
 fn phone(name: &str) -> bool {
     let name = name.to_lowercase();
@@ -485,13 +591,26 @@ fn phone(name: &str) -> bool {
         .any(|s| name.contains(s))
 }
 
+// A successful authenticated rediscovery can update the address itself.
+// Failures at the old address say nothing about the new one.
+fn current_reply(old: &PairedDevice, current: &PairedDevice, success: bool) -> bool {
+    current.token == old.token
+        && current.certificate == old.certificate
+        && (success || current.address == old.address)
+}
+
 async fn check_device(net: Arc<Network>, id: String) {
+    let Ok(previous) = net.registry.paired(&id) else {
+        return;
+    };
     let result = net.connected(&id).await.map(|(_, status)| status);
-    let current = net
-        .registry
-        .list()
-        .ok()
-        .and_then(|devices| devices.into_iter().find(|d| d.id == id));
+    let Ok(current) = net.registry.paired(&id) else {
+        return;
+    };
+    if !current_reply(&previous, &current, result.is_ok()) {
+        return;
+    }
+    let address = current.address;
     let (available, problem) = match result {
         Ok(status) => (projection::units(status.available_bytes), ""),
         Err(bododownload_lan::LanError::Unauthorized) => {
@@ -503,9 +622,7 @@ async fn check_device(net: Arc<Network>, id: String) {
         let s = app.global::<Session>();
         let mut peers: Vec<_> = s.get_peers().iter().collect();
         if let Some(peer) = peers.iter_mut().find(|p| p.outgoing && p.id == id.as_str()) {
-            if let Some(current) = current {
-                peer.address = current.address.to_string().into();
-            }
+            peer.address = address.to_string().into();
             peer.available = available.into();
             peer.problem = problem.into();
             crate::models::update(
@@ -585,10 +702,11 @@ fn show(s: &Session, (devices, incoming, jobs, enabled, folder): View) {
     );
     s.set_receiving(enabled);
     s.set_receive_folder(folder.to_string_lossy().as_ref().into());
-    s.set_track_sent(jobs.iter().any(|job| !ended(&job.last)));
+    s.set_track_sent(jobs.iter().any(Job::pending));
     let sent: Vec<_> = jobs
         .into_iter()
         .map(|job| {
+            let note = job.note();
             let d = job.last;
             let pct = d
                 .total_bytes
@@ -597,19 +715,45 @@ fn show(s: &Session, (devices, incoming, jobs, enabled, folder): View) {
             Sent {
                 id: d.id.into(),
                 title: d.file_name.into(),
-                note: format!(
-                    "{} · {:?} · {}",
-                    job.name,
-                    d.state,
-                    projection::units(d.bytes_written)
-                )
-                .into(),
+                note: note.into(),
                 percent: pct.clamp(0., 1.),
             }
         })
         .collect();
     crate::models::update(s.get_sent(), sent, |a, b| a.id == b.id, |m| s.set_sent(m));
 }
+#[derive(PartialEq)]
+struct Draft {
+    link: String,
+    name: String,
+    target: String,
+    key: String,
+}
+
+impl Draft {
+    fn read(s: &Session) -> Self {
+        Self {
+            link: s.get_link().trim().to_owned(),
+            name: s.get_filename().trim().to_owned(),
+            target: s.get_target().to_string(),
+            key: s.get_request_id().to_string(),
+        }
+    }
+}
+
+fn sent(s: &Session, submitted: &Draft) {
+    if s.get_request_id() != submitted.key.as_str() {
+        return;
+    }
+    if Draft::read(s) != *submitted {
+        s.set_request_id(s.invoke_new_id());
+        return;
+    }
+    s.set_link("".into());
+    s.invoke_dismiss();
+    s.invoke_tab(false);
+}
+
 pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
     let directory = state.join("lan");
     let jobs = std::fs::read(directory.join("sent.json"))
@@ -685,16 +829,21 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
             s.set_network_busy(true);
         }
         let (both, allow) = (s.get_both_ways(), s.get_allow_copy());
-        let url = s.get_link().trim().to_string();
-        let file = s.get_filename().to_string();
-        let key = s.get_request_id().to_string();
+        let submitted = Draft::read(&s);
         if sending {
             s.set_busy(true);
         }
         let net = net.clone();
         tokio::spawn(async move {
             let result = if cmd == "send" {
-                net.send(&id, url, file, key).await.map(|()| String::new())
+                net.send(
+                    &id,
+                    submitted.link.clone(),
+                    submitted.name.clone(),
+                    submitted.key.clone(),
+                )
+                .await
+                .map(|()| String::new())
             } else if cmd == "continue" {
                 net.handoff(&id, &detail).await.map(|()| String::new())
             } else {
@@ -756,11 +905,7 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
                             "Sent to paired device. This copy stays paused.".into(),
                         );
                     }
-                    Ok(_) if cmd == "send" => {
-                        s.set_link("".into());
-                        s.invoke_dismiss();
-                        s.invoke_tab(false);
-                    }
+                    Ok(_) if cmd == "send" => sent(&s, &submitted),
                     Err(e) => s.invoke_act("error".into(), e.to_string().into()),
                     _ => (),
                 }
@@ -806,3 +951,6 @@ pub fn scanned(app: &App, text: String) {
         s.invoke_network("pair".into(), text.into());
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -170,14 +170,8 @@ pub fn connect(app: &App, engine: Engine) {
             if platform::MOBILE {
                 app.invoke_focus_queue();
             }
-            if !review::prepare(&app, &worker, false) {
-                enqueue(
-                    &app,
-                    worker.clone(),
-                    vec![(s.get_link().trim().into(), false)],
-                    false,
-                    None,
-                );
+            if let Some(url) = review::prepare(&app, &worker, false) {
+                enqueue(&app, worker.clone(), vec![(url.into(), false)], false, None);
             }
         } else if let Some(p) = s
             .get_pending()

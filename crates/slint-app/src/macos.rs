@@ -16,6 +16,14 @@ unsafe extern "C" {
     fn bodo_tray_set(speed: *const c_char, remaining: *const c_char, active: bool, pause: bool);
     fn bodo_tray_row(title: *const c_char, id: *const c_char, enabled: bool);
     fn bodo_app_front();
+    fn bodo_notify(title: *const c_char, body: *const c_char);
+}
+
+pub fn notify(title: &str, body: &str) {
+    if let (Ok(title), Ok(body)) = (CString::new(title), CString::new(body)) {
+        // Both strings are copied into the native request before this call returns.
+        unsafe { bodo_notify(title.as_ptr(), body.as_ptr()) };
+    }
 }
 
 pub fn connect(app: &App, engine: Engine) {

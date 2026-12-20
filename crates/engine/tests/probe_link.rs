@@ -347,6 +347,15 @@ async fn preview_preserves_repr_digest_not_the_digest_of_the_one_byte_sample() {
         .path()
         .join(format!(".bododownload-{}.part", item.id))
         .exists());
+    drop(engine);
+    let engine = Engine::open(dir.path().to_owned()).unwrap();
+    assert!(engine
+        .download(&item.id)
+        .unwrap()
+        .error
+        .unwrap()
+        .contains("Checksum mismatch"));
+    let mut events = engine.transfer_events();
     engine.resume(&item.id).unwrap();
     let done = tokio::time::timeout(Duration::from_secs(4), events.recv())
         .await
@@ -354,5 +363,176 @@ async fn preview_preserves_repr_digest_not_the_digest_of_the_one_byte_sample() {
         .unwrap();
     assert_eq!(done.state, DownloadState::Completed);
     assert_eq!(std::fs::read(file).unwrap(), b"abc");
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn checksum_is_not_lost_when_the_same_resource_switches_to_a_full_body() {
+    const CHECKSUM: &str =
+        "Repr-Digest: sha-256=:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:\r\n";
+    for (probe, ignored) in [(CHECKSUM, ""), ("", CHECKSUM)] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let probe = format!("206 Partial Content\r\nContent-Range: bytes 0-0/3\r\nETag: \"v1\"\r\nContent-Length: 1\r\n{probe}\r\na");
+            let ignored =
+                format!("200 OK\r\nETag: \"v1\"\r\nContent-Length: 3\r\n{ignored}\r\nabc");
+            let corrupt = "200 OK\r\nETag: \"v1\"\r\nContent-Length: 3\r\n\r\naxc";
+            for reply in [probe.as_str(), ignored.as_str(), corrupt] {
+                let (mut socket, _) = read_request(&listener, "/file").await;
+                socket
+                    .write_all(format!("HTTP/1.1 {reply}").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+        let dir = TempDir::new().unwrap();
+        let engine = Engine::open(dir.path().join("state")).unwrap();
+        let mut events = engine.transfer_events();
+        let item = engine
+            .add(AddRequest {
+                url,
+                directory: dir.path().to_string_lossy().into_owned(),
+                file_name: None,
+                connections: None,
+            })
+            .await
+            .unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(4), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(event.state, DownloadState::Failed);
+        assert_eq!(
+            engine.download(&item.id).unwrap().error_code,
+            Some(bododownload_engine::DownloadErrorCode::IntegrityFailure)
+        );
+        assert!(!dir.path().join("file").exists());
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn interrupted_full_body_cannot_lose_its_checksum_on_retry_or_apply_it_to_another_entity() {
+    for (tag, expected) in [
+        ("v1", DownloadState::Failed),
+        ("v2", DownloadState::Completed),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut socket = receive_request(&listener, "/file").await;
+            socket.write_all(b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 3\r\nContent-Digest: sha-256=:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:\r\n\r\na").await.unwrap();
+            drop(socket);
+            let (mut next, _) = read_request(&listener, "/file").await;
+            next.write_all(
+                format!("HTTP/1.1 200 OK\r\nETag: \"{tag}\"\r\nContent-Length: 3\r\n\r\naxc")
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+        });
+        let dir = TempDir::new().unwrap();
+        let engine = Engine::open(dir.path().join("state")).unwrap();
+        let mut events = engine.transfer_events();
+        engine
+            .add(AddRequest {
+                url,
+                directory: dir.path().to_string_lossy().into_owned(),
+                file_name: None,
+                connections: None,
+            })
+            .await
+            .unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(4), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(event.state, expected);
+        assert_eq!(
+            dir.path().join("file").exists(),
+            expected == DownloadState::Completed
+        );
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn overlapping_saved_ranges_cannot_publish_a_file_with_a_hole() {
+    let (base, server) = origin(vec![("/file", "0-0", PREVIEW), ("/file", "0-2", BODY)]).await;
+    let dir = TempDir::new().unwrap();
+    let state = dir.path().join("state");
+    let url = format!("{base}/file");
+    let engine = Engine::open(state.clone()).unwrap();
+    engine.set_queue_held(true).unwrap();
+    let item = engine
+        .add(AddRequest {
+            url: url.clone(),
+            directory: dir.path().to_string_lossy().into_owned(),
+            file_name: None,
+            connections: None,
+        })
+        .await
+        .unwrap();
+    drop(engine);
+
+    // The offsets add up to the right total, but byte 1 is counted twice
+    // and the stage never received byte 2. Restart from a clean generation.
+    let journal = state.join("queue.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
+    let record = &mut saved["downloads"][0];
+    record["validator"] = json!({"resource":url,"etag":"\"v1\"","length":3});
+    record["download"]["totalBytes"] = json!(3);
+    record["download"]["bytesWritten"] = json!(3);
+    record["download"]["segments"] = json!([
+        {"start":0,"end":2,"written":2}, {"start":1,"end":2,"written":1}
+    ]);
+    std::fs::write(journal, serde_json::to_vec(&saved).unwrap()).unwrap();
+    std::fs::write(
+        dir.path().join(format!(".bododownload-{}.part", item.id)),
+        b"ab\0",
+    )
+    .unwrap();
+
+    let engine = Engine::open(state).unwrap();
+    let mut events = engine.transfer_events();
+    engine.set_queue_held(false).unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(4), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.state, DownloadState::Completed);
+    assert_eq!(
+        std::fs::read(engine.completed_file(&item.id).unwrap()).unwrap(),
+        b"abc"
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_partial_response_labeled_200_cannot_be_saved_as_a_complete_download() {
+    let (url, server) = serve_once(
+        b"HTTP/1.1 200 OK\r\nContent-Range: bytes 0-0/10000\r\nContent-Length: 1\r\n\r\nx",
+    )
+    .await;
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("state")).unwrap();
+    let mut events = engine.transfer_events();
+    let item = engine
+        .add(AddRequest {
+            url,
+            directory: dir.path().to_string_lossy().into_owned(),
+            file_name: None,
+            connections: None,
+        })
+        .await
+        .unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(4), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.state, DownloadState::Failed);
+    assert!(!dir.path().join(item.file_name).exists());
     server.await.unwrap();
 }

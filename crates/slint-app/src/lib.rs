@@ -123,7 +123,13 @@ fn create_window(
     let closing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     app.global::<Session>().on_request_quit(move || {
         if let Some(app) = weak.upgrade() {
-            if app.global::<Session>().get_busy() || app.global::<Session>().get_accepting() {
+            let s = app.global::<Session>();
+            if s.get_busy() || s.get_accepting() {
+                return;
+            }
+            // Quit ends the undo window. Commit confirmed removals before
+            // checkpointing, or the deleted rows would return at next launch.
+            if s.get_undo() && !s.invoke_finish_removal() {
                 return;
             }
         }

@@ -70,7 +70,7 @@ impl Queue {
             && !self.running.contains_key(&record.download.id)
     }
 
-    fn waiting_indices(&self) -> Vec<usize> {
+    pub(super) fn waiting_indices(&self) -> Vec<usize> {
         let mut waiting: Vec<_> = self
             .records
             .iter()
@@ -395,6 +395,7 @@ mod tests {
             remote: None,
             validator: None,
             digests: Default::default(),
+            sequential_source: None,
             preserve_on_resume: false,
             stage_directory: None,
             ready_to_publish: false,

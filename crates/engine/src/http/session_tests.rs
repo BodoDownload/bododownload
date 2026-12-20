@@ -218,9 +218,11 @@ async fn prepare(engine: &Engine, directory: &Path, length: u64) -> (Record, Con
         .prepare_transfer(
             &id,
             &control,
-            Some(validator),
+            Body::Ranges {
+                validator,
+                has_stage: false,
+            },
             Some(length),
-            false,
             Default::default(),
         )
         .unwrap();
@@ -290,9 +292,11 @@ async fn recovered_ranges_keep_the_first_digest_only_for_the_same_generation() {
         .prepare_transfer(
             id,
             &control,
-            record.validator.clone(),
+            Body::Ranges {
+                validator: record.validator.clone().unwrap(),
+                has_stage: false,
+            },
             Some(3),
-            false,
             checksum,
         )
         .unwrap();
@@ -318,9 +322,11 @@ async fn recovered_ranges_keep_the_first_digest_only_for_the_same_generation() {
         .prepare_transfer(
             id,
             &control,
-            record.validator.clone(),
+            Body::Ranges {
+                validator: record.validator.clone().unwrap(),
+                has_stage: true,
+            },
             Some(3),
-            true,
             Digests::default(),
         )
         .unwrap();
@@ -336,8 +342,43 @@ async fn recovered_ranges_keep_the_first_digest_only_for_the_same_generation() {
     let mut next = record.validator.unwrap();
     next.etag = "\"v2\"".into();
     let current = engine
-        .prepare_transfer(id, &control, Some(next), Some(3), true, Digests::default())
+        .prepare_transfer(
+            id,
+            &control,
+            Body::Ranges {
+                validator: next,
+                has_stage: true,
+            },
+            Some(3),
+            Digests::default(),
+        )
         .unwrap();
     assert_eq!(current.download.bytes_written, 0);
     assert!(current.digests.is_empty());
+}
+
+#[tokio::test]
+async fn explicit_pause_after_close_checkpoint_cancels_automatic_resume() {
+    for stopping in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let state = root.path().join("state");
+        let engine = Engine::open(state.clone()).unwrap();
+        let (record, control) = prepare(&engine, root.path(), 3).await;
+        let id = &record.download.id;
+        engine.suspend_dispatch();
+        engine.checkpoint_before_exit().unwrap();
+        if stopping {
+            engine.pause(id).unwrap();
+        }
+        engine.finish_run(id, &control, Err(Error::Stopped));
+        if !stopping {
+            engine.pause(id).unwrap();
+        }
+        drop(engine);
+        let engine = Engine::open(state).unwrap();
+        assert_eq!(
+            engine.download(id).unwrap().state,
+            crate::DownloadState::Paused
+        );
+    }
 }

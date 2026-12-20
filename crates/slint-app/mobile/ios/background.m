@@ -5,6 +5,7 @@
 // current container. Every callback except UIKit's runs on one serial queue.
 extern void bodo_session_event(uint64_t token, int64_t received, int64_t total,
                                const void *response, size_t length);
+extern void bodo_session_active(bool active);
 extern void bodo_session_failed(uint64_t token, bool interrupted, bool storage);
 
 @interface BodoTransfers : NSObject <NSURLSessionDownloadDelegate, UIApplicationDelegate>
@@ -241,6 +242,14 @@ bool bodo_session_connect(const char *directory, const void *records, size_t len
     transfers.tasks = [NSMutableDictionary dictionary];
     transfers.tokens = [NSMutableDictionary dictionary];
     transfers.delivering = [NSMutableSet set];
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isKindOfClass:UIWindowScene.class]) bodo_session_active(true);
+        }];
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneWillDeactivateNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isKindOfClass:UIWindowScene.class]) bodo_session_active(false);
+        }];
     [NSNotificationCenter.defaultCenter addObserver:transfers selector:@selector(launch:)
         name:UIApplicationDidFinishLaunchingNotification object:nil];
     return true;

@@ -63,7 +63,7 @@ fn pausable(d: &Download) -> bool {
 }
 
 fn resumable(d: &Download) -> bool {
-    matches!(d.state, State::Failed | State::Paused)
+    matches!(d.state, State::Failed | State::Paused) && !projection::needs_fresh_link(d)
 }
 
 fn apply_selection(set: &mut HashSet<String>, ids: Vec<String>) {
@@ -358,7 +358,10 @@ impl Controller {
                         continue;
                     }
                     pending.resume.push(id.clone());
-                } else if !resumable(&d) && !matches!(d.state, State::Completed | State::Canceled) {
+                } else if !matches!(
+                    d.state,
+                    State::Paused | State::Failed | State::Completed | State::Canceled
+                ) {
                     continue;
                 }
                 pending.ids.insert(id);
@@ -466,6 +469,7 @@ impl Controller {
                     &rows,
                     app.global::<Flow>().get_phone(),
                     platform::MOBILE,
+                    self.engine.can_replace_link(id),
                 )));
                 s.set_detail(item.clone());
                 s.invoke_show("Actions".into());
@@ -493,7 +497,7 @@ impl Controller {
                 let d = self.engine.download(id)?;
                 s.set_detail(projection::transfer(&d, self.view.selected.contains(id)));
                 if cmd == "fresh" {
-                    s.set_link("".into());
+                    s.set_replacement_link("".into());
                     s.invoke_show("Use a fresh link".into());
                 } else {
                     s.invoke_show("Details".into());
@@ -536,7 +540,7 @@ impl Controller {
                 self.engine.resume(id)?;
             }
             "resume-paused" => {
-                // The desktop toolbar resumes paused transfers without retrying failures.
+                // Resume all never retries failures. Only explicit selections can retry.
                 for d in self.engine.list() {
                     if d.state == State::Paused && !self.pending.ids.contains(&d.id) {
                         self.engine.resume(&d.id)?;
@@ -544,7 +548,7 @@ impl Controller {
                 }
                 self.view.selected.clear();
             }
-            "pause-all" | "resume-all" | "pause-selected" | "resume-selected" | "toggle-bulk" => {
+            "pause-all" | "pause-selected" | "resume-selected" | "toggle-bulk" => {
                 let targets: Vec<_> = self
                     .engine
                     .list()
@@ -663,7 +667,7 @@ impl Controller {
     }
 }
 
-pub(crate) fn submit(app: &App, engine: Engine, allow_copy: bool) {
+pub(crate) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
     let s = app.global::<Session>();
     if s.get_busy() {
         return;
@@ -673,18 +677,27 @@ pub(crate) fn submit(app: &App, engine: Engine, allow_copy: bool) {
     if platform::MOBILE {
         app.invoke_focus_queue();
     }
-    if s.get_link().trim().is_empty() {
+    let replacing = s.get_opened() && s.get_panel() == "Use a fresh link";
+    let link = if replacing {
+        s.get_replacement_link()
+    } else {
+        s.get_link()
+    };
+    if link.trim().is_empty() {
         s.invoke_act("error".into(), "Paste an HTTP or HTTPS link.".into());
         return;
     }
-    let replacing = s.get_opened() && s.get_panel() == "Use a fresh link";
-    if !replacing
-        && !allow_copy
-        && s.get_target().is_empty()
-        && crate::links::review::prepare(app, &engine, true)
-    {
-        return;
-    }
+    let allow_copy = copy.is_some();
+    let url = if let Some(url) = copy {
+        url.to_string()
+    } else if replacing || !s.get_target().is_empty() {
+        link.trim().to_string()
+    } else {
+        let Some(url) = crate::links::review::prepare(app, &engine, true) else {
+            return;
+        };
+        url.into()
+    };
     let id = s.get_detail().id.to_string();
     let filename = if s.get_filename().trim().is_empty()
         && s.get_probed_link().as_str() == s.get_link().trim()
@@ -694,7 +707,7 @@ pub(crate) fn submit(app: &App, engine: Engine, allow_copy: bool) {
         s.get_filename()
     };
     let mut req = AddRequest {
-        url: s.get_link().trim().to_string(),
+        url,
         directory: if platform::MOBILE {
             s.get_default_dir()
         } else {
@@ -704,7 +717,6 @@ pub(crate) fn submit(app: &App, engine: Engine, allow_copy: bool) {
         file_name: (!filename.trim().is_empty()).then(|| filename.trim().to_string()),
         connections: Some(s.get_streams().clamp(1, 64) as usize),
     };
-    let link = s.get_link().to_string();
     let panel = s.get_panel().to_string();
     let dialog = s.get_opened();
     if !crate::links::valid(&req.url) {
@@ -731,7 +743,7 @@ pub(crate) fn submit(app: &App, engine: Engine, allow_copy: bool) {
             s.set_busy(false);
             match result {
                 Ok(_) => {
-                    if s.get_link().as_str() == link {
+                    if !replacing && s.get_link() == link {
                         s.set_link("".into());
                     }
                     if dialog && s.get_panel().as_str() == panel {
@@ -769,6 +781,20 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
         toast: Timer::default(),
     }));
     controller.borrow_mut().sync(app, "init");
+    let weak = app.as_weak();
+    let c = controller.clone();
+    s.on_finish_removal(move || {
+        let Some(app) = weak.upgrade() else {
+            return true;
+        };
+        let mut ctrl = c.borrow_mut();
+        if let Err(e) = ctrl.commit_removal(&app) {
+            ctrl.sync(&app, "refresh");
+            ctrl.notify(&app, &e.to_string());
+            return false;
+        }
+        true
+    });
     let weak = app.as_weak();
     let c = controller.clone();
     s.on_select_box(move |event, from, to, additive, id| {
@@ -849,7 +875,7 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
     let weak = app.as_weak();
     s.on_submit(move || {
         if let Some(app) = weak.upgrade() {
-            submit(&app, engine.clone(), false);
+            submit(&app, engine.clone(), None);
         }
     });
 }

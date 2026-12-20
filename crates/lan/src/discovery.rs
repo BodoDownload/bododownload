@@ -14,6 +14,12 @@ const ANSWER: &[u8; 8] = b"BODO1-A!";
 const PREFIX: usize = 8 + 16;
 const SIZE: usize = PREFIX + 32;
 
+// Winsock reports an error for a datagram larger than its receive buffer.
+// Read a whole IPv4 datagram, then accept only an exact-size protocol message.
+pub(super) fn packet_buffer() -> Vec<u8> {
+    vec![0; u16::MAX as usize]
+}
+
 fn key(digest: &[u8]) -> hmac::Key {
     hmac::Key::new(hmac::HMAC_SHA256, digest)
 }
@@ -62,7 +68,7 @@ impl PairedDevice {
         let port = self.address.port();
         let locate = async {
             let mut request = tokio::time::interval(Duration::from_millis(500));
-            let mut buffer = [0; 256];
+            let mut buffer = packet_buffer();
             loop {
                 tokio::select! {
                     _ = request.tick() => {

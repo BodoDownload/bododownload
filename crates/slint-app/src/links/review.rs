@@ -61,13 +61,15 @@ fn action(existing: Option<&Download>) -> (&'static str, &'static str) {
     }
 }
 
-pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> bool {
+/// Return the single normalized URL only when it can be added immediately.
+/// Otherwise the review sheet or a validation error owns the interaction.
+pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> Option<Url> {
     let s = app.global::<Session>();
     let urls = match parse(&s.get_link()) {
         Ok(urls) => urls,
         Err(e) => {
             s.invoke_act("error".into(), e.into());
-            return true;
+            return None;
         }
     };
     if form && urls.len() > 1 && !s.get_filename().trim().is_empty() {
@@ -75,7 +77,7 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> bool {
             "error".into(),
             "Clear the custom file name to add several links.".into(),
         );
-        return true;
+        return None;
     }
     let pending = s
         .get_pending()
@@ -96,7 +98,7 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> bool {
         .collect::<Vec<_>>();
     let single = urls.len() == 1;
     if single && rows[0].checked {
-        return false;
+        return urls.into_iter().next();
     }
     let existing = if single {
         previous.remove(urls[0].as_str())
@@ -150,7 +152,7 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> bool {
         } else if event == "again" && single {
             s.invoke_cancel_setting();
             if form {
-                crate::controller::submit(&app, worker.clone(), true);
+                crate::controller::submit(&app, worker.clone(), Some(&urls[0]));
             } else {
                 enqueue(
                     &app,
@@ -180,7 +182,7 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> bool {
         }
     });
     s.set_setting(kind);
-    true
+    None
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

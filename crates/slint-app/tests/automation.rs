@@ -15,6 +15,25 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
     let app = create_app(state.clone(), downloads.clone()).unwrap();
     let s = app.global::<Session>();
     app.show().unwrap();
+    // Exercise the focused input using the test backend's private clipboard.
+    // Slint maps Command to Control on macOS.
+    use slint::platform::{Key, WindowEvent};
+    let paste = "https://example.invalid/paste.pdf?token=one";
+    app.invoke_copy_link(paste.into());
+    s.set_link("old draft".into());
+    let window = app.window();
+    window.dispatch_event(WindowEvent::KeyPressed {
+        text: Key::Control.into(),
+    });
+    for key in ["l", "a", "v"] {
+        window.dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+    window.dispatch_event(WindowEvent::KeyReleased {
+        text: Key::Control.into(),
+    });
+    assert_eq!(s.get_link(), paste);
+    s.set_link("".into());
     s.set_shared_link("https://example.invalid/a.pdf https://example.invalid/b.pdf".into());
     s.invoke_open_shared();
     assert_eq!(s.get_setting(), Setting::Review);
@@ -79,7 +98,46 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
                 stage = 2;
             }
             2 if !s.get_busy() && s.get_total() == 20 => {
-                slint::quit_event_loop().unwrap();
+                // A list can reduce to one URL. Never feed the original list to a
+                // single-URL parser, which silently joins lines in a query string.
+                let url = "https://example.invalid/quick.pdf?token=one";
+                s.set_link(format!("{url}\n{url}").into());
+                s.invoke_quick_add();
+                assert_eq!(s.get_pending().row_data(0).unwrap().url, url);
+                stage = 3;
+            }
+            3 if s.get_pending().row_count() == 0 && s.get_total() == 21 => {
+                s.invoke_options();
+                let url = "https://example.invalid/form.pdf";
+                s.set_link(format!("{url} {url}#same").into());
+                s.invoke_submit();
+                assert!(s.get_busy(), "{}", s.get_message());
+                stage = 4;
+            }
+            4 if !s.get_busy() && s.get_total() == 22 => {
+                let draft = "https://example.invalid/next.pdf";
+                let id = s.get_rows().row_data(0).unwrap().id;
+                s.invoke_act("pause".into(), id.clone());
+                s.set_link(draft.into());
+                s.invoke_act("fresh".into(), id.clone());
+                s.set_replacement_link("https://example.invalid/cancel.pdf".into());
+                s.invoke_dismiss();
+                assert_eq!(s.get_link(), draft);
+                s.invoke_act("fresh".into(), id);
+                assert!(s.get_replacement_link().is_empty());
+                s.set_replacement_link("https://example.invalid/replaced.pdf".into());
+                s.invoke_submit();
+                stage = 5;
+            }
+            5 if !s.get_busy() && !s.get_opened() => {
+                assert_eq!(s.get_link(), "https://example.invalid/next.pdf");
+                let renewed = s.get_detail().id;
+                let id = s.get_rows().iter().find(|d| d.id != renewed).unwrap().id;
+                s.invoke_act("delete".into(), id);
+                s.invoke_act("confirm".into(), "".into());
+                assert!(s.get_undo());
+                assert_eq!(s.get_total(), 21);
+                s.invoke_request_quit();
             }
             _ => {}
         }
@@ -101,6 +159,10 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
     assert_eq!(queue.transfer_policy().start_minute, Some(1320));
     assert!(queue.transfer_policy().wifi_only);
     assert_eq!(queue.folder_rules().len(), 1);
+    assert_eq!(queue.list().len(), 21, "quit resurrected a removed file");
+    assert!(queue
+        .existing("https://example.invalid/replaced.pdf")
+        .is_some());
     assert!(queue
         .list()
         .iter()

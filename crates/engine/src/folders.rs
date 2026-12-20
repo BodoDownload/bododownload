@@ -76,7 +76,10 @@ pub(crate) fn valid_folder(name: &str) -> bool {
     !name.starts_with('.') && name.trim() == name && crate::valid_file_name(name)
 }
 
-pub(crate) fn validate(rules: &mut [FolderRule]) -> Result<()> {
+pub(crate) fn validate(
+    rules: &mut [FolderRule],
+    already_saved: impl Fn(&FolderRule) -> bool,
+) -> Result<()> {
     use crate::{Error::InvalidFolderRule as Invalid, Url};
     if rules.len() > 100 {
         return Err(Invalid);
@@ -84,6 +87,7 @@ pub(crate) fn validate(rules: &mut [FolderRule]) -> Result<()> {
     for i in 0..rules.len() {
         let (earlier, rest) = rules.split_at_mut(i);
         let rule = &mut rest[0];
+        let stored = already_saved(rule);
         rule.folder = rule.folder.trim().to_owned();
         let pattern = rule.pattern.trim().to_lowercase();
         if !valid_folder(&rule.folder)
@@ -94,8 +98,16 @@ pub(crate) fn validate(rules: &mut [FolderRule]) -> Result<()> {
         }
         rule.pattern = match rule.by {
             MatchBy::Extension => {
-                let ext = pattern.strip_prefix('.').unwrap_or(&pattern);
-                if ext.contains(char::is_whitespace) || !crate::valid_file_name(&format!("x.{ext}"))
+                // The input shorthand ".zip" is stored as "zip". Never strip
+                // a second dot when reopening older, already-normalized rules.
+                let ext = if stored {
+                    pattern.as_str()
+                } else {
+                    pattern.strip_prefix('.').unwrap_or(&pattern)
+                };
+                if (!stored && ext.starts_with('.'))
+                    || ext.contains(char::is_whitespace)
+                    || !crate::valid_file_name(&format!("x.{ext}"))
                 {
                     return Err(Invalid);
                 }
@@ -110,7 +122,7 @@ pub(crate) fn validate(rules: &mut [FolderRule]) -> Result<()> {
                 }
                 let url = Url::parse(&format!("https://{pattern}")).map_err(|_| Invalid)?;
                 let host = url.host_str().ok_or(Invalid)?.trim_end_matches('.');
-                if host.split('.').any(str::is_empty) {
+                if host.len() > 253 || host.split('.').any(str::is_empty) {
                     return Err(Invalid);
                 }
                 host.to_owned()
@@ -137,12 +149,14 @@ impl crate::Engine {
     }
 
     pub fn set_folder_rules(&self, mut rules: Vec<FolderRule>) -> Result<()> {
-        validate(&mut rules)?;
         let mut current = self
             .inner
             .folder_rules
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        // The UI submits the whole list on every add and remove. An unchanged
+        // legacy rule is already normalized, even if it starts with a dot.
+        validate(&mut rules, |rule| current.contains(rule))?;
         self.inner.store.save_rules(&rules)?;
         *current = rules;
         Ok(())
@@ -187,10 +201,24 @@ pub(crate) fn child(root: &Path, component: &str) -> Result<PathBuf> {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
         Err(e) => return Err(e.into()),
     }
-    if !path.symlink_metadata()?.is_dir() || path.canonicalize()? != path {
+    if !path.symlink_metadata()?.is_dir() {
         return Err(Error::InvalidDirectory);
     }
-    Ok(path)
+    let canonical = path.canonicalize()?;
+    // On a case-insensitive volume a rule for "research" may find an
+    // existing "Research". Use its real spelling for collision checks and
+    // future opens, while still requiring a direct, non-link child.
+    if canonical.parent() != Some(root)
+        || !canonical
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                name == component || name.to_lowercase() == component.to_lowercase()
+            })
+    {
+        return Err(Error::InvalidDirectory);
+    }
+    Ok(canonical)
 }
 
 #[cfg(test)]
@@ -261,6 +289,15 @@ mod tests {
         ] {
             assert_eq!(file_folder(name), folder);
         }
+    }
+
+    #[test]
+    fn existing_folders_follow_the_volume_case_rules() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        fs::create_dir(root.join("Research")).unwrap();
+        let folder = child(&root, "research").unwrap();
+        assert_eq!(folder, root.join("research").canonicalize().unwrap());
     }
 
     #[cfg(unix)]

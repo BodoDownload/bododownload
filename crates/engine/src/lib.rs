@@ -38,6 +38,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const DEFAULT_CONNECTIONS: usize = 8;
+const READ_TIMEOUT: Duration = Duration::from_secs(25);
 /// Some servers answer a request without a User-Agent with a short placeholder body
 /// (CacheFly sends 7 bytes instead of the file), so every request names the app.
 pub const USER_AGENT: &str = "BodoDownload (+https://bododownload.com)";
@@ -92,9 +93,7 @@ pub enum Error {
     UnverifiedTrashFile,
     #[error("Could not move the file to the Trash: {0}")]
     Trash(String),
-    #[error(
-        "Only a paused or failed local download with saved ranges can use a replacement link."
-    )]
+    #[error("This download cannot use a replacement link.")]
     NoResumableProgress,
     #[error("The replacement link could not be verified against the saved file.")]
     ReplacementMismatch,
@@ -193,6 +192,15 @@ impl Drop for StageReservation {
     }
 }
 
+enum Body {
+    Native,
+    Ranges {
+        validator: Validator,
+        has_stage: bool,
+    },
+    Sequential(Option<model::ChecksumSource>),
+}
+
 struct Inner {
     folder_rules: Mutex<Vec<FolderRule>>,
     client: Client,
@@ -244,7 +252,7 @@ impl Engine {
         let builder = Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(Duration::from_secs(12))
-            .read_timeout(Duration::from_secs(25))
+            .read_timeout(READ_TIMEOUT)
             .pool_idle_timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(STREAMS_PER_ORIGIN)
             .no_gzip()
@@ -521,6 +529,7 @@ impl Engine {
         let remote = RemoteAdmission {
             peer_id: peer_id.to_owned(),
             request_id: request_id.to_owned(),
+            organized: None,
             file_name: request
                 .file_name
                 .as_deref()
@@ -536,7 +545,7 @@ impl Engine {
         &self,
         request: AddRequest,
         expected_length: Option<u64>,
-        remote: Option<RemoteAdmission>,
+        mut remote: Option<RemoteAdmission>,
         seed: Option<handoff::Seed>,
         import: Option<(Option<&str>, bool)>,
     ) -> Result<Download> {
@@ -554,25 +563,16 @@ impl Engine {
         let name = match request.file_name.as_deref().map(str::trim) {
             Some(name) if valid_file_name(name) => name.to_owned(),
             Some(_) => return Err(Error::InvalidFileName),
-            None => url
-                .path_segments()
-                .and_then(|mut segments| segments.next_back())
-                .filter(|name| valid_file_name(name))
-                .unwrap_or("download")
-                .to_owned(),
+            None => http::filename::from_url(&url),
         };
-        let directory = if self.inner.store.organized.as_ref() == Some(&directory) {
-            folders::child(&directory, &self.automatic_folder(&url, &name))?
-        } else if self.inner.store.private_stages.is_some() {
+        let organized = self.inner.store.organized.as_ref() == Some(&directory);
+        if !organized && self.inner.store.private_stages.is_some() {
             return Err(Error::InvalidDirectory);
-        } else {
-            directory
-        };
-        let directory_label = directory
-            .to_str()
-            .ok_or(Error::InvalidDirectory)?
-            .to_owned();
-        let url = url.to_string();
+        }
+        if let Some(admission) = &mut remote {
+            admission.organized = Some(organized);
+        }
+        let folder = organized.then(|| self.automatic_folder(&url, &name));
         let requested_connections = request
             .connections
             .unwrap_or(DEFAULT_CONNECTIONS)
@@ -581,31 +581,54 @@ impl Engine {
         let download = {
             let mut queue = self.queue();
             if matches!(import, Some((_, false)))
-                && queue.records().iter().any(|r| r.matches_link(&url))
+                && queue.records().iter().any(|r| r.matches_link(url.as_str()))
             {
                 return Err(Error::Duplicate);
             }
             if let Some(remote) = &remote {
-                if let Some(record) = queue.records().iter().find(|record| {
-                    record.remote.as_ref().is_some_and(|existing| {
-                        existing.peer_id == remote.peer_id
-                            && existing.request_id == remote.request_id
-                    })
+                if let Some((record, existing)) = queue.records().iter().find_map(|record| {
+                    let existing = record.remote.as_ref()?;
+                    (existing.peer_id == remote.peer_id && existing.request_id == remote.request_id)
+                        .then_some((record, existing))
                 }) {
-                    if record.download.url != url
-                        || record.download.directory != directory_label
+                    // A replay keeps its assigned folder, even after a rule edit.
+                    let assigned = Path::new(&record.download.directory);
+                    let same_destination = match (existing.organized, organized) {
+                        (Some(true), true) => assigned.parent() == Some(directory.as_path()),
+                        (None, true) => {
+                            // Legacy queues used the raw last URL segment. Compare
+                            // their exact route without creating a new folder.
+                            let legacy = remote.file_name.as_deref().unwrap_or_else(|| {
+                                url.path_segments()
+                                    .and_then(|mut parts| parts.next_back())
+                                    .filter(|name| valid_file_name(name))
+                                    .unwrap_or("download")
+                            });
+                            assigned == directory.join(self.automatic_folder(&url, legacy))
+                        }
+                        (Some(false) | None, false) => assigned == directory,
+                        _ => false,
+                    };
+                    if record.download.url != url.as_str()
+                        || !same_destination
                         || record.expected_length != expected_length
                         || record.requested_connections != requested_connections
-                        || record
-                            .remote
-                            .as_ref()
-                            .and_then(|existing| existing.file_name.as_ref())
-                            != remote.file_name.as_ref()
+                        || existing.file_name != remote.file_name
                     {
                         return Err(Error::RemoteRequestConflict);
                     }
                     return Ok(queue.snapshot(queue.index(&record.download.id)?));
                 }
+            }
+            let directory = match folder {
+                Some(folder) => folders::child(&directory, &folder)?,
+                None => directory,
+            };
+            let directory_label = directory
+                .to_str()
+                .ok_or(Error::InvalidDirectory)?
+                .to_owned();
+            if let Some(remote) = &remote {
                 let available =
                     self.remote_space(&queue, &directory, remote.reserve_bytes, None)?;
                 // Imported ranges are already allocated on this volume.
@@ -622,7 +645,7 @@ impl Engine {
             let file_name = available_name(&name, &directory, &directory_label, queue.records())?;
             let download = Download {
                 id: id.clone(),
-                url,
+                url: url.into(),
                 file_name,
                 directory: directory_label,
                 state: DownloadState::Queued,
@@ -651,6 +674,7 @@ impl Engine {
                 remote,
                 validator: None,
                 digests: Default::default(),
+                sequential_source: None,
                 preserve_on_resume: false,
                 ready_to_publish: false,
                 publication_identity: None,
@@ -676,6 +700,11 @@ impl Engine {
         let index = queue.index(id)?;
         let state = queue.records()[index].download.state;
         if matches!(state, DownloadState::Paused | DownloadState::Pausing) {
+            // A user pause can race a shutdown checkpoint. It must override
+            // the automatic resume intent even after the worker has stopped.
+            if queue.records()[index].resume_on_open {
+                self.update(&mut queue, index, |record| record.resume_on_open = false)?;
+            }
             return Ok(queue.snapshot(index));
         }
         if !matches!(
@@ -729,20 +758,36 @@ impl Engine {
                 }
             }
             let order = queue.next_queue_order();
-            self.update(&mut queue, index, |record| {
-                record.download.state = DownloadState::Queued;
-                record.download.error = None;
-                record.download.error_code = None;
-                record.queue_order = Some(order);
-                record.resume_on_open = false;
-            })?;
+            self.update(&mut queue, index, |record| record.requeue(order))?;
             queue.snapshot(index)
         };
         self.dispatch(&runtime);
         Ok(download)
     }
 
-    /// Verify a replacement source and resume the same download with its durable ranges.
+    /// Check a paused or failed row before offering a fresh link. This may
+    /// inspect the partial file but never contacts the server.
+    pub fn can_replace_link(&self, id: &str) -> bool {
+        let record = {
+            let queue = self.queue();
+            let Ok(index) = queue.index(id) else {
+                return false;
+            };
+            let record = &queue.records()[index];
+            if queue.running.contains_key(id)
+                || !matches!(
+                    record.download.state,
+                    DownloadState::Paused | DownloadState::Failed
+                )
+            {
+                return false;
+            }
+            record.clone()
+        };
+        record.can_refresh_source()
+    }
+
+    /// Start a fresh source in place, verifying any saved ranges before reuse.
     pub async fn replace_link(&self, id: &str, url: &str) -> Result<Download> {
         let url = parse_url(url)?;
         let runtime = Handle::try_current().map_err(|_| Error::RuntimeUnavailable)?;
@@ -759,6 +804,25 @@ impl Engine {
                 DownloadState::Paused | DownloadState::Failed
             ) {
                 return Err(Error::InvalidState(record.download.state));
+            }
+            if record.can_restart_source() {
+                // A link can expire on the initial request. No saved bytes
+                // means no comparison probe is needed. Use normal dispatch so
+                // holds and transfer policies apply even to the first request.
+                let order = queue.next_queue_order();
+                self.update(&mut queue, index, |record| {
+                    record.download.url = url.into();
+                    record.download.total_bytes = None;
+                    record.download.segments.clear();
+                    record.validator = None;
+                    record.sequential_source = None;
+                    record.digests = Default::default();
+                    record.requeue(order);
+                })?;
+                let download = queue.snapshot(index);
+                drop(queue);
+                self.dispatch(&runtime);
+                return Ok(download);
             }
             if !record.can_replace_source() {
                 return Err(Error::NoResumableProgress);
@@ -787,11 +851,9 @@ impl Engine {
             let order = queue.next_queue_order();
             self.update(&mut queue, index, |record| {
                 record.download.url = url.into();
-                record.download.state = DownloadState::Queued;
-                record.download.error = None;
-                record.download.error_code = None;
-                record.queue_order = Some(order);
+                record.requeue(order);
                 record.validator = Some(validator);
+                record.sequential_source = None;
                 record.digests = digests;
                 record.preserve_on_resume = true;
             })?;
@@ -951,9 +1013,8 @@ impl Engine {
         &self,
         id: &str,
         control: &Control,
-        validator: Option<Validator>,
+        body: Body,
         length: Option<u64>,
-        has_stage: bool,
         mut digests: integrity::Digests,
     ) -> Result<Record> {
         let mut queue = self.queue();
@@ -972,9 +1033,27 @@ impl Engine {
             length
         };
         let current = &queue.records()[index];
-        let resume = validator.is_some() && validator == current.validator && has_stage;
-        if resume {
-            digests.merge(&current.digests)?;
+        let (validator, has_stage, sequential_source) = match body {
+            Body::Native => (None, false, None),
+            Body::Ranges {
+                validator,
+                has_stage,
+            } => (Some(validator), has_stage, None),
+            Body::Sequential(source) => (None, false, source),
+        };
+        let resume = has_stage && validator == current.validator;
+        // A failed range request can fall back to a full body. A retry can
+        // also switch back to ranges. Only merge checksums for the same
+        // final URL and strong ETag, independently of partial-file reuse.
+        if !current.digests.is_empty() {
+            let previous = model::ChecksumSource::key(
+                current.validator.as_ref(),
+                current.sequential_source.as_ref(),
+            );
+            let next = model::ChecksumSource::key(validator.as_ref(), sequential_source.as_ref());
+            if previous.is_some() && previous == next {
+                digests.merge(&current.digests)?;
+            }
         }
         if current.preserve_on_resume && !resume {
             return Err(Error::ReplacementMismatch);
@@ -1007,6 +1086,7 @@ impl Engine {
             record.download.connections = 0;
             record.download.state = DownloadState::Downloading;
             record.validator = validator;
+            record.sequential_source = sequential_source.filter(|_| !digests.is_empty());
             record.digests = digests;
         })?;
         let record = queue.records()[index].clone();
@@ -1350,6 +1430,7 @@ impl Engine {
                     record.download.file_name = name;
                 }
                 record.resume_on_open = false;
+                record.sequential_source = None;
                 record.download.mark_completed();
             })?;
         }
@@ -1407,6 +1488,7 @@ impl Engine {
                 record.publication_identity = None;
                 record.validator = None;
                 record.digests = Default::default();
+                record.sequential_source = None;
                 record.preserve_on_resume = false;
                 record.download.bytes_written = 0;
                 record.download.segments.clear();
@@ -1433,8 +1515,7 @@ impl Engine {
                             | Error::RetryStatus(401 | 403 | 404 | 410, _)
                             | Error::ReplacementMismatch
                     )
-                ) && record.can_replace_source()
-                    && http::has_reusable_stage(record)
+                ) && record.can_refresh_source()
                 {
                     record.download.error_code = Some(DownloadErrorCode::LinkRefreshRequired);
                 }
@@ -1798,6 +1879,8 @@ fn parse_url(input: &str) -> Result<Url> {
     Ok(url)
 }
 
+const MAX_NAME_BYTES: usize = 220;
+
 pub fn valid_file_name(name: &str) -> bool {
     let base = name
         .split('.')
@@ -1812,7 +1895,7 @@ pub fn valid_file_name(name: &str) -> bool {
             })
         });
     !name.is_empty()
-        && name.len() <= 220
+        && name.len() <= MAX_NAME_BYTES
         && name != "."
         && name != ".."
         && !name.ends_with(['.', ' '])
@@ -1841,7 +1924,16 @@ fn available_name(
         let candidate = if attempt == 0 {
             name.to_owned()
         } else {
-            format!("{stem} ({attempt}){extension}")
+            let suffix = format!(" ({attempt})");
+            let budget = MAX_NAME_BYTES - suffix.len();
+            let end = stem.floor_char_boundary(budget.saturating_sub(extension.len()));
+            if end == 0 {
+                // With an exceptionally long extension, keep the suffix
+                // visible and never slice through a UTF-8 character.
+                format!("{}{suffix}", &name[..name.floor_char_boundary(budget)])
+            } else {
+                format!("{}{suffix}{extension}", &stem[..end])
+            }
         };
         if records.iter().any(|record| {
             record.download.directory == directory_label

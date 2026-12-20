@@ -156,6 +156,36 @@ async fn pair_send_check_space_and_reuse_only_allowed_verified_copies() {
     ));
     assert!(std::fs::read_dir(&unexpected).unwrap().next().is_none());
 
+    // Replacing the pairing credentials must retire outstanding single-use
+    // grants even when the peer ID is retained to track previous downloads.
+    let grant = paired_client
+        .find_copy(query.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    let restricted = bododownload_lan::pair_with_return(
+        host.invite(false).unwrap(),
+        "Laptop".into(),
+        None,
+        Some(&peer),
+    )
+    .await
+    .unwrap();
+    let renewed = bododownload_lan::pair_with_return(
+        host.invite(true).unwrap(),
+        "Laptop".into(),
+        None,
+        Some(&restricted),
+    )
+    .await
+    .unwrap();
+    assert_eq!(renewed.peer_id, peer.peer_id);
+    let paired_client = Client::new(&renewed).unwrap();
+    assert!(
+        paired_client.open_copy(&grant.id).await.is_err(),
+        "a grant from before permission was revoked must stay invalid"
+    );
+
     // Changes between lookup and fetch must never become a successful copy.
     let copy = paired_client.find_copy(query).await.unwrap().unwrap();
     std::fs::write(destination.join("fixture.bin"), b"changed").unwrap();

@@ -155,6 +155,7 @@ impl Host {
             .route("/v1/status", get(status))
             .route("/v1/downloads", post(add_download))
             .route("/v1/handoff", post(handoff))
+            .route("/v1/handoff/status", post(handoff_status))
             .route("/v1/downloads/size", post(download_size))
             .route("/v1/downloads/{id}", get(get_download))
             .route("/v1/copies/find", post(find_copy))
@@ -177,22 +178,12 @@ impl Host {
             .http1()
             .timer(hyper_util::rt::TokioTimer::new())
             .header_read_timeout(Duration::from_secs(10));
-        // UDP discovery is optional. A firewall or occupied UDP port must not
-        // prevent authenticated HTTPS on a known address.
-        let interface = if address.ip().is_loopback() {
-            *address.ip()
-        } else {
-            Ipv4Addr::UNSPECIFIED
-        };
-        let discovery = tokio::net::UdpSocket::bind((interface, address.port()))
-            .await
-            .ok();
         let copy_state = state.clone();
         let task = tokio::spawn(async move {
             let run_server =
                 server.serve(router.into_make_service_with_connect_info::<SocketAddr>());
             tokio::pin!(run_server);
-            let responder = respond_to_discovery(discovery, &copy_state, address);
+            let responder = respond_to_discovery(&copy_state, address);
             tokio::pin!(responder);
             let mut cleanup = tokio::time::interval(COPY_CLEANUP_INTERVAL);
             cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -390,34 +381,43 @@ impl Drop for Host {
     }
 }
 
-async fn respond_to_discovery(
-    socket: Option<tokio::net::UdpSocket>,
-    state: &HostState,
-    bound: SocketAddrV4,
-) {
-    if let Some(socket) = socket {
-        let mut packet = [0; 256];
-        while let Ok((size, source)) = socket.recv_from(&mut packet).await {
-            let SocketAddr::V4(source) = source else {
-                continue;
-            };
-            if !is_local_address(*source.ip())
-                || source.ip().is_loopback() != bound.ip().is_loopback()
-            {
-                continue;
-            }
-            let reply = state.pairing.lock().ok().and_then(|pairing| {
-                crate::discovery::answer(
-                    &packet[..size],
-                    pairing.store.peers.iter().map(|p| &p.token_digest),
-                )
-            });
-            if let Some(reply) = reply {
-                let _ = socket.send_to(&reply, source).await;
+async fn respond_to_discovery(state: &HostState, bound: SocketAddrV4) {
+    // UDP is independent of HTTPS. A busy port or transient interface error
+    // must not make a paired host undiscoverable until the next app restart.
+    let interface = if bound.ip().is_loopback() {
+        *bound.ip()
+    } else {
+        Ipv4Addr::UNSPECIFIED
+    };
+    let initial = Duration::from_millis(250);
+    let mut backoff = initial;
+    let mut packet = crate::discovery::packet_buffer();
+    loop {
+        if let Ok(socket) = tokio::net::UdpSocket::bind((interface, bound.port())).await {
+            backoff = initial;
+            while let Ok((size, source)) = socket.recv_from(&mut packet).await {
+                let SocketAddr::V4(source) = source else {
+                    continue;
+                };
+                if !is_local_address(*source.ip())
+                    || source.ip().is_loopback() != bound.ip().is_loopback()
+                {
+                    continue;
+                }
+                let reply = state.pairing.lock().ok().and_then(|pairing| {
+                    crate::discovery::answer(
+                        &packet[..size],
+                        pairing.store.peers.iter().map(|p| &p.token_digest),
+                    )
+                });
+                if let Some(reply) = reply {
+                    let _ = socket.send_to(&reply, source).await;
+                }
             }
         }
+        tokio::time::sleep(backoff).await;
+        backoff = (backoff * 2).min(Duration::from_secs(30));
     }
-    std::future::pending::<()>().await
 }
 
 async fn limit_request(request: Request, next: Next) -> Response {
@@ -446,6 +446,27 @@ fn authorization(headers: &HeaderMap) -> Option<[u8; 32]> {
         .map(token_digest)
 }
 
+// Re-pairing intentionally preserves the peer ID for existing downloads.
+// In-flight file access must still be tied to the exact authorized session.
+#[derive(Clone, Copy)]
+struct Credential([u8; 32]);
+
+impl Credential {
+    fn verify(self, state: &HostState) -> io::Result<()> {
+        if state.pairing.lock().is_ok_and(|pairing| {
+            pairing
+                .store
+                .peers
+                .iter()
+                .any(|record| record.token_digest == self.0)
+        }) {
+            Ok(())
+        } else {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+    }
+}
+
 async fn authenticate(
     State(state): State<Arc<HostState>>,
     mut request: Request,
@@ -463,6 +484,7 @@ async fn authenticate(
             .ok_or(LanError::Unauthorized)?
     };
     request.extensions_mut().insert(peer);
+    request.extensions_mut().insert(Credential(digest));
     Ok(next.run(request).await)
 }
 
@@ -542,6 +564,11 @@ fn accept_pair(
     });
     save_store(&state.state_path, &updated)?;
     pairing.store = updated;
+    state
+        .copy_grants
+        .lock()
+        .map_err(|_| LanError::Unavailable)?
+        .remove(&peer_id);
     let on_paired = pairing.invite.take().and_then(|invite| invite.on_paired);
     Ok((
         PairResponse {
@@ -596,8 +623,30 @@ async fn add_download(
     Ok(Json(download.into()))
 }
 
+async fn handoff_status(
+    State(state): State<Arc<HostState>>,
+    Extension(credential): Extension<Credential>,
+    Extension(peer): Extension<PairedPeer>,
+    body: Body,
+) -> Result<Json<Option<RemoteDownload>>, Failure> {
+    let metadata = axum::body::to_bytes(body, bododownload_engine::handoff::MAX_METADATA)
+        .await
+        .map_err(|_| LanError::Protocol)?;
+    credential
+        .verify(&state)
+        .map_err(|_| LanError::Unauthorized)?;
+    let receipt = state.engine.handoff_status(&metadata, &peer.peer_id)?;
+    if receipt.is_none() {
+        if let Some(wait) = state.engine.waiting_reason() {
+            return Err(LanError::InvalidInput(wait.to_owned()).into());
+        }
+    }
+    Ok(Json(receipt.map(Into::into)))
+}
+
 async fn handoff(
     State(state): State<Arc<HostState>>,
+    Extension(credential): Extension<Credential>,
     Extension(peer): Extension<PairedPeer>,
     body: Body,
 ) -> Result<Json<RemoteDownload>, Failure> {
@@ -609,13 +658,7 @@ async fn handoff(
         return Err(LanError::InvalidInput(wait.to_owned()).into());
     }
     let stream = body.into_data_stream().map(|chunk| {
-        if !state
-            .pairing
-            .lock()
-            .is_ok_and(|p| p.store.peers.iter().any(|v| v.peer.peer_id == peer.peer_id))
-        {
-            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
-        }
+        credential.verify(&state)?;
         chunk.map_err(io::Error::other)
     });
     let download = state
@@ -652,6 +695,7 @@ async fn get_download(
 
 async fn find_copy(
     State(state): State<Arc<HostState>>,
+    Extension(credential): Extension<Credential>,
     Extension(peer): Extension<PairedPeer>,
     request: Result<Json<CopyQuery>, JsonRejection>,
 ) -> Result<Json<Option<KnownCopy>>, Failure> {
@@ -669,7 +713,7 @@ async fn find_copy(
         .store
         .peers
         .iter()
-        .any(|record| record.peer.peer_id == peer.peer_id)
+        .any(|record| record.token_digest == credential.0 && record.peer.allow_copy)
     {
         return Err(LanError::Unauthorized.into());
     }
@@ -699,6 +743,7 @@ async fn find_copy(
 
 async fn download_copy(
     State(state): State<Arc<HostState>>,
+    Extension(credential): Extension<Credential>,
     Extension(peer): Extension<PairedPeer>,
     RoutePath(id): RoutePath<String>,
 ) -> Result<Response, Failure> {
@@ -730,6 +775,7 @@ async fn download_copy(
     let stream = ReaderStream::with_capacity(file.take(length), copies::COPY_BUFFER_BYTES).map(
         move |chunk| {
             let _permit = &permit;
+            credential.verify(&state)?;
             chunk
         },
     );
@@ -932,6 +978,38 @@ mod tests {
     use crate::{pair as pair_device, Client};
 
     #[tokio::test]
+    async fn discovery_recovers_when_the_udp_port_was_busy_at_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path().join("queue")).unwrap();
+        let reserved = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let port = reserved.local_addr().unwrap().port();
+        let host = Host::start(
+            engine,
+            HostConfig {
+                bind: SocketAddrV4::new(Ipv4Addr::LOCALHOST, port),
+                destination: dir.path().to_owned(),
+                state_directory: dir.path().join("lan"),
+                reserve_bytes: 0,
+                device_name: "Test host".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let paired = pair_device(host.invite(false).unwrap(), "Phone".into())
+            .await
+            .unwrap();
+        drop(reserved);
+        let (_, _, status) = paired
+            .rediscover()
+            .await
+            .expect("a temporary UDP bind failure must not disable discovery for the session");
+        assert_eq!(status.device_name, "Test host");
+        host.stop().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn previous_ip_remains_pinned_on_discovery_and_new_invites() {
         let directory = tempfile::tempdir().unwrap();
         let engine = Engine::open(directory.path().join("queue")).unwrap();
@@ -973,15 +1051,19 @@ mod tests {
         let mut stale = saved.clone();
         stale.address.set_ip(old_ip);
         stale.certificate_ip = None;
-        let renewed = crate::pair_with_return(
-            host.invite(false).unwrap(),
-            "Phone".into(),
-            None,
-            Some(&stale),
-        )
-        .await
-        .unwrap();
+        // Pasting a code without the optional original-IP suffix must not
+        // discard the certificate name already authenticated by this pairing.
+        let mut renewal = host.invite(false).unwrap();
+        renewal.certificate_ip = None;
+        let renewed = crate::pair_with_return(renewal, "Phone".into(), None, Some(&stale))
+            .await
+            .unwrap();
         assert_eq!(renewed.peer_id, saved.peer_id);
+        Client::new(&renewed)
+            .unwrap()
+            .status()
+            .await
+            .expect("new credentials must still use the verified certificate name");
         assert_eq!(host.peers().unwrap().len(), 1);
         assert!(host.revoke(&renewed.peer_id).unwrap());
         assert!(renewed.rediscover().await.is_err());

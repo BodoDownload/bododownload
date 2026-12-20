@@ -576,3 +576,116 @@ async fn cancel_during_verification_wins_and_removes_the_partial_file() {
     assert_eq!(canceled.url, failed.url);
     assert!(!directory.path().join("payload.bin").exists());
 }
+
+#[tokio::test]
+async fn fresh_link_before_any_bytes_restarts_in_place_under_the_existing_schedule() {
+    let origin = Origin::start().await;
+    origin.state.expired.store(true, Ordering::Release);
+    let dir = TempDir::new().unwrap();
+    let state = dir.path().join("state");
+    let engine = Engine::open(state.clone()).unwrap();
+    let job = engine
+        .add(AddRequest {
+            url: origin.url("/old"),
+            directory: dir.path().to_string_lossy().into_owned(),
+            file_name: Some("mine.bin".into()),
+            connections: Some(2),
+        })
+        .await
+        .unwrap();
+    let failed = observe(&engine, &job.id, |d| d.state == DownloadState::Failed).await;
+    assert_eq!(failed.bytes_written, 0);
+    assert!(failed.error.as_ref().unwrap().contains("403"));
+    assert_eq!(
+        failed.error_code,
+        Some(DownloadErrorCode::LinkRefreshRequired)
+    );
+    assert!(engine.can_replace_link(&job.id));
+    drop(engine);
+    let engine = reopen(&state).await;
+    assert_eq!(
+        engine.download(&job.id).unwrap().error_code,
+        failed.error_code
+    );
+    drop(engine);
+
+    // Simulate a previous client that stored only the HTTP error.
+    let journal = state.join("queue.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
+    saved["downloads"][0]["download"]["errorCode"] = serde_json::Value::Null;
+    std::fs::write(&journal, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let engine = reopen(&state).await;
+    assert_eq!(
+        engine.download(&job.id).unwrap().error_code,
+        failed.error_code
+    );
+    assert!(engine.can_replace_link(&job.id));
+    origin.take_requests();
+    engine
+        .set_transfer_policy(bododownload_engine::TransferPolicy {
+            wifi_only: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let link = origin.url("/fresh");
+    let queued = engine.replace_link(&job.id, &link).await.unwrap();
+    assert!(!engine.can_replace_link(&job.id));
+    assert_eq!(queued.id, job.id);
+    assert_eq!(queued.state, DownloadState::Queued);
+    assert_eq!(queued.url, link);
+    assert_eq!(queued.file_name, job.file_name);
+    assert_eq!(queued.directory, job.directory);
+    assert_eq!(queued.added_at_ms, job.added_at_ms);
+    assert!(queued.error.is_none() && queued.error_code.is_none());
+    assert_eq!(engine.list().len(), 1);
+    assert!(origin.take_requests().is_empty());
+    engine
+        .set_conditions(bododownload_engine::Conditions {
+            wifi: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_complete(&engine, &job.id, &origin, dir.path()).await;
+}
+
+#[tokio::test]
+async fn a_fresh_link_cannot_bypass_expected_size_or_replace_a_remote_request() {
+    let origin = Origin::start().await;
+    origin.state.expired.store(true, Ordering::Release);
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("state")).unwrap();
+    let request = AddRequest {
+        url: origin.url("/old"),
+        directory: dir.path().to_string_lossy().into_owned(),
+        file_name: Some("mine.bin".into()),
+        connections: None,
+    };
+    let local = engine
+        .add_with_expected_length(request.clone(), Some(7))
+        .await
+        .unwrap();
+    let remote = engine
+        .add_remote(request, 7, 0, "peer", "one")
+        .await
+        .unwrap();
+    for id in [&local.id, &remote.id] {
+        observe(&engine, id, |d| d.state == DownloadState::Failed).await;
+    }
+    let link = origin.url("/fresh");
+    assert!(matches!(
+        engine.replace_link(&remote.id, &link).await,
+        Err(Error::NoResumableProgress)
+    ));
+    assert_eq!(engine.download(&remote.id).unwrap().error_code, None);
+    assert!(!engine.can_replace_link(&remote.id));
+    assert!(engine.can_replace_link(&local.id));
+    assert!(matches!(
+        engine.replace_link(&local.id, "file:///no").await,
+        Err(Error::InvalidUrl)
+    ));
+    engine.replace_link(&local.id, &link).await.unwrap();
+    let failed = observe(&engine, &local.id, |d| d.state == DownloadState::Failed).await;
+    assert_eq!(failed.error.unwrap(), Error::UnexpectedLength.to_string());
+    assert!(!dir.path().join(local.file_name).exists());
+}

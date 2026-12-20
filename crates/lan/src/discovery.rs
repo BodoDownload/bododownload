@@ -5,6 +5,7 @@ use ring::{
     digest, hmac,
     rand::{SecureRandom, SystemRandom},
 };
+use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Duration;
 use tokio::net::UdpSocket;
@@ -18,6 +19,23 @@ const SIZE: usize = PREFIX + 32;
 // Read a whole IPv4 datagram, then accept only an exact-size protocol message.
 pub(super) fn packet_buffer() -> Vec<u8> {
     vec![0; u16::MAX as usize]
+}
+
+// An ICMP port-unreachable response to an earlier UDP probe can surface on
+// the next receive (WSAECONNRESET on Windows) or send. That probe had no
+// answer. Keep the original retry interval and deadline for the other probes.
+fn probe_result<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Err(e)
+            if matches!(
+                e.kind(),
+                ErrorKind::ConnectionReset | ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Ok(None)
+        }
+        other => other.map(Some),
+    }
 }
 
 fn key(digest: &[u8]) -> hmac::Key {
@@ -72,10 +90,10 @@ impl PairedDevice {
             loop {
                 tokio::select! {
                     _ = request.tick() => {
-                        socket.send_to(&question, (destination, port)).await?;
+                        probe_result(socket.send_to(&question, (destination, port)).await)?;
                     }
                     incoming = socket.recv_from(&mut buffer) => {
-                        let (size, sender) = incoming?;
+                        let Some((size, sender)) = probe_result(incoming)? else { continue };
                         let SocketAddr::V4(address) = sender else {continue};
                         if size == SIZE && address.port() == port && is_local_address(*address.ip())
                             && buffer.starts_with(ANSWER)
@@ -104,6 +122,16 @@ impl PairedDevice {
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unavailable_udp_port_loses_one_probe_but_other_socket_errors_propagate() {
+        for kind in [ErrorKind::ConnectionReset, ErrorKind::ConnectionRefused] {
+            assert!(probe_result::<usize>(Err(kind.into())).unwrap().is_none());
+        }
+        assert_eq!(probe_result(Ok(SIZE)).unwrap(), Some(SIZE));
+        let denied = probe_result::<usize>(Err(ErrorKind::PermissionDenied.into())).unwrap_err();
+        assert_eq!(denied.kind(), ErrorKind::PermissionDenied);
+    }
 
     #[test]
     fn requests_and_replies_are_specific_to_the_pair_and_nonce() {

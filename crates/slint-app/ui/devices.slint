@@ -69,7 +69,7 @@ export component Devices inherits VerticalLayout {
     if Session.receiving && !Session.mobile-storage: Rectangle {
         height: 48px;
         Glyph { x: 0; y: 4px; source: Icons.folder; }
-        Label { x: 28px; y: 4px; text: "Save received files to"; font-weight: 600; width: parent.width - 76px; }
+        Label { x: 28px; y: 4px; text: Session.receive-folder == Session.default-dir ? "Save received files by type" : "Save received files to"; font-weight: 600; width: parent.width - 76px; }
         Label { x: 28px; y: 26px; text: Session.receive-folder; width: parent.width - 76px; font-size: 13px; color: Flow.t.mute; }
         Action { x: parent.width - 40px; base: Flow.fill; icon: Icons.folder; label: "Choose folder";
             clicked => { Session.network("folder",""); } }

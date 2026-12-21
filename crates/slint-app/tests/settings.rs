@@ -484,6 +484,18 @@ fn settings_controls_and_back_navigation() {
     // Enter/Escape in the browser sheet must never accept or cancel the offer.
     s.set_mobile_storage(false);
     s.set_compact(true);
+    bododownload_slint::projection::connect_folders(&s);
+    s.set_offer_url("https://example.invalid/download?id=7".into());
+    s.set_preview_name("download".into());
+    s.set_filename("".into());
+    s.set_exact_folder(false);
+    assert_eq!(s.get_save_summary(), "Sorted by file type");
+    assert_eq!(s.get_suggested_category(), "");
+    s.set_filename("manual.zip".into());
+    assert_eq!(s.get_save_summary(), "Saves to Compressed");
+    s.set_exact_folder(true);
+    s.set_destination("Downloads/Work".into());
+    assert_eq!(s.get_save_summary(), "Saves to Work");
     s.set_more_options(true);
     s.set_streams(8);
     app.window().set_size(LogicalSize::new(420., 644.));

@@ -51,7 +51,7 @@ export component BrowserOffer inherits Rectangle {
                 caption: "Download options"; clicked => { Session.browser("expand"); }
             }
             if !root.open: Label { x: more.x + more.width; y: more.y; height: more.height; width: parent.width - self.x;
-                font-size: 13px; color: Flow.t.mute; horizontal-alignment: right; text: "Saves to " + Session.folder-name; }
+                font-size: 13px; color: Flow.t.mute; horizontal-alignment: right; text: Session.save-summary; }
             if root.open: Rectangle {
                 y: more.y + 44px; height: 164px;
                 Label { x: 0; y: 0; text: "File name (optional)"; color: Flow.t.secondary; font-size: 13px; font-weight: 600; }

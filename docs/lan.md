@@ -9,7 +9,7 @@ A phone, tablet or computer can start a download on any other paired device on t
 3. Open **New download** on the sending device, enter a direct file link, and pick the destination under **Download on**. The destination must be able to reach the link and determine the file size. Track progress under **On your other devices**.
 4. Turn off **Accept from paired devices** to pause receiving without affecting outgoing downloads. Remove a pairing to forget its destination and revoke its linked access, even while receiving is off.
 
-Phones can scan a QR code with camera permission. All devices can paste a code. Allow local network access when prompted. Receiving is off initially. The app remembers this choice at launch. On a computer you can change the receiving folder. On iOS and Android files go into BodoDownload storage.
+Phones can scan a QR code with camera permission. All devices can paste a code. Allow local network access when prompted. Receiving is off initially. The app remembers this choice at launch. On a computer, received downloads are sorted by file type under `Downloads/BodoDownload`. Choose a different receiving folder to save directly there. Selecting the default folder again restores sorting. On iOS and Android files go into BodoDownload storage.
 
 ## Connection and permissions
 

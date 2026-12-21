@@ -67,13 +67,16 @@ export global Session {
     pure callback category-for(string, string) -> string;
     pure callback directory-name(string) -> string;
     in-out property <bool> exact-folder;
-    out property <string> suggested-category: root.exact-folder ? "" :
+    // A link-only browser offer may get a different name from the server
+    // after acceptance. Its URL is a display hint, not a confirmed filename.
+    out property <bool> pending-name: root.compact && !root.exact-folder && root.filename == "";
+    out property <string> suggested-category: root.exact-folder || root.pending-name ? "" :
         root.category-for(root.filename != "" ? root.filename : root.preview-name,
                           root.compact ? root.offer-url : root.link);
-    out property <string> destination-label: root.suggested-category == "" ? "Destination" :
-        "Destination · " + root.suggested-category;
-    out property <string> folder-name: root.suggested-category != "" ?
-        root.suggested-category : root.directory-name(root.destination);
+    out property <string> destination-label: root.pending-name ? "Destination · By file type" :
+        root.suggested-category == "" ? "Destination" : "Destination · " + root.suggested-category;
+    out property <string> save-summary: root.pending-name ? "Sorted by file type" :
+        "Saves to " + (root.exact-folder ? root.directory-name(root.destination) : root.suggested-category);
     in-out property <bool> accepting;
     callback stop-notifications();
     in-out property <string> browsers;

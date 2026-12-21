@@ -49,7 +49,9 @@ pub fn connect(app: &App, engine: &Engine) -> Result<(), Box<dyn std::error::Err
         let _ = weak.upgrade_in_event_loop(move |app| {
             let s = app.global::<Session>();
             match id.as_str() {
-                "quit" => s.invoke_request_quit(),
+                "quit" => {
+                    s.invoke_request_quit();
+                }
                 "open" | "paste" => {
                     let _ = app.show();
                     app.window().set_minimized(false);

@@ -157,23 +157,27 @@ fn create_window(
         if let Some(app) = weak.upgrade() {
             let s = app.global::<Session>();
             if s.get_busy() || s.get_accepting() {
-                return;
+                return false;
             }
             // Quit ends the undo window. Commit confirmed removals before
             // checkpointing, or the deleted rows would return at next launch.
             if s.get_undo() && !s.invoke_finish_removal() {
-                return;
+                return false;
             }
         }
         if closing.swap(true, std::sync::atomic::Ordering::AcqRel) {
-            return;
+            return false;
         }
         // Freeze dispatch before the idle check so a queued transfer cannot
         // start between the user's Quit and the final installer handoff.
         quit_engine.suspend_dispatch();
         if !quit_engine.has_running_transfers() {
-            let _ = slint::quit_event_loop();
-            return;
+            if slint::quit_event_loop().is_ok() {
+                return true;
+            }
+            closing.store(false, std::sync::atomic::Ordering::Release);
+            quit_engine.resume_dispatch();
+            return false;
         }
         let closing = closing.clone();
         let workers = quit_engine.clone();
@@ -181,9 +185,13 @@ fn create_window(
         tokio::spawn(async move {
             let result = checkpoint(&workers).await;
             let _ = weak.upgrade_in_event_loop(move |app| {
-                if result {
-                    let _ = slint::quit_event_loop();
-                } else {
+                if !result || slint::quit_event_loop().is_err() {
+                    #[cfg(all(
+                        dev_updater,
+                        feature = "production",
+                        any(windows, target_os = "macos")
+                    ))]
+                    updates::dev::cancel_restart(&app);
                     closing.store(false, std::sync::atomic::Ordering::Release);
                     workers.resume_dispatch();
                     let _ = app.show();
@@ -194,6 +202,7 @@ fn create_window(
                 }
             });
         });
+        true
     });
     let weak = app.as_weak();
     app.window().on_close_requested(move || {
@@ -286,7 +295,7 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
     if platform::MOBILE || !cfg!(debug_assertions) {
         migration::prepare(&state)?;
     }
-    let (app, _engine) = create_window(state, downloads, true)?;
+    let (app, _engine) = create_window(state.clone(), downloads, true)?;
     #[cfg(target_os = "ios")]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -336,9 +345,10 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
         drop(_engine);
         drop(_entered);
         drop(runtime);
-        drop(_owner);
+        // Hold instance.lock through verification and handoff. A second launch
+        // must not clean the staged file while this process still needs it.
         if idle {
-            if let Err(error) = updates::dev::finish() {
+            if let Err(error) = updates::dev::finish(&state) {
                 eprintln!("Cannot install staged Dev update: {error}");
             }
         }

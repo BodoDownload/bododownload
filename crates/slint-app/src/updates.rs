@@ -189,6 +189,7 @@ pub fn connect(app: &App, engine: Engine, _state: &std::path::Path) {
 
 fn checking(app: &App) {
     let s = app.global::<Session>();
+    s.set_update_title("Check for updates".into());
     s.set_update_locked(true);
     s.set_update_status("Checking…".into());
 }

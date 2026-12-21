@@ -82,7 +82,9 @@ unsafe extern "C" fn bodo_action(command: *const c_char, argument: *const c_char
                     s.invoke_options();
                 }
             }
-            "quit" => s.invoke_request_quit(),
+            "quit" => {
+                s.invoke_request_quit();
+            }
             "pause" | "pause-all" => s.invoke_act(cmd.into(), arg.into()),
             _ => (),
         }

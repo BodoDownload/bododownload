@@ -1,8 +1,11 @@
-//! Windows and macOS install a verified Dev package on quit without reopening
-//! the app. Linux leaves authorization to the desktop after user confirmation.
+//! Windows and macOS install on quit. Only an explicit restart relaunches.
+//! Linux leaves authorization to the desktop after user confirmation.
 use std::{io, path::Path, process::Command};
 
-pub(super) fn install(path: &Path) -> io::Result<()> {
+pub(super) fn install(
+    path: &Path,
+    #[cfg(any(windows, target_os = "macos"))] restart: bool,
+) -> io::Result<()> {
     if !crate::platform::tester_build() || cfg!(feature = "mac-app-store") {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -12,15 +15,14 @@ pub(super) fn install(path: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         package(path, "BodoDownload-Dev-setup.exe")?;
-        // Keep data and shortcuts in /UPDATE mode. /S is silent and omitting
-        // /R leaves the next launch to the user.
-        windows_setup(path).spawn()?;
+        // NSIS waits for this process to exit, then relaunches only on success.
+        windows_setup(path, restart).spawn()?;
         Ok(())
     }
     #[cfg(target_os = "macos")]
     {
         package(path, "BodoDownload-Dev.dmg")?;
-        macos::install(path)
+        macos::install(path, restart)
     }
     #[cfg(target_os = "linux")]
     {
@@ -62,10 +64,19 @@ fn package(path: &Path, name: &str) -> io::Result<()> {
 }
 
 #[cfg(any(windows, test))]
-fn windows_setup(path: &Path) -> Command {
+fn windows_setup(path: &Path, restart: bool) -> Command {
     let mut setup = Command::new(path);
     setup.args(["/UPDATE", "/S"]);
+    if restart {
+        setup.arg("/R");
+    }
     setup
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn can_replace_bundle() -> bool {
+    // Probe the same bundle and staging directory used during the swap.
+    std::env::current_exe().is_ok_and(|exe| macos::destination(&exe).is_ok())
 }
 
 #[cfg(target_os = "macos")]
@@ -77,11 +88,10 @@ mod macos {
     const APP: &str = "BodoDownload Dev.app";
     const BINARY: &str = "bododownload-dev";
 
-    pub(super) fn install(image: &Path) -> io::Result<()> {
-        let exe = std::env::current_exe()?;
+    pub(super) fn destination(exe: &Path) -> io::Result<(&Path, TempDir)> {
         // Running from a DMG, App Translocation or a custom location must
         // never cause us to guess a different bundle to overwrite.
-        if !installed(&exe, dirs::home_dir().as_deref()) {
+        if !installed(exe, dirs::home_dir().as_deref()) {
             return Err(io::ErrorKind::Unsupported.into());
         }
         let app = exe.ancestors().nth(3).ok_or(io::ErrorKind::InvalidInput)?;
@@ -92,8 +102,21 @@ mod macos {
         let stage = tempfile::Builder::new()
             .prefix(".bododownload-dev-")
             .tempdir_in(parent)?;
+        Ok((app, stage))
+    }
+
+    pub(super) fn install(image: &Path, restart: bool) -> io::Result<()> {
+        use std::os::unix::process::CommandExt;
+        let exe = std::env::current_exe()?;
+        let (app, stage) = destination(&exe)?;
         stage_image(image, &stage)?;
-        replace(stage, app, check_bundle)
+        replace(stage, app, check_bundle)?;
+        if restart {
+            // exec releases the old queue and instance locks before the new
+            // binary starts. Use the original path, now pointing at the swap.
+            return Err(Command::new(exe).exec());
+        }
+        Ok(())
     }
 
     fn installed(exe: &Path, home: Option<&Path>) -> bool {
@@ -332,10 +355,13 @@ mod tests {
     }
 
     #[test]
-    fn nsis_updates_silently_without_relaunching() {
+    fn nsis_only_relaunches_after_an_explicit_restart() {
         let path = Path::new("staging with spaces/BodoDownload-Dev-setup.exe");
-        let cmd = windows_setup(path);
+        let cmd = windows_setup(path, false);
         assert_eq!(cmd.get_program(), path);
         assert!(cmd.get_args().eq(["/UPDATE", "/S"]));
+        assert!(windows_setup(path, true)
+            .get_args()
+            .eq(["/UPDATE", "/S", "/R"]));
     }
 }

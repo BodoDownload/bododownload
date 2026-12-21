@@ -179,6 +179,7 @@ fn flow_screens() {
         ("ready", "light", 1200, 780, 1.),
         ("add", "light", 390, 844, 1.),
         ("settings", "light", 390, 844, 1.),
+        ("update", "dark", 1200, 900, 1.),
         ("speed", "dark", 390, 844, 1.),
         ("pair", "light", 320, 690, 1.),
         ("offer", "light", 420, 644, 1.),
@@ -209,9 +210,12 @@ fn flow_screens() {
                 s.set_offer_size("46 MB".into());
                 s.set_filename("manual.zip".into());
             }
-            "settings" | "schedule" | "speed" => {
+            "settings" | "schedule" | "speed" | "update" => {
                 s.invoke_show("Settings".into());
-                if screen == "schedule" {
+                if screen == "update" {
+                    s.set_update_title("Update downloaded".into());
+                    s.set_update_status("Restart now".into());
+                } else if screen == "schedule" {
                     s.on_valid_hours(|start, end| start.is_empty() && end.is_empty());
                     s.set_setting(Setting::Schedule);
                 } else if screen == "speed" {

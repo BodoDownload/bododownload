@@ -52,7 +52,8 @@ export global Session {
     in-out property <string> probed-link;
     callback pending-action(string,string);
     callback check-link(bool);
-    callback request-quit();
+    // True when shutdown was accepted and checkpointing can proceed.
+    callback request-quit() -> bool;
     callback finish-removal() -> bool;
     callback browser(string);
     in-out property <bool> compact;

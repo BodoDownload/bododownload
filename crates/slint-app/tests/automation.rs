@@ -159,7 +159,13 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
                 s.invoke_act("confirm".into(), "".into());
                 assert!(s.get_undo());
                 assert_eq!(s.get_total(), 21);
-                s.invoke_request_quit();
+                s.set_busy(true);
+                assert!(!s.invoke_request_quit());
+                s.set_busy(false);
+                s.set_accepting(true);
+                assert!(!s.invoke_request_quit());
+                s.set_accepting(false);
+                assert!(s.invoke_request_quit());
             }
             _ => {}
         }

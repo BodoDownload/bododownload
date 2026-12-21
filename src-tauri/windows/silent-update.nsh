@@ -8,7 +8,7 @@ Var BodoUpdateResult
 !macro NSIS_HOOK_PREINSTALL
   ${If} $UpdateMode = 1
   ${AndIf} ${Silent}
-    ; The stable launcher exits after starting setup. Give its open file
+    ; The launcher exits after starting setup. Give its open file
     ; handles time to close, then defer the update if anyone is still active.
     StrCpy $BodoUpdateRetries 30
     StrCpy $0 "$LOCALAPPDATA\${BUNDLEID}\instance.lock"
@@ -26,19 +26,29 @@ Var BodoUpdateResult
       ${EndIf}
     StrCpy $BodoUpdateLock $1
 
-    ; Check for other users of the file (including a browser helper that
-    ; doesn't own the profile). Never call RmShutdown from this hook.
-    !insertmacro RestartManager_StartSession $RestartManagerSession
-    ${If} $RestartManagerSession == ""
-      SetErrorLevel 1618
-      Abort
-    ${EndIf}
-    !insertmacro RestartManager_RegisterFile $RestartManagerSession "$INSTDIR\${MAINBINARYNAME}.exe"
-    ${If} $0 = 0
-      System::Call 'RSTRTMGR::RmGetList(p $RestartManagerSession, *i .r1, *i .r2, p 0, *i .r3) i .r0'
-    ${EndIf}
-    StrCpy $BodoUpdateResult $0
-    !insertmacro RestartManager_EndSession $RestartManagerSession
+    ; The old process can release instance.lock before Windows unmaps its
+    ; image. A browser helper can also be using it. Keep the lock and query
+    ; fresh sessions so stopped processes don't count. Never call RmShutdown.
+    StrCpy $BodoUpdateRetries 15
+    BodoCheckUpdateImage:
+      !insertmacro RestartManager_StartSession $RestartManagerSession
+      ${If} $RestartManagerSession == ""
+        SetErrorLevel 1618
+        Abort
+      ${EndIf}
+      !insertmacro RestartManager_RegisterFile $RestartManagerSession "$INSTDIR\${MAINBINARYNAME}.exe"
+      ${If} $0 == 0
+        ; With zero result slots, ERROR_MORE_DATA (234) means still in use.
+        System::Call 'RSTRTMGR::RmGetList(i $RestartManagerSession, *i .r1, *i 0, p 0, *i .r3) i .r0'
+      ${EndIf}
+      StrCpy $BodoUpdateResult $0
+      !insertmacro RestartManager_EndSession $RestartManagerSession
+      IntOp $BodoUpdateRetries $BodoUpdateRetries - 1
+      ${If} $BodoUpdateResult == 234
+      ${AndIf} $BodoUpdateRetries > 0
+        Sleep 200
+        Goto BodoCheckUpdateImage
+      ${EndIf}
     ${If} $BodoUpdateResult != 0
       SetErrorLevel 1618
       Abort
@@ -52,7 +62,7 @@ Var BodoUpdateResult
 
 !macro NSIS_HOOK_POSTINSTALL
   ${If} $BodoUpdateLock != ""
-    ; Release before the stable launcher's /R. Aborted installers release
+    ; Release before the launcher's /R. Aborted installers release
     ; the handle automatically on process exit.
     System::Call 'kernel32::CloseHandle(p $BodoUpdateLock)'
   ${Else}

@@ -9,18 +9,48 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::Notify;
 
 #[cfg(any(windows, target_os = "macos"))]
-thread_local! {
-    static INSTALL: std::cell::RefCell<Option<Staged>> = const { std::cell::RefCell::new(None) };
+struct Pending {
+    staged: Staged,
+    build: u64,
+    restart: bool,
 }
 
-// Called after the event loop, engine and single-instance owner have stopped.
-// On failure respect the user's Quit and try again on a future launch.
 #[cfg(any(windows, target_os = "macos"))]
-pub(crate) fn finish() -> std::io::Result<()> {
-    if let Some(staged) = INSTALL.take() {
-        super::desktop_dev::install(staged.verified_path()?)?;
+thread_local! {
+    static INSTALL: std::cell::RefCell<Option<Pending>> = const { std::cell::RefCell::new(None) };
+}
+
+// Spawning setup doesn't mean setup succeeded. Remember only the expected
+// build, never an executable path or a locally supplied checksum.
+#[cfg(any(windows, target_os = "macos"))]
+const ATTEMPT: &str = "dev-update-attempt";
+
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn finish(state: &std::path::Path) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(pending) = INSTALL.take() {
+        let mut file = tempfile::NamedTempFile::new_in(state)?;
+        write!(file, "{}", pending.build)?;
+        file.persist(state.join(ATTEMPT))?;
+        super::desktop_dev::install(pending.staged.verified_path()?, pending.restart)?;
     }
     Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn install_failed(state: &std::path::Path, current: u64) -> bool {
+    let path = state.join(ATTEMPT);
+    if !path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= 20)
+    {
+        return false;
+    }
+    let expected = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok());
+    let _ = std::fs::remove_file(path);
+    expected.is_some_and(|build| build > current)
 }
 
 pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
@@ -43,13 +73,27 @@ pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
         dev_package::clean(&state);
         #[cfg(target_os = "ios")]
         let _ = state;
+        #[cfg(any(windows, target_os = "macos"))]
+        let mut last_attempt_failed = install_failed(&state, current);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let mut last_attempt_failed = false;
         loop {
-            let result = dev_feed::check(current, package).await;
+            // Reuse the download retry schedule and always recheck the signed
+            // feed. A previous attempt never authorizes running a leftover file.
+            let retry_install = std::mem::take(&mut last_attempt_failed);
+            let result = if retry_install {
+                Err("Dev update did not install".into())
+            } else {
+                dev_feed::check(current, package).await
+            };
             let mut failed = result.is_err();
             if let Ok(Some(update)) = result {
                 let build = update.build;
-                #[cfg(target_os = "ios")]
-                {
+                #[cfg(target_os = "macos")]
+                let manual_install = !super::desktop_dev::can_replace_bundle();
+                #[cfg(not(target_os = "macos"))]
+                let manual_install = cfg!(target_os = "ios");
+                if manual_install {
                     let _ = weak.upgrade_in_event_loop(move |app| {
                         let s = app.global::<Session>();
                         s.set_update_locked(false);
@@ -108,6 +152,10 @@ pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
                         Ok(None)
                     };
                     super::checked(&app, queue, result, request);
+                    if retry_install {
+                        app.global::<Session>()
+                            .set_update_title("Update failed".into());
+                    }
                 })
                 .is_err()
             {
@@ -126,11 +174,44 @@ pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn ready(app: &App, _engine: Engine, staged: Staged, _build: u64) {
-    INSTALL.set(Some(staged));
+fn ready(app: &App, _engine: Engine, staged: Staged, build: u64) {
+    INSTALL.set(Some(Pending {
+        staged,
+        build,
+        restart: false,
+    }));
     let s = app.global::<Session>();
-    s.set_update_locked(true);
-    s.set_update_status("Ready on quit".into());
+    s.set_update_title("Update downloaded".into());
+    s.set_update_status("Restart now".into());
+    s.set_update_locked(false);
+    let weak = app.as_weak();
+    s.on_check_updates(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let s = app.global::<Session>();
+        // A refused quit must not turn a later ordinary Quit into a restart.
+        if !s.get_update_locked() && s.invoke_request_quit() {
+            INSTALL.with_borrow_mut(|pending| {
+                if let Some(pending) = pending {
+                    pending.restart = true;
+                }
+            });
+            s.set_update_locked(true);
+            s.set_update_status("Restarting…".into());
+        }
+    });
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn cancel_restart(app: &App) {
+    INSTALL.with_borrow_mut(|pending| {
+        if let Some(pending) = pending {
+            if std::mem::take(&mut pending.restart) {
+                let s = app.global::<Session>();
+                s.set_update_locked(false);
+                s.set_update_status("Restart now".into());
+            }
+        }
+    });
 }
 
 #[cfg(target_os = "android")]
@@ -230,6 +311,23 @@ fn ready(app: &App, engine: Engine, staged: Staged, build: u64) {
 mod tests {
     use super::*;
 
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn only_a_newer_attempted_build_reports_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ATTEMPT);
+        for (marker, failed) in [
+            ("122", false),
+            ("123", false),
+            ("124", true),
+            ("garbage", false),
+        ] {
+            std::fs::write(&path, marker).unwrap();
+            assert_eq!(install_failed(dir.path(), 123), failed);
+            assert!(!path.exists());
+        }
+    }
+
     #[test]
     fn staging_never_opens_a_prompt_or_requests_quit() {
         i_slint_backend_testing::init_no_event_loop();
@@ -257,9 +355,26 @@ mod tests {
         assert_eq!(s.get_active(), 2);
         #[cfg(any(windows, target_os = "macos"))]
         {
-            assert_eq!(s.get_update_status(), "Ready on quit");
-            assert!(finish().is_err());
-            finish().unwrap();
+            assert_eq!(s.get_update_title(), "Update downloaded");
+            assert_eq!(s.get_update_status(), "Restart now");
+            assert!(!s.get_update_locked());
+            let restart = || INSTALL.with_borrow(|p| p.as_ref().unwrap().restart);
+            assert!(!restart());
+            s.on_request_quit(|| false);
+            s.invoke_check_updates();
+            assert!(!restart() && !s.get_update_locked());
+            s.on_request_quit(|| true);
+            s.invoke_check_updates();
+            assert!(restart() && s.get_update_locked());
+            s.on_request_quit(|| panic!("duplicate restart"));
+            s.invoke_check_updates();
+            cancel_restart(&app);
+            assert!(!restart() && !s.get_update_locked());
+            assert_eq!(s.get_update_status(), "Restart now");
+            assert!(finish(dir.path()).is_err());
+            finish(dir.path()).unwrap();
+            assert!(install_failed(dir.path(), 122));
+            assert!(!install_failed(dir.path(), 122));
         }
         #[cfg(target_os = "linux")]
         assert_eq!(s.get_update_title(), "Install update");

@@ -154,6 +154,16 @@ fn settings_controls_and_back_navigation() {
         click("Check for updates");
         assert_eq!(checks.get(), 1);
         s.set_update_locked(false);
+        if !mobile {
+            s.set_update_title("Update downloaded".into());
+            s.set_update_status("Restart now".into());
+            settle();
+            click("Update downloaded");
+            assert_eq!(checks.get(), 2);
+            assert!(!s.get_release_modal());
+            overview();
+            s.set_update_title("Check for updates".into());
+        }
         s.set_update_status("".into());
         app.window().set_size(LogicalSize::new(width, height));
         settle();

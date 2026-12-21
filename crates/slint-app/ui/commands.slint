@@ -25,9 +25,18 @@ export component Commands inherits SheetLayer {
     }
     keys := FocusScope {
         key-pressed(e) => {
-            if (!root.showing) { return reject; }
+            if (!root.showing || Session.release-modal) { return reject; }
             Session.keyboard-action();
             if (e.text == Key.Escape) { Session.dismiss(); }
+            else if (!Flow.phone && !Session.mobile-storage &&
+                     (e.text == Key.Delete || e.text == Key.Backspace)) {
+                if (e.repeat || e.modifiers.control || e.modifiers.meta ||
+                    e.modifiers.alt || e.modifiers.shift || Session.busy) { return accept; }
+                // The final action below the separator requests confirmation.
+                // Use the same item or selection as a click on that action.
+                let last = root.count - 1;
+                if (last >= 0 && Session.commands[last].key == "delete") { root.choose(last); }
+            }
             else if (e.text == Key.Return || e.text == " ") { root.choose(root.current); }
             else if (e.text == Key.DownArrow || e.text == Key.RightArrow || e.text == Key.Tab) {
                 root.current = mod(root.current + 1,root.count);

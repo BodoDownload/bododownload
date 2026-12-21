@@ -1,10 +1,10 @@
 //! Desktop context menus must leave the opening pointer outside every action.
 #![cfg(debug_assertions)]
-use bododownload_slint::{commands, App, Session, Transfer};
+use bododownload_slint::{commands, App, Flow, Session, Transfer};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
-use slint::platform::{PointerEventButton, WindowEvent};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -80,9 +80,15 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
             let rows: Vec<_> = s.get_rows().iter().collect();
             let item = rows.iter().find(|row| row.id == id).unwrap();
             s.set_commands(
-                commands::actions(item, &rows, false, false, true)
-                    .as_slice()
-                    .into(),
+                commands::actions(
+                    item,
+                    &rows,
+                    app.global::<Flow>().get_phone(),
+                    s.get_mobile_storage(),
+                    true,
+                )
+                .as_slice()
+                .into(),
             );
             s.set_detail(item.clone());
             s.invoke_show("Actions".into());
@@ -104,6 +110,12 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
         app.window()
             .dispatch_event(WindowEvent::PointerReleased { position, button });
         settle();
+    };
+    let press = |key: Key| {
+        app.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        app.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
     };
     for bulk in [false, true] {
         let rows = ["Guide", "Map"].map(|name| Transfer {
@@ -128,11 +140,37 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
             click(pointer, PointerEventButton::Right);
             let delete = check_menu(&app, pointer, desktop);
             assert!(actions.borrow().is_empty());
-            // Only a deliberate move and second, left click may request removal.
+            // A deliberate click requests the existing confirmation.
             click(delete, PointerEventButton::Left);
             let target = if bulk { "" } else { "Guide" };
             assert_eq!(actions.take(), [("delete".to_owned(), target.to_owned())]);
             assert!(!s.get_opened());
+        }
+        // The shortcut should request the same confirmation as a click, even
+        // if the first (non-destructive) command has keyboard focus.
+        for key in [Key::Delete, Key::Backspace] {
+            s.invoke_menu("Map".into(), 400., 300., 0.);
+            settle();
+            app.window()
+                .dispatch_event(WindowEvent::KeyPressRepeated { text: key.into() });
+            app.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Shift.into(),
+            });
+            press(key);
+            app.window().dispatch_event(WindowEvent::KeyReleased {
+                text: Key::Shift.into(),
+            });
+            s.set_release_version("1.0.0".into());
+            press(key);
+            assert!(s.get_release_modal());
+            s.invoke_dismiss_release();
+            settle();
+            assert!(actions.borrow().is_empty() && s.get_opened());
+            press(key);
+            let target = if bulk { "" } else { "Map" };
+            assert_eq!(actions.take(), [("delete".to_owned(), target.to_owned())]);
+            assert!(!s.get_opened());
+            settle();
         }
         // The same popover also opens from More. Keep the whole button clear
         // even in a wide window that can fit a menu on its right.
@@ -160,6 +198,17 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
             assert!(actions.borrow().is_empty());
         }
     }
+
+    app.window().set_size(LogicalSize::new(390., 780.));
+    settle();
+    s.invoke_menu("Guide".into(), 150., 300., 0.);
+    settle();
+    press(Key::Delete);
+    press(Key::Backspace);
+    assert!(actions.borrow().is_empty() && s.get_opened());
+    press(Key::Escape);
+    assert!(!s.get_opened() && actions.borrow().is_empty());
+    settle();
 
     // Check an actual row after scrolling at 150% desktop display scaling.
     let desktop = LogicalSize::new(1000., 720.);

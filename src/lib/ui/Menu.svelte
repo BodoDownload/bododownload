@@ -17,6 +17,11 @@
   let top = $state(0);
   let origin = $state('top left');
 
+  function choose(item: Exclude<MenuItem, 'separator'>) {
+    onClose();
+    item.run();
+  }
+
   // Placed again whenever the point changes: a right-click while the menu fades out reopens it there.
   $effect(() => {
     const at = { x, y };
@@ -40,6 +45,16 @@
     const away = (event: PointerEvent) => { if (live() && !menu?.contains(event.target as Node)) onClose(); };
     const key = (event: KeyboardEvent) => {
       if (!live()) return;
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (event.defaultPrevented || event.isComposing || !menu?.contains(document.activeElement)) return;
+        if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        const item = items.find(entry => entry !== 'separator' && entry.danger && entry.kbd === 'Del');
+        if (item && item !== 'separator') {
+          event.preventDefault();
+          choose(item);
+        }
+        return;
+      }
       if (event.key === 'Escape') { event.preventDefault(); onClose(); }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -66,7 +81,7 @@
   <div class="title">{title}</div>
   {#each items as item}
     {#if item === 'separator'}<hr>{:else}
-      <button type="button" role="menuitem" class:danger={item.danger} onclick={() => { onClose(); item.run(); }}>
+      <button type="button" role="menuitem" class:danger={item.danger} onclick={() => choose(item)}>
         <item.icon size={17} />{item.label}{#if item.kbd}<kbd>{item.kbd}</kbd>{/if}
       </button>
     {/if}

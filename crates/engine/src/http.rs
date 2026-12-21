@@ -255,6 +255,7 @@ fn probe_total_bytes(response: &Response) -> Result<Option<u64>> {
 }
 
 pub(crate) async fn run(engine: &Engine, previous: &Record, control: &Control) -> Result<()> {
+    crate::store::check_directory(&stage_path(previous)).await?;
     let url = Url::parse(&previous.download.url).map_err(|_| Error::InvalidUrl)?;
     if let Some(preview) = preview::take(engine, previous) {
         if inspect_stage(&stage_path(previous)).await?.is_none() {
@@ -450,6 +451,7 @@ async fn open_stage(
 }
 
 async fn open_stage_now(path: &Path, exists: bool, truncate: bool) -> Result<File> {
+    crate::store::check_directory(path).await?;
     let file = stage_options()
         .write(true)
         .create_new(!exists)

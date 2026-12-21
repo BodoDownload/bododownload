@@ -1,0 +1,18 @@
+[package]
+name = "bododownload-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "PolyForm-Noncommercial-1.0.0"
+description = "Download and manage files from a terminal with the BodoDownload engine"
+
+[dependencies]
+anyhow = "1"
+bododownload-engine = { path = "../engine" }
+clap = { version = "4.5", features = ["derive", "env"] }
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+uuid = { version = "1", features = ["v4"] }

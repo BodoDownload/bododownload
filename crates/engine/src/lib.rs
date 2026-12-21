@@ -23,7 +23,7 @@ pub use events::TransferEnded;
 pub use folders::{file_category, file_folder, file_kind, FileCategory};
 pub use model::{AddRequest, Download, DownloadErrorCode, DownloadState, LinkProbe, Segment};
 pub use queue::CompletedCandidate;
-pub use scheduler::{Conditions, QueueEdge, QueueMove, Settings, TransferPolicy};
+pub use scheduler::{Conditions, QueueEdge, QueueMove, Settings, TransferPolicy, MAX_ACTIVE};
 
 use connections::{Permits, Pool};
 use model::{Record, Validator};

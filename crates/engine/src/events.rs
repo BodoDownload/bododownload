@@ -59,6 +59,16 @@ impl Engine {
     /// Pause active transfers and interrupt link validation before exiting. A file whose
     /// publication already started may finish publishing.
     pub fn checkpoint_before_exit(&self) -> Result<Vec<String>> {
+        self.checkpoint_workers(true)
+    }
+
+    /// Explicit user interruption also pauses newly claimed workers before
+    /// their first network request. Reopening the queue must not restart them.
+    pub fn pause_active(&self) -> Result<Vec<String>> {
+        self.checkpoint_workers(false)
+    }
+
+    fn checkpoint_workers(&self, resume_on_open: bool) -> Result<Vec<String>> {
         let mut queue = self.queue();
         let pending: Vec<_> = queue.running.keys().cloned().collect();
         let mut checkpointed = Vec::with_capacity(pending.len());
@@ -71,7 +81,7 @@ impl Engine {
             ) {
                 self.update(&mut queue, index, |record| {
                     record.download.state = DownloadState::Pausing;
-                    record.resume_on_open = true;
+                    record.resume_on_open = resume_on_open;
                 })?;
             }
             if !matches!(

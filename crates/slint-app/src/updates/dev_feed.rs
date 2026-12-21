@@ -30,6 +30,7 @@ pub(super) fn target(os: &str, arch: &str) -> Option<Package> {
         ("windows", "x86_64") => ("windows-x64", ".exe"),
         ("macos", "aarch64") => ("macos-arm64", ".dmg"),
         ("linux", "aarch64") => ("linux-arm64", ".deb"),
+        ("linux", "x86_64") => ("linux-x64", ".deb"),
         ("android", "aarch64") => ("android-arm64", ".apk"),
         ("ios", "aarch64") => ("ios-simulator-arm64", ".zip"),
         _ => return None,
@@ -446,10 +447,31 @@ mod tests {
     }
 
     #[test]
+    fn linux_selects_only_the_matching_desktop_deb() {
+        let run = serde_json::from_value(run()).unwrap();
+        let mut arm = artifact();
+        arm["name"] = json!("bododownload-linux-arm64");
+        let mut x64 = artifact();
+        x64["name"] = json!("bododownload-linux-x64");
+        x64["id"] = json!(813);
+        let packages: Artifacts = serde_json::from_value(json!({"artifacts":[arm, x64]})).unwrap();
+        for (arch, id) in [("aarch64", 812), ("x86_64", 813)] {
+            let target = target("linux", arch).unwrap();
+            assert_eq!(packages.select(&run, target).unwrap().unwrap().id, id);
+        }
+        let previous: Artifacts = serde_json::from_value(json!({"artifacts":[arm]})).unwrap();
+        assert!(previous
+            .select(&run, target("linux", "x86_64").unwrap())
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
     fn every_tester_package_has_an_exact_architecture() {
         for (os, arch, suffix) in [
             ("ios", "aarch64", ".zip"),
             ("linux", "aarch64", ".deb"),
+            ("linux", "x86_64", ".deb"),
             ("macos", "aarch64", ".dmg"),
             ("windows", "x86_64", ".exe"),
             ("android", "aarch64", ".apk"),

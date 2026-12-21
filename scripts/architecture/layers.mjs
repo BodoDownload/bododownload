@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const layers = new Map([
   ['bododownload-engine', []],
+  ['bododownload-cli', ['bododownload-engine']],
   ['bododownload-lan', ['bododownload-engine']],
   ['bododownload-update-policy', []],
   ['bododownload-native', ['bododownload-engine']],

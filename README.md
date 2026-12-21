@@ -2,7 +2,19 @@
 
 BodoDownload is a download manager from ByBodo Inc. The native apps share a Rust transfer engine and a [Slint interface](crates/slint-app/README.md) on macOS, Linux, Windows, Android and iOS.
 
-## Run locally
+## Linux desktop and command line
+
+Choose a [tester build](docs/development.md) for your system. For the Linux desktop app on Debian or Ubuntu, run `dpkg --print-architecture`. Use the `linux-x64` DEB for `amd64` or the `linux-arm64` DEB for `arm64`.
+
+The [standalone CLI](docs/cli.md) runs on Windows x64, Linux x64 and ARM64, and both Intel and Apple silicon Macs. It shares the Rust engine, keeps a separate queue and needs no desktop session. To try it from a source checkout with Rust installed, run the following commands.
+
+```sh
+cargo install --locked --path crates/cli
+bododownload-cli https://example.org/ -o example.html
+bododownload-cli list --json
+```
+
+## Run the desktop app locally
 
 Install Rust, Node.js, pnpm, and the platform's [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). From this checkout:
 
@@ -30,6 +42,8 @@ For one repeated link, open the existing file, resume the paused download or sho
 BodoDownload sorts new files by extension. ZIP and split archives go to **Compressed**, PDFs to **Documents**, songs to **Music**, installers to **Programs**, movies to **Video** and pictures to **Images**. Other files go to **General**. The filters in **Ready** use the same categories.
 
 On desktop the default is `Downloads/BodoDownload/<category>`. Choose a folder to save directly there. Earlier downloads and queued files keep their original locations. Old website and filename rules no longer affect new downloads.
+
+The CLI saves to the current directory by default. Use `--directory DIR` to choose another folder and `--organize` to sort files by type.
 
 ## Automation
 
@@ -64,6 +78,7 @@ Review the link in **New download** before starting it.
 
 ```sh
 cargo test -p bododownload-engine
+cargo test --locked -p bododownload-cli
 pnpm run check
 pnpm run build
 pnpm tauri build
@@ -75,14 +90,13 @@ For isolated development, set `BODODOWNLOAD_DEV_DATA_DIR` to a separate director
 
 ## Continuous integration
 
-[Development builds for testers](docs/development.md) run on pushes to `development`.
-
+[Development builds for testers](docs/development.md) run on pushes to `development`. The run summary lists the desktop packages and standalone CLI archives separately.
 
 Pull requests run the [Verify](.github/workflows/verify.yml) and [Package](.github/workflows/package.yml)
 workflows on GitHub-hosted Linux, macOS and Windows runners: they check the frontend and the Chrome
-handoff, test the Rust workspace, and build a test installer for every platform plus an Android APK.
-Every push to `main` queues a [signed release](docs/release.md) on Montana. The workflow
-increments the patch version and publishes only after the app checks and builds succeed.
+handoff, test the Rust workspace, and build desktop packages, CLI archives and an Android APK.
+Every push to `main` queues a [signed release](docs/release.md). The workflow
+increments the patch version and publishes only after the release checks and builds succeed.
 
 ## Design and performance
 

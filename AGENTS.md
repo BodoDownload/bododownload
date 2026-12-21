@@ -5,6 +5,7 @@ BodoDownload is ByBodo's download manager. Keep the visible workflow short: add 
 ## Where to work
 
 - `crates/engine` owns HTTP, transfer scheduling, destination files, local checkpoints, and the download lifecycle. Keep it usable without Tauri.
+- `crates/cli` owns the standalone terminal commands, output and control of the separate CLI queue. Use the engine for transfer logic. Run `pnpm test:feature cli` for parser and process tests.
 - `crates/slint-app` owns the installed app, feature controllers, platform adapters and screens. Bind all entry points to typed actions. Keep eligibility in `src/queue/actions.rs` under that crate and recheck targets in dispatch. Display copy must never select an operation.
 - `crates/lan` owns the device protocol. `crates/update-policy` owns shared update policy and staging. `src-tauri/src` starts Slint and integrates the installer. The previous host lives under `src-tauri/tests/compatibility`.
 - `design/flow/index.slint` is the public [Flow UI library](design/README.md#native-flow) for all five installed apps. Import from `"@flow"`. Keep shared controls, layout rules, theme roles, focus and motion in the library. Pass data and callbacks from `crates/slint-app/ui`, where app state and navigation belong.

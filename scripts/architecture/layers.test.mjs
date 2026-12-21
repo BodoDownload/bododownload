@@ -9,6 +9,8 @@ test('production dependencies respect layers on all targets, including aliases a
   const check = (name, ...dependencies) => dependencyProblems({ name, dependencies });
   const engine = { name: 'bododownload-engine', path: '/engine' };
   assert.deepEqual(check('bododownload-lan', engine, { name: 'serde' }), []);
+  assert.deepEqual(check('bododownload-cli', engine), []);
+  assert.equal(check('bododownload-cli', { name: 'bododownload-slint', path: '/ui' }).length, 1);
   assert.deepEqual(check('bododownload', { ...engine, kind: 'dev' }), []);
   assert.equal(check('bododownload', engine).length, 1);
   assert.equal(check('bododownload-engine', { name: 'slint', rename: 'ui', target: 'cfg(windows)' }).length, 1);
@@ -32,6 +34,9 @@ test('native test groups include every integration target and reject stale refer
   assert.deepEqual(missingTests(targets), []);
   assert.equal(missingTests(targets.slice(1)).length, 1);
   assert.equal(missingTests([...targets, { name: 'new', kind: ['test'] }]).length, 1);
+  const cli = new Map([['cli', ['cli']]]);
+  assert.deepEqual(missingTests([{ name: 'cli', kind: ['test'] }], cli), []);
+  assert.equal(missingTests([{ name: 'cli', kind: ['bin'] }], cli).length, 1);
 });
 
 test('web components reject upward imports, including relative paths, exports and lazy imports', async () => {

@@ -6,7 +6,11 @@ import { join } from 'node:path';
 const repository = 'BodoDownload/bododownload';
 const repositoryId = 1494130157;
 const branch = 'development';
-const packages = ['windows-x64', 'macos-arm64', 'linux-arm64', 'android-arm64', 'ios-simulator-arm64', 'browser-extension'];
+const packages = [
+  'windows-x64', 'macos-arm64', 'linux-arm64', 'linux-x64',
+  'android-arm64', 'ios-simulator-arm64', 'browser-extension',
+  'cli-windows-x64', 'cli-macos-universal', 'cli-linux-arm64', 'cli-linux-x64',
+];
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
 function verifiedBuild(listing, env) {
@@ -21,7 +25,7 @@ function verifiedBuild(listing, env) {
   }
   if (listing.total_count !== packages.length || !Array.isArray(listing.artifacts)
       || listing.artifacts.length !== packages.length) {
-    throw new Error('Expected exactly six tester artifacts');
+    throw new Error(`Expected exactly ${packages.length} tester artifacts`);
   }
   const ids = new Set();
   // Use fixed field and platform order regardless of the order returned by GitHub.
@@ -62,7 +66,8 @@ function summary({ commit, run, artifacts }) {
     `### BodoDownload Dev · ${commit.slice(0, 10)}`,
     '',
     'Sign in to GitHub to download. Links expire in seven days. Use test data only.',
-    'Desktop installers are unsigned. Android uses a debug key. iOS requires an Apple Silicon simulator.',
+    'Desktop packages are unsigned. Android uses a debug key. iOS requires an Apple Silicon simulator.',
+    'For terminal use, choose a CLI download, unzip it and extract the archive inside.',
     '',
     '| Download | SHA-256 of the artifact ZIP |',
     '|---|---|',

@@ -4,12 +4,19 @@
 Only the final job on the Mac has permission to write repository contents. The Windows, macOS,
 Linux, Android and extension builds hand it artifacts with a two-day retention period.
 
-| Platform | Installer on bododownload.com | Publisher checks |
+| Platform | Installer alias on GitHub Releases | Publisher checks |
 | --- | --- | --- |
 | Windows x64 | `BodoDownload-windows-x64-setup.exe` | Authenticode through Azure Artifact Signing |
 | macOS Apple silicon | `BodoDownload-macos-arm64.dmg` | Developer ID, notarization and stapling |
-| Linux ARM64 | `BodoDownload-linux-arm64.deb` | Package version, no publisher signature |
+| Linux x64 | `BodoDownload-linux-x64.deb` | Package version, `amd64` metadata and x86-64 executable |
+| Linux ARM64 | `BodoDownload-linux-arm64.deb` | Package version, `arm64` metadata and AArch64 executable |
 | Android ARM64 | `BodoDownload-android-arm64.apk` | Release keystore signature, also used on the Play upload bundle |
+
+Use [development builds](development.md) to test Linux x64 and the standalone [CLI](cli.md). Their stable assets will appear after the first approved release containing these changes.
+
+Selecting Linux builds both DEBs. [Package verification](../scripts/verify-linux-deb.sh) checks the package ID, bundled extension, Debian architecture and executable architecture. The DEBs have no publisher signature. The signed update feed uses `linux-x86_64` for x64 and `linux-aarch64` for ARM64.
+
+The CLI ships separately for `windows-x64`, `macos-universal`, `linux-x64` and `linux-arm64`. The release job signs each versioned archive (`bododownload-vX.Y.Z-cli-<platform>`) and creates its `BodoDownload-cli-<platform>` alias. Both filenames end in `.zip` for Windows or `.tar.gz` for Linux and macOS. The detached signature belongs to the versioned archive. CLI updates are manual and stay outside the desktop update feed.
 
 Every release includes `BodoDownload-browser-extension.zip` and the same ZIP under a versioned
 filename. The extension job runs its browser handoff tests and uses `scripts/package-extension.sh`
@@ -36,7 +43,7 @@ manual setup available.
 
 Every push to `main` queues one signed release, including pushes that only touch
 the website or docs. Windows, macOS and Linux run the app checks in their build jobs. The
-extension job tests handoff. All four app platforms and the extension must succeed before
+extension job tests handoff. All app builds, CLI packages and the extension must succeed before
 publication. The previous release remains available if a check fails.
 
 ### Waiting for store approval
@@ -74,7 +81,8 @@ the published release as usual. Release and store writes share one publication q
 ### Where `main` runs
 
 The repository variable `CI_RUNNERS` picks the runners for `main`. Unset or `montana` uses
-Montana. `github` moves every Release, Stores, Package, Verify and Site job to GitHub's
+Montana, with one exception. Linux x64 always builds on GitHub's `ubuntu-24.04` because
+Montana's Linux runners use ARM64. `github` moves every Release, Stores, Package, Verify and Site job to GitHub's
 hosted runners, with the same signing and store steps. Pull requests always use hosted runners.
 
 ```bash

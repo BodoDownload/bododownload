@@ -110,6 +110,7 @@ mod tests {
             queue_order: None,
             requested_connections: 1,
             expected_length: None,
+            expected_sha256: None,
             remote: None,
             validator: None,
             digests: Default::default(),

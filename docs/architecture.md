@@ -30,6 +30,7 @@ Users can use the core without an account or hosted service. Transfers, optional
 | Download hours and device conditions | [Editor](../crates/slint-app/ui/schedule.slint), [bindings](../crates/slint-app/src/schedule.rs) and [OS sampling](../crates/slint-app/src/conditions.rs) | `pnpm test:feature schedule` |
 | Settings, appearance and motion | [App screens](../crates/slint-app/ui) and [Flow](../design/flow) | `pnpm test:feature settings` and `pnpm test:feature flow` |
 | HTTP, checkpoints, transfer state and file publication | [Engine](../crates/engine/src) | `cargo test -p bododownload-engine` |
+| Terminal commands, output and control of the [CLI queue](cli.md) | [Standalone CLI](../crates/cli/src) | `pnpm test:feature cli` |
 | Pairing, handoff and progress on other devices | [App integration](../crates/slint-app/src/network) and [LAN protocol](../crates/lan/src) | `cargo test -p bododownload-lan` and Slint library tests |
 | Update eligibility and staging | [Update policy](../crates/update-policy/src), [app updates](../crates/slint-app/src/updates) and [installer](../src-tauri/src/installer.rs) | `cargo test --workspace --locked` |
 | Browser preview with simulated transfers | [Svelte features](../src/features), [shared components](../src/lib/ui) | `pnpm check` and `pnpm build` |
@@ -43,7 +44,7 @@ Users can use the core without an account or hosted service. Transfers, optional
 
 ### Dependency rules
 
-Run `pnpm lint:architecture` for Cargo boundaries and test coverage by feature. The check includes optional and target-specific dependencies. Engine and update policy are independent of rendering. LAN can use the engine. The Slint app composes those services. The bundle depends on the app and update policy. Keep cross-package Rust imports behind Cargo dependencies. The previous shell lives in [compatibility tests](../src-tauri/tests/compatibility) and runs only in the test suite.
+Run `pnpm lint:architecture` for Cargo boundaries and test coverage by feature. The check includes optional and target-specific dependencies. Engine and update policy are independent of rendering. LAN and the CLI can each depend on the engine. The CLI owns its own queue and runs without Slint. The Slint app composes the engine, LAN and update policy. The bundle depends on the app and update policy. Keep cross-package Rust imports behind Cargo dependencies. The previous shell lives in [compatibility tests](../src-tauri/tests/compatibility) and runs only in the test suite.
 
 Run `pnpm check` for Flow imports, token usage, accessible controls, typed actions, preview dependency rules, rule tests and Svelte diagnostics. Use `pnpm gallery:flow` to inspect standalone controls and `pnpm gallery:slint` for composed screens. Run `cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked` for the full installed UI suite. Investigate visual diffs before touching baselines.
 

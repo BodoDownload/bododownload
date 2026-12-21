@@ -67,6 +67,7 @@ pub fn target(os: &str, arch: &str) -> Option<Target> {
         ("ios", "aarch64") => ("ios-aarch64", ""),
         ("android", "aarch64") => ("android-aarch64", "android-arm64.apk"),
         ("linux", "aarch64") => ("linux-aarch64", "linux-arm64.deb"),
+        ("linux", "x86_64") => ("linux-x86_64", "linux-x64.deb"),
         _ => return None,
     };
     Some(Target { key, package })

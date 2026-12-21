@@ -6,11 +6,14 @@ Release builds check for an update at launch and every six hours. The transfer q
 | --- | --- |
 | Direct Windows x64 NSIS | Download the signed setup package in the background. Run it on the next launch. |
 | Direct Apple silicon app | Download the signed app archive in the background. Replace the app on the next launch and reopen it. |
-| Linux ARM64 and sideloaded Android ARM64 | Offer the matching versioned Debian package or APK. The user opens the installer. |
+| Linux x64 and ARM64 | Offer the versioned Debian package for the installed architecture. The user opens the installer. |
+| Sideloaded Android ARM64 | Offer the versioned APK. The user opens the installer. |
 | Google Play | Open the Play listing for the installed package. The Android package manager identifies the installer. |
 | [Mac App Store](mac-app-store.md) and [iOS](ios.md) | Check Apple's listing and open the App Store. This build excludes the desktop installer. |
 
 Optional updates stay in **Settings → App**. Use **Check for updates** to check immediately. A writable direct desktop installation shows **Ready on launch** after verification. A normal launch installs the staged update before opening the queue. A launch handling a live browser download defers installation. A failed installer falls back to the manual package for that version. Store builds leave installation and any required confirmations to the store. See [Dev updates](development.md#automatic-dev-updates) for the separate tester channel.
+
+The [standalone CLI](cli.md#install) uses a separate executable and queue. Update it manually by replacing the executable.
 
 ## Requiring an update
 

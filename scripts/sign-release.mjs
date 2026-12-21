@@ -41,14 +41,26 @@ function sign(file) {
 }
 
 const packages = {
-  windows: { target: 'windows-x86_64', installer: 'windows-x64-setup.exe', automatic: true, label: 'Windows 10 or 11 (x64)' },
-  macos: { target: 'darwin-aarch64', installer: 'macos-arm64.dmg', automatic: true, updater: 'macos-arm64.app.tar.gz', label: 'macOS (Apple silicon)' },
-  android: { target: 'android-aarch64', installer: 'android-arm64.apk', label: 'Android (ARM64)' },
-  linux: { target: 'linux-aarch64', installer: 'linux-arm64.deb', label: 'Debian or Ubuntu (ARM64)' },
+  windows: [{ target: 'windows-x86_64', installer: 'windows-x64-setup.exe', automatic: true, label: 'Windows 10 or 11 (x64)' }],
+  macos: [{ target: 'darwin-aarch64', installer: 'macos-arm64.dmg', automatic: true, updater: 'macos-arm64.app.tar.gz', label: 'macOS (Apple silicon)' }],
+  android: [{ target: 'android-aarch64', installer: 'android-arm64.apk', label: 'Android (ARM64)' }],
+  linux: [
+    { target: 'linux-aarch64', installer: 'linux-arm64.deb', label: 'Debian or Ubuntu (ARM64)' },
+    { target: 'linux-x86_64', installer: 'linux-x64.deb', label: 'Debian or Ubuntu (x64)' },
+  ],
+};
+// CLI downloads receive detached signatures but stay out of the desktop update feed.
+const cliArchives = {
+  windows: [['cli-windows-x64.zip', 'Windows CLI (x64)']],
+  macos: [['cli-macos-universal.tar.gz', 'macOS CLI (Apple silicon and Intel)']],
+  linux: [
+    ['cli-linux-arm64.tar.gz', 'Linux CLI (ARM64)'],
+    ['cli-linux-x64.tar.gz', 'Linux CLI (x64)'],
+  ],
 };
 const platforms = {};
 const dir = join(input, 'release');
-const notes = ['Choose the installer for your device under Assets.', ''];
+const notes = ['Choose the installer or command-line archive for your device under Assets.', ''];
 mkdirSync(dir);
 
 function collect(suffix) {
@@ -59,9 +71,9 @@ function collect(suffix) {
   return name;
 }
 
-function publishInstaller(installer, label) {
-  const file = collect(installer);
-  const alias = 'BodoDownload-' + installer;
+function publishAsset(suffix, label) {
+  const file = collect(suffix);
+  const alias = 'BodoDownload-' + suffix;
   copyFileSync(join(dir, file), join(dir, alias));
   notes.push('- **' + label + '** — `' + alias + '`');
   return file;
@@ -71,18 +83,21 @@ function publishInstaller(installer, label) {
 // satisfy these names. Site links use fixed aliases and the signed feed pins a tag.
 for (const os of new Set(requested.split(','))) {
   if (!Object.hasOwn(packages, os)) throw new Error(`Unknown platform: ${os}`);
-  const { installer, updater, automatic, target, label } = packages[os];
-  const file = publishInstaller(installer, label);
+  for (const { installer, updater, automatic, target, label } of packages[os]) {
+    const file = publishAsset(installer, label);
+    const payload = updater ? collect(updater) : file;
+    platforms[target] = {
+      url: `https://github.com/BodoDownload/bododownload/releases/download/${tag}/${payload}`,
+      signature: automatic ? sign(payload) : '',
+    };
+  }
+  for (const [archive, label] of cliArchives[os] ?? []) {
+    sign(publishAsset(archive, label));
+  }
   if (os === 'android') collect('android.aab');
   if (os === 'windows' && process.env.MICROSOFT_STORE_PRODUCT_ID) collect('windows-x64-store-setup.exe');
-
-  const payload = updater ? collect(updater) : file;
-  platforms[target] = {
-    url: `https://github.com/BodoDownload/bododownload/releases/download/${tag}/${payload}`,
-    signature: automatic ? sign(payload) : '',
-  };
 }
-publishInstaller('browser-extension.zip', 'Browser extension');
+publishAsset('browser-extension.zip', 'Browser extension');
 notes.push(
   '',
   'For Chrome, Edge, Brave, Opera, Opera GX or Vivaldi, choose **Settings → Browser extension → Show folder** in the desktop app or extract the ZIP. Enable Developer mode on your browser’s extensions page, choose **Load unpacked** and select the folder containing `manifest.json`.',

@@ -19,6 +19,10 @@ pub(crate) struct Digests {
 }
 
 impl Digests {
+    pub(crate) fn require_sha256(&mut self, expected: &[u8; 32]) -> Result<()> {
+        merge_value(&mut self.sha256, expected)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.sha256.is_none() && self.sha512.is_none()
     }

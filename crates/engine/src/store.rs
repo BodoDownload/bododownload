@@ -322,6 +322,21 @@ pub(crate) fn final_path(record: &Record) -> PathBuf {
     Path::new(&record.download.directory).join(&record.download.file_name)
 }
 
+/// Admission saves the canonical directory. A folder swapped for a symbolic
+/// link while a job is queued must never redirect a later write or publication.
+pub(crate) async fn check_directory(path: &Path) -> Result<()> {
+    let dir = path.parent().ok_or(Error::InvalidDirectory)?;
+    if !dir.is_absolute()
+        || tokio::fs::canonicalize(dir)
+            .await
+            .map_err(|_| Error::InvalidDirectory)?
+            != dir
+    {
+        return Err(Error::InvalidDirectory);
+    }
+    Ok(())
+}
+
 pub(crate) fn trash_path(record: &Record) -> Result<PathBuf> {
     let directory = if record.download.state == DownloadState::Completed {
         Path::new(&record.download.directory)
@@ -560,6 +575,7 @@ mod tests {
             queue_order: None,
             requested_connections: 1,
             expected_length: None,
+            expected_sha256: None,
             remote: None,
             validator: None,
             digests: Default::default(),

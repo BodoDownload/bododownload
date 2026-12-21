@@ -14,10 +14,13 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use uuid::Uuid;
 
+#[derive(Default)]
 struct Import<'a> {
     batch: Option<&'a str>,
     allow_copy: bool,
     explicit_directory: bool,
+    exact_name: bool,
+    expected_sha256: Option<[u8; 32]>,
 }
 
 impl Engine {
@@ -41,6 +44,23 @@ impl Engine {
 
     pub async fn add(&self, request: AddRequest) -> Result<Download> {
         self.add_with_expected_length(request, None).await
+    }
+
+    /// Accept a requested output path exactly or fail. Inferred names keep
+    /// normal collision handling. Persist an optional checksum before dispatch.
+    pub async fn add_file(
+        &self,
+        request: AddRequest,
+        expected_sha256: Option<[u8; 32]>,
+    ) -> Result<Download> {
+        let import = Import {
+            allow_copy: true,
+            exact_name: request.file_name.is_some(),
+            expected_sha256,
+            ..Import::default()
+        };
+        self.add_request(request, None, None, None, Some(import))
+            .await
     }
 
     pub async fn add_with_expected_length(
@@ -70,6 +90,7 @@ impl Engine {
                 batch,
                 allow_copy,
                 explicit_directory: false,
+                ..Import::default()
             }),
         )
         .await
@@ -93,6 +114,7 @@ impl Engine {
                 batch,
                 allow_copy,
                 explicit_directory: true,
+                ..Import::default()
             }),
         )
         .await
@@ -304,7 +326,9 @@ impl Engine {
                     });
                 }
             }
-            let file_name = available_name(&name, &directory, &directory_label, queue.records())?;
+            let exact = import.as_ref().is_some_and(|i| i.exact_name);
+            let file_name =
+                available_name(&name, &directory, &directory_label, queue.records(), exact)?;
             let download = Download {
                 id: id.clone(),
                 url: url.into(),
@@ -329,6 +353,7 @@ impl Engine {
             let mut record = Record {
                 download,
                 stage_directory: self.inner.store.private_stages.clone(),
+                expected_sha256: import.as_ref().and_then(|i| i.expected_sha256),
                 batch: import.and_then(|i| i.batch.map(String::from)),
                 queue_order: Some(order),
                 requested_connections,
@@ -363,9 +388,11 @@ fn available_name(
     directory: &Path,
     directory_label: &str,
     records: &[Record],
+    exact: bool,
 ) -> Result<String> {
     let (stem, extension) = folders::split_name(name);
-    for attempt in 0..10_000 {
+    let attempts = if exact { 1 } else { 10_000 };
+    for attempt in 0..attempts {
         let candidate = if attempt == 0 {
             name.to_owned()
         } else {
@@ -384,6 +411,9 @@ fn available_name(
             record.download.directory == directory_label
                 && record.download.file_name.eq_ignore_ascii_case(&candidate)
                 && record.download.state != DownloadState::Canceled
+                // An explicit path is reusable after its completed file has
+                // moved away. The filesystem and pending jobs still take precedence.
+                && !(exact && record.download.state == DownloadState::Completed)
         }) {
             continue;
         }

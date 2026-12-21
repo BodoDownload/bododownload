@@ -24,9 +24,11 @@ on:
       - scripts/whats-new*.mjs
       - scripts/sign-windows.ps1
       - scripts/package-extension.sh
+      - scripts/package-cli.sh
       - browser/chrome/**
       - scripts/sign-release.mjs
       - scripts/sign-release.test.mjs
+      - scripts/verify-linux-deb.sh
       - .github/workflows/stores.yml
       - .github/actions/apple-review/**
       - scripts/*-review*
@@ -263,7 +265,7 @@ jobs:
     needs: version
     if: ${{ contains(needs.version.outputs.platforms, 'macos') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'xcode-27' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
@@ -274,11 +276,21 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ci-toolchain
         with:
-          targets: aarch64-apple-darwin
+          targets: aarch64-apple-darwin x86_64-apple-darwin
           apple-upload: true
 
       - uses: ./.github/actions/verify-app
         if: github.event_name == 'push'
+
+      # Pushes already test the workspace natively. Cross-target Windows
+      # releases also run the CLI tests under the shipped x64 architecture.
+      - &test-cli
+        name: Test the target CLI
+        if: github.event_name != 'push' || (runner.os == 'Windows' && runner.arch != 'X64')
+        shell: bash
+        env:
+          BODO_CLI_VERSION: ${{ needs.version.outputs.version }}
+        run: cargo test --locked --release --target "$TARGET" -p bododownload-cli
 
       # The Developer ID identity, in a keychain made for this job and emptied at the end. montana's
       # Mac runners share one user and one keychain search list with other signing jobs, so the
@@ -352,7 +364,7 @@ jobs:
       # With APPLE_SIGNING_IDENTITY set, Tauri signs with the hardened runtime and notarizes and
       # staples through notarytool (APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_PATH).
       - name: Build, sign and notarize the DMG
-        env:
+        env: &apple-signing
           APPLE_API_KEY: ${{ env.SIGNED == '1' && secrets.MACOS_NOTARY_KEY_ID || '' }}
           APPLE_API_ISSUER: ${{ env.SIGNED == '1' && secrets.MACOS_NOTARY_ISSUER_ID || '' }}
         run: |
@@ -413,6 +425,10 @@ jobs:
           cp "${dmgs[0]}" "$RUNNER_TEMP/out/bododownload-$TAG-macos-arm64$suffix.dmg"
           ls -l "$RUNNER_TEMP/out"
 
+      - name: Package the universal macOS CLI
+        env: *apple-signing
+        run: BODO_CLI_VERSION="$VERSION" bash scripts/package-cli.sh macos-universal "$RUNNER_TEMP/out" "bododownload-$TAG-cli"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true
@@ -458,12 +474,13 @@ jobs:
 
       - uses: ./.github/actions/verify-app
         if: github.event_name == 'push'
+      - *test-cli
 
       # Tauri calls scripts/sign-windows.ps1 for the app's .exe, the installer and its uninstaller,
       # through Azure Artifact Signing. On once the ARTIFACT_SIGNING_PROFILE variable is set.
       - name: Build (and sign) the NSIS installer
         shell: pwsh
-        env:
+        env: &windows-signing
           ARTIFACT_SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
           ARTIFACT_SIGNING_ACCOUNT: bybodo-signing
           ARTIFACT_SIGNING_PROFILE: ${{ github.ref == 'refs/heads/main' && vars.ARTIFACT_SIGNING_PROFILE || '' }}
@@ -532,6 +549,11 @@ jobs:
           }
           Get-ChildItem "$env:RUNNER_TEMP\out"
 
+      - name: Package the Windows CLI
+        shell: bash
+        env: *windows-signing
+        run: BODO_CLI_VERSION="$VERSION" bash scripts/package-cli.sh windows-x64 "$RUNNER_TEMP/out" "bododownload-$TAG-cli"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true
@@ -544,12 +566,24 @@ jobs:
   linux:
     needs: version
     if: ${{ contains(needs.version.outputs.platforms, 'linux') }}
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-linux' || 'ubuntu-24.04-arm' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-unknown-linux-gnu
+            montana: montana-linux
+            hosted: ubuntu-24.04-arm
+          - arch: x64
+            target: x86_64-unknown-linux-gnu
+            hosted: ubuntu-24.04
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && matrix.montana || matrix.hosted }}
     timeout-minutes: 60
     env:
       TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
-      TARGET: aarch64-unknown-linux-gnu
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -557,9 +591,10 @@ jobs:
       - uses: ./.github/actions/ci-toolchain
         with:
           linux-desktop: true
-          targets: aarch64-unknown-linux-gnu
+          targets: ${{ matrix.target }}
       - uses: ./.github/actions/verify-app
         if: github.event_name == 'push'
+      - *test-cli
 
       - name: Exercise updater signing with a temporary key
         run: node --test scripts/sign-release.test.mjs
@@ -572,14 +607,18 @@ jobs:
           debs=("$CARGO_TARGET_DIR/$TARGET/release/bundle/deb/"*.deb)
           (( ${#debs[@]} == 1 )) || { echo "::error::expected one .deb: ${debs[*]}"; exit 1; }
           [ "$(dpkg-deb -f "${debs[0]}" Version)" = "$VERSION" ] || { echo "::error::the .deb is not version $VERSION"; exit 1; }
+          bash scripts/verify-linux-deb.sh "${debs[0]}" "$ARCH"
           mkdir -p "$RUNNER_TEMP/out"
-          cp "${debs[0]}" "$RUNNER_TEMP/out/bododownload-$TAG-linux-arm64.deb"
+          cp "${debs[0]}" "$RUNNER_TEMP/out/bododownload-$TAG-linux-$ARCH.deb"
           ls -l "$RUNNER_TEMP/out"
+
+      - name: Package the Linux CLI
+        run: BODO_CLI_VERSION="$VERSION" bash scripts/package-cli.sh "linux-$ARCH" "$RUNNER_TEMP/out" "bododownload-$TAG-cli"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true
-          name: release-linux
+          name: release-linux-${{ matrix.arch }}
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
           retention-days: 2

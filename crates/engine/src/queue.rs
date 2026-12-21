@@ -4,7 +4,7 @@ use crate::store::Store;
 use crate::{
     valid_file_name, Download, DownloadState, Error, QueueMove, Result, Segment, Settings,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,6 +25,7 @@ pub(super) struct Queue {
     pub(super) conditions: Option<Conditions>,
     pub(super) recovery: HashMap<String, Recovery>,
     pub(super) dispatch_suspended: bool,
+    pub(super) dispatch_scope: Option<HashSet<String>>,
 }
 
 impl Queue {
@@ -37,6 +38,7 @@ impl Queue {
             conditions: None,
             recovery: HashMap::new(),
             dispatch_suspended: false,
+            dispatch_scope: None,
         };
         queue.reindex();
         queue
@@ -148,12 +150,21 @@ impl Queue {
             .count()
     }
 
+    fn in_scope(&self, id: &str) -> bool {
+        self.dispatch_scope
+            .as_ref()
+            .is_none_or(|scope| scope.contains(id))
+    }
+
     pub(super) fn has_transfer_work(&self) -> bool {
         self.active_run_count() > 0
             || (!self.settings.queue_held
                 && !self.dispatch_suspended
                 && self.waiting_reason().is_none()
-                && self.records.iter().any(|record| self.is_waiting(record)))
+                && self
+                    .records
+                    .iter()
+                    .any(|record| self.is_waiting(record) && self.in_scope(&record.download.id)))
     }
 
     pub(super) fn claim_waiting(&mut self) -> Vec<(String, Control)> {
@@ -170,9 +181,12 @@ impl Queue {
         let now = tokio::time::Instant::now();
         let mut waiting = self.waiting_indices();
         waiting.retain(|&index| {
-            self.recovery
-                .get(&self.records[index].download.id)
-                .is_none_or(|recovery| recovery.deadline <= now)
+            let id = &self.records[index].download.id;
+            self.in_scope(id)
+                && self
+                    .recovery
+                    .get(id)
+                    .is_none_or(|recovery| recovery.deadline <= now)
         });
         waiting
             .into_iter()
@@ -392,6 +406,7 @@ mod tests {
             queue_order: None,
             requested_connections: 1,
             expected_length: None,
+            expected_sha256: None,
             remote: None,
             validator: None,
             digests: Default::default(),

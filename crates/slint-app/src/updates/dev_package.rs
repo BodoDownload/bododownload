@@ -216,6 +216,7 @@ mod tests {
             ("windows", "x86_64"),
             ("macos", "aarch64"),
             ("linux", "aarch64"),
+            ("linux", "x86_64"),
             ("android", "aarch64"),
         ] {
             let package = dev_feed::target(os, arch).unwrap();

@@ -75,8 +75,11 @@ impl Engine {
             {
                 return Err(Error::UnexpectedLength);
             }
-            let check =
-                (!record.digests.is_empty()).then(|| (record.digests.clone(), stage_path(record)));
+            let mut digests = record.digests.clone();
+            if let Some(expected) = &record.expected_sha256 {
+                digests.require_sha256(expected)?;
+            }
+            let check = (!digests.is_empty()).then(|| (digests, stage_path(record)));
             if check.is_some() {
                 // Network work is complete. A route change during a large
                 // local hash must not discard a whole sequential download.
@@ -129,6 +132,8 @@ impl Engine {
                 }
             }
         }
+        // A relocated mobile container recreates its category above. Validate
+        // the resulting path only once that directory is available.
         let published_name = if let Some(provider) = self.inner.store.publisher.clone() {
             let download = record.download.clone();
             let name = tokio::task::spawn_blocking(move || {
@@ -146,6 +151,7 @@ impl Engine {
             .map_err(|_| Error::Worker)??;
             Some(name)
         } else {
+            store::check_directory(&output).await?;
             let already_published = stage_is_published(&record);
             if !already_published {
                 #[cfg(target_os = "android")]

@@ -20,13 +20,15 @@ const env = {
   DEV_UPDATE_SIGNING_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }),
 };
 const artifacts = [
-  'bododownload-windows-x64', 'bododownload-macos-arm64', 'bododownload-linux-arm64',
+  'bododownload-windows-x64', 'bododownload-macos-arm64', 'bododownload-linux-arm64', 'bododownload-linux-x64',
   'bododownload-android-arm64', 'bododownload-ios-simulator-arm64', 'bododownload-browser-extension',
-].map((name, i) => ({ name, id: 5000000000 + i, size: 1000 + i, sha256: String(i).repeat(64) }));
+  'bododownload-cli-windows-x64', 'bododownload-cli-macos-universal',
+  'bododownload-cli-linux-arm64', 'bododownload-cli-linux-x64',
+].map((name, i) => ({ name, id: 5000000000 + i, size: 1000 + i, sha256: i.toString(16).padStart(64, '0') }));
 
 function fixture() {
   return {
-    total_count: 6,
+    total_count: artifacts.length,
     artifacts: artifacts.map(({ name, id, size, sha256 }) => ({
       name, id, expired: false, size_in_bytes: size, digest: 'sha256:' + sha256,
       workflow_run: {
@@ -37,7 +39,7 @@ function fixture() {
   };
 }
 
-test('the CLI signs the exact bytes for all six packages and links the same ZIPs', t => {
+test('the CLI signs the exact bytes for every package and links the same ZIPs', t => {
   const dir = mkdtempSync(join(tmpdir(), 'bodo-dev-sign-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = file => join(dir, file);
@@ -56,6 +58,8 @@ test('the CLI signs the exact bytes for all six packages and links the same ZIPs
     assert.ok(summary.includes(`/actions/runs/12345678901/artifacts/${item.id}) | \`${item.sha256}\``));
   }
   run('sign', env);
+  // Installed Dev builds cap the signed JSON at 32 KiB.
+  assert.ok(readFileSync(path('dev-update.json')).length < 32 * 1024);
   const envelope = JSON.parse(readFileSync(path('dev-update.json'), 'utf8'));
   const expected = Buffer.from(JSON.stringify({
     repository: 'BodoDownload/bododownload', branch: 'development', build: 341, run: 12345678901,
@@ -88,7 +92,7 @@ test('refuses other sources, invalid builds and incorrect keys', () => {
 
 test('refuses ambiguous, expired, invalid or foreign artifacts before signing', () => {
   const listing = fixture();
-  assert.throws(() => signDev({ ...listing, total_count: 7 }, env, pin));
+  assert.throws(() => signDev({ ...listing, total_count: artifacts.length + 1 }, env, pin));
   assert.throws(() => signDev({ ...listing, artifacts: listing.artifacts.slice(1) }, env, pin));
   for (const change of [
     { name: listing.artifacts[1].name }, { id: listing.artifacts[1].id }, { id: 0 },

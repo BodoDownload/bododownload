@@ -140,6 +140,10 @@ pub(crate) struct Record {
     pub(crate) requested_connections: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) expected_length: Option<u64>,
+    /// User-provided digest, independent of validators and server-supplied
+    /// checksums, including after a retry or a process restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) expected_sha256: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) remote: Option<RemoteAdmission>,
     pub(crate) validator: Option<Validator>,

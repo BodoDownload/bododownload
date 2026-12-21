@@ -39,7 +39,7 @@ fn never_offer_a_missing_platform_untrusted_url_or_impossible_version() {
     let mut release = feed().parse(None).unwrap();
     let linux = target("linux", "aarch64").unwrap();
     let current = Version::new(1, 0, 0);
-    assert!(target("linux", "x86_64").is_none());
+    assert!(target("linux", "x86").is_none());
     assert!(release
         .available(&current, target("android", "aarch64").unwrap())
         .is_none());
@@ -53,6 +53,23 @@ fn never_offer_a_missing_platform_untrusted_url_or_impossible_version() {
         .url
         .replace("github.com/", "github.com.attacker.invalid/");
     assert!(release.available(&current, linux).is_none());
+}
+
+#[test]
+fn linux_requires_the_exact_architecture_in_the_key_and_url() {
+    let mut release = feed().parse(Some(PUBLIC_KEY)).unwrap();
+    let current = Version::new(1, 0, 0);
+    let arm = target("linux", "aarch64").unwrap();
+    let x64 = target("linux", "x86_64").unwrap();
+    assert!(release.available(&current, x64).is_none());
+    let mut deb = release.platforms.remove(arm.key).unwrap();
+    let arm_url = deb.url.clone();
+    deb.url = asset(&release.version, "linux-x64.deb");
+    release.platforms.insert("linux-x86_64".into(), deb);
+    assert!(release.available(&current, arm).is_none());
+    assert!(release.available(&current, x64).is_some());
+    release.platforms.get_mut(x64.key).unwrap().url = arm_url;
+    assert!(release.available(&current, x64).is_none());
 }
 
 #[test]

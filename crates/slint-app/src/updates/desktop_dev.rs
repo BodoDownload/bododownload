@@ -30,12 +30,14 @@ pub(super) fn install(
         let identity = Command::new("/usr/bin/dpkg-deb")
             .arg("--field")
             .arg(path)
-            .arg("Package")
+            .args(["Package", "Architecture"])
             .output()?;
-        if !identity.status.success() || identity.stdout.trim_ascii() != b"bodo-download-dev" {
+        if !identity.status.success()
+            || !linux_dev_package(&identity.stdout, std::env::consts::ARCH)
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "Not a Dev package",
+                "Unexpected Dev package or architecture",
             ));
         }
         // The desktop's package handler owns authorization and cancellation.
@@ -44,6 +46,24 @@ pub(super) fn install(
     }
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     Err(io::ErrorKind::Unsupported.into())
+}
+
+// dpkg-deb includes the field names when querying multiple fields.
+#[cfg(any(target_os = "linux", test))]
+fn linux_dev_package(fields: &[u8], arch: &str) -> bool {
+    let architecture = match arch {
+        "aarch64" => "Architecture: arm64",
+        "x86_64" => "Architecture: amd64",
+        _ => return false,
+    };
+    let Ok(fields) = std::str::from_utf8(fields) else {
+        return false;
+    };
+    fields.lines().count() == 2
+        && fields
+            .lines()
+            .any(|line| line == "Package: bodo-download-dev")
+        && fields.lines().any(|line| line == architecture)
 }
 
 fn package(path: &Path, name: &str) -> io::Result<()> {
@@ -333,6 +353,25 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_installer_checks_both_channel_and_architecture() {
+        let arm = b"Package: bodo-download-dev\nArchitecture: arm64\n";
+        let x64 = b"Architecture: amd64\nPackage: bodo-download-dev\n";
+        assert!(linux_dev_package(arm, "aarch64"));
+        assert!(linux_dev_package(x64, "x86_64"));
+        assert!(!linux_dev_package(arm, "x86_64"));
+        assert!(!linux_dev_package(x64, "aarch64"));
+        assert!(!linux_dev_package(x64, "x86"));
+        assert!(!linux_dev_package(
+            b"Package: bodo-download-dev\n",
+            "x86_64"
+        ));
+        assert!(!linux_dev_package(
+            b"Package: bodo-download\nArchitecture: amd64\n",
+            "x86_64"
+        ));
+    }
 
     #[test]
     fn rejects_unexpected_or_redirected_packages() {

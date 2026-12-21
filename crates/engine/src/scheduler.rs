@@ -6,7 +6,7 @@ use tokio::runtime::Handle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-const MAX_ACTIVE: usize = 20;
+pub const MAX_ACTIVE: usize = 20;
 
 /// Local minutes since midnight. An overnight window ends the following day.
 /// Both bounds are absent for all-day operation. The end is exclusive.
@@ -305,6 +305,13 @@ impl Engine {
 
     pub fn suspend_dispatch(&self) {
         self.queue().dispatch_suspended = true;
+    }
+
+    /// Limit new dispatches to a set of jobs for this session. The durable
+    /// queue order, including work saved for a later invocation, is unchanged.
+    pub fn set_dispatch_scope(&self, ids: Option<&[String]>) {
+        self.queue().dispatch_scope = ids.map(|ids| ids.iter().cloned().collect());
+        self.dispatch_if_running();
     }
 
     pub fn resume_dispatch(&self) {

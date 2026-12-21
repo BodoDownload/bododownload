@@ -231,7 +231,7 @@ component Row inherits Rectangle {
                     self.activate = Session.row-action(e,root.item);
                     if (e.button == PointerEventButton.right) {
                         self.held = true;
-                        Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 0px);
                     }
                 }
                 if (e.kind == PointerEventKind.move && self.pressed && Flow.phone) {
@@ -268,7 +268,7 @@ component Row inherits Rectangle {
             visible: root.done;
             x: button.x - self.width; height: Flow.phone ? 44px : 40px;
             icon: Icons.dots; label: "More actions";
-            clicked => { Session.menu(root.item.id, self.absolute-position.x, self.absolute-position.y + self.height); }
+            clicked => { Session.menu(root.item.id, self.absolute-position.x, self.absolute-position.y + self.height, self.width); }
         }
         button := Action {
             visible: !root.unavailable;

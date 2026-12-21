@@ -1,5 +1,12 @@
 use crate::{Command, Transfer};
 
+// Render the Mac key with the shared backspace icon, independent of font coverage.
+const DELETE_SHORTCUT: &str = if cfg!(target_os = "macos") {
+    "Backspace"
+} else {
+    "Del"
+};
+
 pub fn actions(
     item: &Transfer,
     rows: &[Transfer],
@@ -35,7 +42,11 @@ pub fn actions(
             }
         }
         add("clear", "Clear selection", "Esc");
-        add("delete", &format!("Remove {count} downloads…"), "⌫");
+        add(
+            "delete",
+            &format!("Remove {count} downloads…"),
+            DELETE_SHORTCUT,
+        );
         return list;
     }
     if phone {
@@ -78,7 +89,11 @@ pub fn actions(
             "",
         );
     }
-    add("delete", if phone { "Delete" } else { "Delete…" }, "⌫");
+    add(
+        "delete",
+        if phone { "Delete" } else { "Delete…" },
+        DELETE_SHORTCUT,
+    );
     list
 }
 
@@ -122,6 +137,9 @@ mod tests {
         assert_eq!(menu[0].label, "Pause 2 downloads");
         assert_eq!(menu[1].label, "Resume 1 download");
         assert_eq!(menu[3].label, "Remove 4 downloads…");
+        assert!(matches!(menu[3].shortcut.as_str(), "Backspace" | "Del"));
+        let single = actions(&rows[0], &rows[..1], false, false, false);
+        assert_eq!(single.last().unwrap().shortcut, menu[3].shortcut);
         assert!(menu.iter().all(|a| a.shortcut != "Space"));
         let menu = actions(&rows[0], &rows[..2], false, false, false);
         assert_eq!(menu[0].label, "Pause 1 download");

@@ -733,7 +733,7 @@
     if (canPauseSel) list.push({ label: `Pause ${n} downloads`, icon: IconPause, kbd: 'Space', run: () => bulk('pause', items) });
     if (canResumeSel) list.push({ label: `Resume ${n} downloads`, icon: IconPlay, kbd: 'Space', run: () => bulk('resume', items) });
     list.push({ label: 'Clear selection', icon: IconCircleCheck, kbd: 'Esc', run: clearSelection });
-    list.push('separator', { label: `Delete ${n} downloads…`, icon: IconTrash, danger: true, kbd: '⌫', run: () => askCancel(items) });
+    list.push('separator', { label: `Delete ${n} downloads…`, icon: IconTrash, danger: true, kbd: 'Del', run: () => askCancel(items) });
     return list;
   }
 
@@ -753,7 +753,7 @@
     list.push({ label: 'Copy link', icon: IconCopy, run: () => copyLink(item) });
     list.push({ label: 'Details', icon: IconInfo, run: () => { detailsId = item.id; } });
     list.push({ label: selectedIds.has(item.id) ? 'Deselect' : 'Select', icon: IconCircleCheck, run: () => toggle(item) });
-    list.push('separator', { label: 'Delete…', icon: IconTrash, danger: true, kbd: '⌫', run: () => askCancel([item]) });
+    list.push('separator', { label: 'Delete…', icon: IconTrash, danger: true, kbd: 'Del', run: () => askCancel([item]) });
     return list;
   }
 

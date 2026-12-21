@@ -22,11 +22,13 @@
     const at = { x, y };
     void tick().then(() => {
       if (!menu) return;
-      const rect = menu.getBoundingClientRect();
-      const flipX = at.x + rect.width > innerWidth - 8;
-      const flipY = at.y + rect.height > innerHeight - 8;
-      left = flipX ? Math.max(8, at.x - rect.width) : at.x;
-      top = flipY ? Math.max(8, at.y - rect.height) : at.y;
+      // Measure the final size, independent of the opening scale animation.
+      const gap = 8;
+      const { offsetWidth: width, offsetHeight: height } = menu;
+      const flipX = at.x + gap + width > innerWidth - gap;
+      const flipY = at.y + gap + height > innerHeight - gap;
+      left = flipX ? Math.max(gap, at.x - gap - width) : at.x + gap;
+      top = flipY ? Math.max(gap, at.y - gap - height) : at.y + gap;
       origin = (flipY ? 'bottom' : 'top') + ' ' + (flipX ? 'right' : 'left');
       menu.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     });

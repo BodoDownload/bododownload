@@ -115,7 +115,9 @@ export global Session {
     in-out property <[Command]> commands;
     in-out property <length> menu-x;
     in-out property <length> menu-y;
-    public function menu(id: string, x: length, y: length) {
+    in-out property <length> menu-anchor-width;
+    public function menu(id: string, x: length, y: length, anchor-width: length) {
+        root.menu-anchor-width = anchor-width;
         root.menu-x = x;
         root.menu-y = y;
         root.act("menu", id);

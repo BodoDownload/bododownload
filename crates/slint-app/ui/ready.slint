@@ -70,7 +70,7 @@ component Record inherits Rectangle {
                     self.refocused = Session.focused-file == root.item.id;
                     self.activate = Session.row-action(e,root.item);
                     self.held = e.button == PointerEventButton.right;
-                    if (self.held) { Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                    if (self.held) { Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 0px); }
                 }
             }
         }
@@ -96,7 +96,7 @@ component Record inherits Rectangle {
     }
     if !header: Action {
         x: parent.width - 92px; height: Flow.phone ? 44px : 36px; icon: Icons.dots; label: "More actions";
-        clicked => { Session.menu(root.item.id, self.absolute-position.x, self.absolute-position.y + self.height); }
+        clicked => { Session.menu(root.item.id, self.absolute-position.x, self.absolute-position.y + self.height, self.width); }
     }
 }
 

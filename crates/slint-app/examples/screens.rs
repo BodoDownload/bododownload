@@ -170,8 +170,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if screen.contains("menu") {
         let item = &page.rows[0];
         s.set_detail(item.clone());
-        s.set_menu_x(720.);
-        s.set_menu_y(485.);
+        let (x, y) = if screen.contains("edge") {
+            (1130., 730.)
+        } else {
+            (720., 485.)
+        };
+        s.set_menu_x(x);
+        s.set_menu_y(y);
         s.set_commands(
             bododownload_slint::commands::actions(item, &page.rows, phone, phone, true)
                 .as_slice()

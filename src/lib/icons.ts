@@ -61,6 +61,7 @@ export const KIND_ICON = {
 } satisfies Record<Kind, unknown>;
 export { default as IconLinkOff } from '@tabler/icons-svelte-runes/icons/link-off';
 export { default as IconClipboard } from '@tabler/icons-svelte-runes/icons/clipboard';
+export { default as IconBackspace } from '@tabler/icons-svelte-runes/icons/backspace';
 export { default as IconTrash } from '@tabler/icons-svelte-runes/icons/trash';
 export { default as IconResume } from '@tabler/icons-svelte-runes/icons/player-track-next';
 export { default as IconNoResume } from '@tabler/icons-svelte-runes/icons/rotate-clockwise';

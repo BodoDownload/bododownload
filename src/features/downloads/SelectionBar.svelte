@@ -22,7 +22,7 @@
   </button>
   {#if onPause}<IconButton label="Pause selected" tip="Pause" variant="on-chrome" size="lg" onclick={onPause}><IconPause size={19} /></IconButton>{/if}
   {#if onResume}<IconButton label="Resume selected" tip="Resume" variant="on-chrome" size="lg" onclick={onResume}><IconPlay size={19} /></IconButton>{/if}
-  {#if onDelete}<IconButton label="Delete selected" tip="Delete (⌫)" variant="on-chrome-danger" size="lg" onclick={onDelete}><IconTrash size={19} /></IconButton>{/if}
+  {#if onDelete}<IconButton label="Delete selected" tip="Delete (Del)" variant="on-chrome-danger" size="lg" onclick={onDelete}><IconTrash size={19} /></IconButton>{/if}
 </FloatingBar>
 
 <style>

@@ -38,14 +38,21 @@ export component Commands inherits SheetLayer {
         }
     }
     menu := Rectangle {
-        private property <bool> left: Session.menu-x + self.width > parent.width - 8px;
-        private property <bool> up: Session.menu-y + self.height > parent.height - 8px;
+        // The anchor is in window coordinates. Keep a horizontal gap even
+        // when there is too little room above or below the pointer.
+        private property <length> gap: 8px;
+        private property <length> anchor-x: Session.menu-x - root.absolute-position.x;
+        private property <length> anchor-y: Session.menu-y - root.absolute-position.y;
+        private property <length> anchor-right: anchor-x + Session.menu-anchor-width;
+        private property <bool> left: anchor-right + gap + self.width > parent.width - gap;
+        private property <bool> up: anchor-y + gap + self.height > parent.height - gap;
         private property <length> pad: Flow.phone ? min(20px,parent.width * 0.035) : 6px;
         width: Flow.phone ? parent.width : 252px;
         height: Flow.phone ? 164px : 51px + root.count * 34px;
-        x: Flow.phone ? 0px : max(8px, Session.menu-x - (left ? self.width : 0px));
-        y: Flow.phone ? root.sheet-y :
-            max(8px, Session.menu-y - (up ? self.height : 0px));
+        x: Flow.phone ? 0px : clamp(left ? anchor-x - gap - self.width : anchor-right + gap,
+            gap, parent.width - self.width - gap);
+        y: Flow.phone ? root.sheet-y : clamp(up ? anchor-y - gap - self.height : anchor-y + gap,
+            gap, parent.height - self.height - gap);
         background: Flow.t.sheet;
         border-radius: Flow.phone ? 28px : 14px;
         border-bottom-left-radius: Flow.phone ? 0px : 14px;
@@ -105,15 +112,22 @@ export component Commands inherits SheetLayer {
             }
             Label {
                 x: Flow.phone ? -5px : 37px; y: Flow.phone ? 50px : 0px;
-                width: Flow.phone ? parent.width + 10px : parent.width - 48px;
+                width: Flow.phone ? parent.width + 10px : max(0px, shortcut.x - self.x - (action.shortcut == "" ? 0px : 8px));
                 height: Flow.phone ? 16px : parent.height;
                 text: action.label; font-size: Flow.phone ? 11px : 14px; font-weight: Flow.phone ? 600 : 500;
                 horizontal-alignment: Flow.phone ? center : TextHorizontalAlignment.left;
                 color: parent.danger && !Flow.phone ? Flow.t.danger-ink : Flow.t.ink;
             }
-            if !Flow.phone: Label {
-                x: parent.width - self.preferred-width - 10px; text: action.shortcut;
-                font-size: 12px; color: Flow.t.mute;
+            shortcut := Rectangle {
+                private property <bool> backspace: action.shortcut == "Backspace";
+                visible: !Flow.phone;
+                x: parent.width - self.width - 10px;
+                width: backspace ? 16px : key-name.preferred-width;
+                key-name := Label {
+                    visible: !parent.backspace;
+                    text: action.shortcut; font-size: 12px; color: Flow.t.mute;
+                }
+                if backspace: Glyph { source: Icons.backspace; size: 16px; colorize: Flow.t.mute; }
             }
             touch := TouchArea {
                 enabled: root.showing; mouse-cursor: pointer;

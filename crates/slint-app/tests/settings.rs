@@ -126,6 +126,25 @@ fn settings_controls_and_back_navigation() {
             assert_eq!(s.get_panel(), "Settings");
             assert_eq!(s.get_setting(), Setting::None);
         };
+        // The updater is an action inside Settings. A click must neither
+        // open a sheet nor initiate a second check while a check is pending.
+        let checks = Rc::new(std::cell::Cell::new(0));
+        let calls = checks.clone();
+        s.on_check_updates(move || calls.set(calls.get() + 1));
+        s.set_update_status("Up to date".into());
+        app.window().set_size(LogicalSize::new(width, 1100.));
+        settle();
+        click("Check for updates");
+        assert_eq!(checks.get(), 1);
+        overview();
+        assert!(!s.get_release_modal());
+        s.set_update_locked(true);
+        click("Check for updates");
+        assert_eq!(checks.get(), 1);
+        s.set_update_locked(false);
+        s.set_update_status("".into());
+        app.window().set_size(LogicalSize::new(width, height));
+        settle();
         let original = center("Speed limit");
         click("Downloads at once");
         assert_eq!(s.get_setting(), Setting::Downloads);

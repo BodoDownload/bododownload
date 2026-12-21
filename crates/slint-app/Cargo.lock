@@ -799,6 +799,7 @@ dependencies = [
  "raw-window-handle",
  "reqwest",
  "rfd",
+ "ring",
  "rusqlite",
  "rusty-leveldb",
  "semver",

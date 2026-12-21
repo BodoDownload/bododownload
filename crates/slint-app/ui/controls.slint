@@ -174,11 +174,8 @@ export component SheetHandle inherits TouchArea {
 export component Field inherits Rectangle {
     in-out property <string> value;
     in property <string> hint;
-    in property <string> field-label: hint;
-    in property <bool> time-entry;
     out property <bool> composing: edit.preedit-text != "";
     out property <bool> has-text: value != "" || composing;
-    callback editing-done;
     in property <bool> locked;
     in property <length> pad: 14px;
     in property <length> trailing: 14px;
@@ -206,16 +203,9 @@ export component Field inherits Rectangle {
         single-line: true; font-size: 15px; font-weight: 500;
         color: Flow.t.ink; selection-background-color: Flow.t.accent;
         selection-foreground-color: Flow.t.on-accent;
-        accessible-label: root.field-label;
+        accessible-label: root.hint;
         // URLs, paths and pairing codes must keep the characters typed.
         input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
-        input-type: root.time-entry && Session.mobile-storage ? InputType.number : InputType.text;
-        changed has-focus => {
-            if (root.time-entry) {
-                if (self.has-focus) { self.select-all(); }
-                else { root.editing-done(); }
-            }
-        }
         text <=> root.value;
         read-only: root.locked;
         accepted => { root.submitted(); }

@@ -11,14 +11,17 @@ Pushes to `development` run [Package](https://github.com/BodoDownload/bododownlo
 
 ## Automatic Dev updates
 
-Install one build with the Dev updater manually. Earlier installers have no Dev channel and cannot discover the first upgrade. Windows, macOS, Linux and Android look for a newer successful `development` push on startup and every 30 minutes while running. A failed check retries after 10 minutes. Choose **Update now** to download, verify and launch the installer. Pause or finish active transfers first. **Later** defers the same offer until the next launch.
+Upgrade once to a build with background updating. Older versions still follow their original update prompts. Open **Settings → App → Check for updates** to check manually. Dev checks on launch and every 30 minutes until an update is staged. A failed check or download retries after 10 minutes. Checks and downloads run without a pop-up.
 
-* Windows updates the existing Dev installation and reopens it. On a Mac, put BodoDownload Dev in Applications. The updater replaces a writable Dev bundle there or opens the DMG for installation in Finder.
-* Linux hands the DEB to your desktop package installer. Android may ask for permission to install from BodoDownload Dev and requires system confirmation. Android only accepts an upgrade with the Dev package ID and the same signing certificate.
+* Windows and macOS show **Ready on quit** in Settings once the package is verified. Quit the app when idle to apply it. Closing to the tray keeps it running. The installer leaves it closed. On macOS use a writable installation in Applications or ~/Applications. A mounted DMG or custom location requires a manual install.
+* Linux downloads the DEB. Select **Install update** when idle to open your desktop package installer.
+* Android checks the Dev package ID, build number and signing certificate. An idle, backgrounded app can ask Android to complete the upgrade when installation from this source is already allowed. If Android needs consent, use **Install update** in Settings. Background checks never launch the permission screen.
 * The [iOS Simulator helper](ios-simulator-updates.md) runs on the Mac. Use `python3 scripts/update-ios-simulator.py --watch` for automatic updates of idle simulator installs. **View build** in Simulator opens the verified run. Physical iPhones have no Dev package in this workflow.
 * The separately packaged unpacked Chromium extension checks in its popup. Download the new folder and reload the extension in the browser. Bundled extension files are replaced with their desktop app.
 
-The Package workflow run number identifies the build. Release versions and store review status never select a Dev update. The apps read metadata directly from GitHub’s public API, restrict it to successful pushes in this repository, and check the run, commit, target, expiry, size and SHA-256. The ZIP comes through nightly.link without credentials. Its bytes must match GitHub’s digest before extraction. If access fails, use the signed-in tester links above. Expired artifacts need a newer successful build.
+The Package workflow run number identifies the build. Only successful development pushes qualify. The final tester job signs the six GitHub ZIP identities and hashes with the independent Ed25519 key in `DEV_UPDATE_SIGNING_KEY`. The client verifies the exact manifest bytes against `crates/slint-app/src/updates/dev-public.der`, checks the repository, branch, commit, run, platform, ID, expiry, size and digest against GitHub, then checks the downloaded ZIP before extraction. Keep this signing key separate from the stable feed and OS signing identities. A key change requires a transition build or manual installation.
+
+Public ZIP retrieval uses nightly.link over HTTPS without credentials. If the mirror is unavailable, background checks retry. The signed-in GitHub links above remain available until expiry. An expired artifact requires another successful build.
 
 The app uses the identifier `com.bododownload.client.dev` and an independent queue. Desktop builds skip automatic browser registration and stable updates. Use disposable files and destinations. The Downloads folder is still shared. Test production upgrades using fixtures in isolated environments.
 

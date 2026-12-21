@@ -5,7 +5,7 @@ import { Session, Setting } from "state.slint";
 import { ThemePicker } from "themes.slint";
 import { Devices } from "devices.slint";
 import { Action, Pill, Label, SheetHandle } from "controls.slint";
-import { SettingsStyle, SettingsGroup, SettingRow, ChoiceList, ChoiceRow, Choice, Hint, ReadyOrder } from "settings-controls.slint";
+import { SettingsStyle, SettingsInput, SettingsGroup, SettingRow, ChoiceList, ChoiceRow, Choice, Hint, ReadyOrder } from "settings-controls.slint";
 
 export component Settings inherits VerticalLayout {
     alignment: start; spacing: 22px;
@@ -37,6 +37,15 @@ export component Settings inherits VerticalLayout {
         SettingRow { kind: schedule; icon: Outlines.clock; divider: false;
             value: Session.hours-start != "" ? Session.hours-start + " – " + Session.hours-end :
                 Session.wifi-only && Session.plugged ? "Wi-Fi + power" : Session.wifi-only ? "Wi-Fi only" : Session.plugged ? "Plugged in" : "Any time"; }
+    }
+    if Session.update-status != "": SettingsGroup {
+        heading: "APP";
+        SettingRow {
+            kind: none; icon: Outlines.retry; divider: false;
+            title: Session.update-title; value: Session.update-status;
+            interactive: !Session.update-locked;
+            activated => { Session.check-updates(); }
+        }
     }
 }
 
@@ -88,12 +97,10 @@ component NumberSetting inherits VerticalLayout {
             if root.speed: Hint {
                 x: parent.width - self.width - 47px; text: "MB/s";
             }
-            field := TextInput {
+            field := SettingsInput {
+                height: parent.height;
                 x: SettingsStyle.inset; width: parent.width - self.x - (root.speed ? 98px : 50px);
-                height: parent.height; color: Flow.t.ink;
-                selection-background-color: Flow.t.accent; selection-foreground-color: Flow.t.on-accent;
                 accessible-label: "Custom " + SettingsStyle.title(root.kind);
-                font-size: 16px; font-weight: 600; single-line: true; vertical-alignment: center;
                 input-type: root.speed ? InputType.decimal : InputType.number;
                 edited => {
                     root.attempted = false;

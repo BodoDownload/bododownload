@@ -12,43 +12,60 @@ mod installer {
         include!("updates/desktop.rs");
     }
 
-    pub(super) fn startup() {
+    pub(super) fn startup() -> Option<tauri::App> {
         if !desktop::supported() || std::env::args_os().len() != 1 {
-            return;
+            return None;
         }
         bododownload_slint::CAN_INSTALL.set(true);
         if !bododownload_slint::update_directory().is_some_and(|dir| dir.join("pending").is_file())
         {
-            return;
+            return None;
         }
         let mut context = tauri::generate_context!();
         context.config_mut().app.windows.clear();
         let result = tauri::Builder::default()
             .plugin(tauri_plugin_updater::Builder::new().build())
             .build(context);
-        match result {
-            Ok(app) => {
-                if let Err(error) = desktop::install_pending(app.handle()) {
+        let restart = match result {
+            Ok(app) => match desktop::install_pending(app.handle()) {
+                Ok(true) => Some(app),
+                Ok(false) => None,
+                Err(error) => {
                     eprintln!("Cannot install staged update: {error}");
+                    None
                 }
+            },
+            Err(error) => {
+                eprintln!("Cannot initialize installer: {error}");
+                None
             }
-            Err(error) => eprintln!("Cannot initialize installer: {error}"),
-        }
+        };
         // If the installer returned, relaunch once without re-reading pending.
         // The installer and Slint each need ownership of the native event loop.
         bododownload_slint::CAN_INSTALL.set(false);
         bododownload_slint::RESTART.set(true);
+        restart
     }
 }
 
 #[cfg(not(test))]
 pub fn run_desktop() {
+    #[cfg(desktop_updater)]
+    let mut installed = None;
     if let Err(error) = bododownload_slint::run_with_startup(|| {
         #[cfg(desktop_updater)]
-        installer::startup();
+        {
+            installed = installer::startup();
+        }
     }) {
         eprintln!("BodoDownload could not start: {error}");
         std::process::exit(1);
+    }
+    // LaunchServices can start the replacement before this process exits.
+    // Wait for run_with_startup to release the single-instance lock first.
+    #[cfg(desktop_updater)]
+    if let Some(app) = installed {
+        app.handle().restart();
     }
     #[cfg(desktop_updater)]
     if bododownload_slint::RESTART.take() {

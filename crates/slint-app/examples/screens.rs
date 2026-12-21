@@ -112,6 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if screen.contains("settings") {
         s.invoke_show("Settings".into());
+        s.on_valid_hours(|start, end| start.is_empty() && end.is_empty());
         s.set_extension_store(!screen.contains("unpacked"));
         s.set_extension_folder(
             "/Applications/BodoDownload.app/Contents/Resources/BodoDownload Extension".into(),
@@ -120,6 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("count", Setting::Downloads),
             ("connections", Setting::Connections),
             ("speed", Setting::Speed),
+            ("schedule", Setting::Schedule),
             ("mode", Setting::Mode),
             ("appearance", Setting::Theme),
             ("extension", Setting::Browser),
@@ -188,7 +190,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.invoke_show("Actions".into());
     }
     app.show()?;
-    app.window().set_size(if screen.contains("browser") {
+    let size = if screen.contains("browser") {
         LogicalSize::new(
             420.,
             if screen.contains("expanded") {
@@ -203,7 +205,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         LogicalSize::new(390., 844.)
     } else {
         LogicalSize::new(1200., 780.)
-    });
+    };
+    if let Ok(scale) = std::env::var("BODO_SNAPSHOT_SCALE") {
+        use slint::platform::WindowEvent;
+        let scale_factor = scale.parse::<f32>()?;
+        app.window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+        app.window().set_size(size.to_physical(scale_factor));
+        app.window().dispatch_event(WindowEvent::Resized { size });
+    } else {
+        app.window().set_size(size);
+    }
     if motion {
         use i_slint_backend_testing::mock_elapsed_time;
         std::fs::create_dir_all(&path)?;

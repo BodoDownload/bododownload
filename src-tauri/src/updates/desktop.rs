@@ -12,6 +12,15 @@ use super::{fetch, target, Artifact, Client, Feed, Result, Target, FEED, FEED_LI
 
 const PACKAGE_LIMIT: usize = 128 * 1024 * 1024;
 
+#[cfg(target_os = "macos")]
+fn writable(path: &Path) -> bool {
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else {
+        return false;
+    };
+    // SAFETY: path is NUL-terminated and remains live throughout access().
+    unsafe { libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
 pub(super) fn supported() -> bool {
     if cfg!(debug_assertions) || STORE.is_some_and(|s| !s.is_empty()) {
         return false;
@@ -23,12 +32,14 @@ pub(super) fn supported() -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        // Don't patch developer binaries, mounted disk images or translocated apps.
+        // Leave read-only installations to a manual download. The updater
+        // otherwise falls back to asking for administrator privileges.
         std::env::current_exe().is_ok_and(|exe| {
-            exe.ancestors()
-                .nth(3)
-                .is_some_and(|bundle| bundle.extension().is_some_and(|s| s == "app"))
-                && !exe.starts_with("/Volumes")
+            exe.ancestors().nth(3).is_some_and(|bundle| {
+                bundle.extension().is_some_and(|s| s == "app")
+                    && writable(bundle)
+                    && bundle.parent().is_some_and(writable)
+            }) && !exe.starts_with("/Volumes")
                 && !exe
                     .components()
                     .any(|part| part.as_os_str() == "AppTranslocation")
@@ -107,34 +118,32 @@ fn take_pending(directory: &Path) -> Result<Option<(Feed, Vec<u8>)>> {
     Ok(Some((feed, package)))
 }
 
-// Called before the queue, LAN handoff or any transfers start. No network here.
-pub(super) fn install_pending(app: &AppHandle) -> Result<()> {
+// Called before the queue, LAN handoff or any transfers start. Return true
+// only if a successful installation needs the launcher to restart the app.
+pub(super) fn install_pending(app: &AppHandle) -> Result<bool> {
     if !supported() || std::env::args_os().any(|arg| arg == "--browser-offer") {
-        return Ok(());
+        return Ok(false);
     }
     let Some(key) = KEY.filter(|key| !key.is_empty()) else {
-        return Ok(());
+        return Ok(false);
     };
     let Some(target) = target(std::env::consts::OS, std::env::consts::ARCH) else {
-        return Ok(());
+        return Ok(false);
     };
     let directory = cache(app)?;
     let Some((feed, package)) = take_pending(&directory)? else {
-        return Ok(());
+        return Ok(false);
     };
     let release = feed.parse(Some(key))?;
     let Some(artifact) = release.available(&app.package_info().version, target) else {
-        return Ok(());
+        return Ok(false);
     };
     let update = restored(app, &feed, target, artifact)?;
     fs::write(directory.join("attempted"), &update.version)?;
     // install() re-verifies the package bytes and signed version. NSIS handles
     // restarting Windows itself, macOS needs the app to relaunch explicitly.
     update.install(&package)?;
-    #[cfg(target_os = "macos")]
-    app.restart();
-    #[cfg(target_os = "windows")]
-    Ok(())
+    Ok(cfg!(target_os = "macos"))
 }
 
 #[cfg(test)]

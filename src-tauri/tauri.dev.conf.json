@@ -5,7 +5,7 @@
   "bundle": {
     "windows": {
       "nsis": {
-        "installerHooks": null
+        "installerHooks": "./windows/silent-update.nsh"
       }
     }
   }

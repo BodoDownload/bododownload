@@ -1,5 +1,5 @@
-//! Hand off a verified Dev package after user confirmation. Windows and
-//! macOS run after shutdown. Linux leaves authorization to the desktop.
+//! Windows and macOS install a verified Dev package on quit without reopening
+//! the app. Linux leaves authorization to the desktop after user confirmation.
 use std::{io, path::Path, process::Command};
 
 pub(super) fn install(path: &Path) -> io::Result<()> {
@@ -12,8 +12,8 @@ pub(super) fn install(path: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         package(path, "BodoDownload-Dev-setup.exe")?;
-        // Tauri's NSIS template preserves data and shortcuts in /UPDATE
-        // mode. /P shows progress and /R runs only on successful installation.
+        // Keep data and shortcuts in /UPDATE mode. /S is silent and omitting
+        // /R leaves the next launch to the user.
         windows_setup(path).spawn()?;
         Ok(())
     }
@@ -64,7 +64,7 @@ fn package(path: &Path, name: &str) -> io::Result<()> {
 #[cfg(any(windows, test))]
 fn windows_setup(path: &Path) -> Command {
     let mut setup = Command::new(path);
-    setup.args(["/UPDATE", "/P", "/R"]);
+    setup.args(["/UPDATE", "/S"]);
     setup
 }
 
@@ -82,36 +82,18 @@ mod macos {
         // Running from a DMG, App Translocation or a custom location must
         // never cause us to guess a different bundle to overwrite.
         if !installed(&exe, dirs::home_dir().as_deref()) {
-            return finder(image);
+            return Err(io::ErrorKind::Unsupported.into());
         }
         let app = exe.ancestors().nth(3).ok_or(io::ErrorKind::InvalidInput)?;
-        match update_installed(image, app) {
-            // App Management may allow staging but deny replacing an installed
-            // app. Leave that decision to Finder, without requesting elevation.
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::PermissionDenied
-                        | io::ErrorKind::ReadOnlyFilesystem
-                        | io::ErrorKind::Unsupported
-                ) =>
-            {
-                finder(image)
-            }
-            result => result,
-        }
-    }
-
-    fn update_installed(image: &Path, app: &Path) -> io::Result<()> {
+        // Propagate installation failures without opening Finder or asking
+        // for elevation. A failed update must still respect the user's Quit.
         let parent = app.parent().ok_or(io::ErrorKind::InvalidInput)?;
         check_bundle(app)?;
         let stage = tempfile::Builder::new()
             .prefix(".bododownload-dev-")
             .tempdir_in(parent)?;
         stage_image(image, &stage)?;
-        replace(stage, app, |app| {
-            run(Command::new("/usr/bin/open").arg("-n").arg(app))
-        })
+        replace(stage, app, check_bundle)
     }
 
     fn installed(exe: &Path, home: Option<&Path>) -> bool {
@@ -131,12 +113,6 @@ mod macos {
                 output.status
             )))
         }
-    }
-
-    fn finder(image: &Path) -> io::Result<()> {
-        run(Command::new("/usr/bin/open")
-            .args(["-a", "/System/Library/CoreServices/DiskImageMounter.app"])
-            .arg(image))
     }
 
     fn check_bundle(app: &Path) -> io::Result<()> {
@@ -230,13 +206,13 @@ mod macos {
     fn replace(
         stage: TempDir,
         app: &Path,
-        launch: impl FnOnce(&Path) -> io::Result<()>,
+        validate: impl FnOnce(&Path) -> io::Result<()>,
     ) -> io::Result<()> {
         let candidate = stage.path().join(APP);
         check_bundle(&candidate)?;
         check_bundle(app)?;
         swap(app, &candidate)?;
-        if let Err(error) = launch(app) {
+        if let Err(error) = validate(app) {
             if let Err(rollback) = swap(app, &candidate) {
                 let saved = stage.keep();
                 return Err(io::Error::other(format!(
@@ -300,7 +276,7 @@ mod macos {
         }
 
         #[test]
-        fn swap_checks_both_identities_and_restores_the_original_if_launch_fails() {
+        fn swap_checks_both_identities_and_rolls_back_on_validation_failure() {
             let dev = "com.bododownload.client.dev";
             let stable = "com.bododownload.client";
             for (old, new, fail) in [
@@ -314,7 +290,8 @@ mod macos {
                 let stage = tempfile::tempdir_in(dir.path()).unwrap();
                 fixture(stage.path(), new, "new");
                 let read = || fs::read_to_string(app.join("Contents/MacOS").join(BINARY)).unwrap();
-                let result = replace(stage, &app, |_| {
+                let result = replace(stage, &app, |installed| {
+                    check_bundle(installed)?;
                     assert_eq!((old, new), (dev, dev));
                     assert_eq!(read(), "new");
                     if fail {
@@ -355,10 +332,10 @@ mod tests {
     }
 
     #[test]
-    fn nsis_receives_only_update_progress_and_relaunch_flags() {
+    fn nsis_updates_silently_without_relaunching() {
         let path = Path::new("staging with spaces/BodoDownload-Dev-setup.exe");
         let cmd = windows_setup(path);
         assert_eq!(cmd.get_program(), path);
-        assert!(cmd.get_args().eq(["/UPDATE", "/P", "/R"]));
+        assert!(cmd.get_args().eq(["/UPDATE", "/S"]));
     }
 }

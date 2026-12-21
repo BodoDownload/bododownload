@@ -11,7 +11,7 @@ resolver = "2"
 
 [features]
 desktop-updater = []
-production = ["dep:base64","dep:minisign-verify","dep:semver","dep:sha2","dep:reqwest","dep:rusqlite", "dep:rusty-leveldb"]
+production = ["dep:base64","dep:minisign-verify","dep:semver","dep:sha2","dep:ring","dep:reqwest","dep:rusqlite", "dep:rusty-leveldb"]
 mac-app-store = ["dep:objc2", "dep:objc2-foundation"]
 
 [lib]
@@ -23,6 +23,7 @@ image = { version = "0.25", default-features = false, features = ["png", "ico", 
 pelite = { version = "0.10", default-features = false, features = ["std"] }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 base64 = { version = "0.22", optional = true }
+ring = { version = "0.17", optional = true }
 sha2 = { version = "0.10", optional = true }
 minisign-verify = { version = "0.3", optional = true }
 semver = { version = "1", features = ["serde"], optional = true }

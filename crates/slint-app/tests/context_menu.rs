@@ -160,10 +160,14 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
             app.window().dispatch_event(WindowEvent::KeyReleased {
                 text: Key::Shift.into(),
             });
+            s.set_release_required(true);
             s.set_release_version("1.0.0".into());
             press(key);
             assert!(s.get_release_modal());
-            s.invoke_dismiss_release();
+            press(Key::Escape);
+            assert!(s.get_release_modal());
+            s.set_release_required(false);
+            s.set_release_version("".into());
             settle();
             assert!(actions.borrow().is_empty() && s.get_opened());
             press(key);

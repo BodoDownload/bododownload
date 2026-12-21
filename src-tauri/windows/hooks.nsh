@@ -11,9 +11,9 @@
   RMDir "$LOCALAPPDATA\BodoDownload"
 !macroend
 
-; An update must not leave the old app running: closing the window only hides it in the tray, and
-; a running copy keeps receiving the browser's downloads with the old code. Quit it first.
-!macro NSIS_HOOK_PREINSTALL
+; Preserve the existing manual install flow. Silent updates use the shared
+; profile guard below instead of terminating a running download manager.
+!macro BODO_MANUAL_PREINSTALL
   nsExec::Exec 'taskkill /F /T /IM bododownload.exe'
   Pop $0
   Sleep 500
@@ -24,9 +24,11 @@
   Rename "$INSTDIR\bododownload.exe" "$INSTDIR\bododownload.old.exe"
 !macroend
 
-!macro NSIS_HOOK_POSTINSTALL
+!macro BODO_MANUAL_POSTINSTALL
   nsExec::Exec 'taskkill /F /T /IM bododownload.old.exe'
   Pop $0
   Sleep 300
   Delete /REBOOTOK "$INSTDIR\bododownload.old.exe"
 !macroend
+
+!include "${TAURIDIR}\windows\silent-update.nsh"

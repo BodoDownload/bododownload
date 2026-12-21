@@ -25,6 +25,16 @@ export global SettingsStyle {
     }
 }
 
+// Inline settings editors share the row height and selection styling.
+// Keep focus indicators inside the row, clear of neighboring dividers.
+export component SettingsInput inherits TextInput {
+    vertical-alignment: center; single-line: true;
+    font-size: 16px; font-weight: 600;
+    color: Flow.t.ink;
+    selection-background-color: Flow.t.accent;
+    selection-foreground-color: Flow.t.on-accent;
+}
+
 export component ChoiceList inherits Rectangle {
     background: SettingsStyle.surface;
     border-radius: 16px; clip: true;
@@ -66,7 +76,10 @@ export component SettingRow inherits Rectangle {
     in property <string> icon;
     in property <string> value;
     in property <bool> divider: true;
-    private property <string> title: SettingsStyle.title(kind);
+    in property <string> title: SettingsStyle.title(kind);
+    in property <bool> interactive: true;
+    callback activated();
+    private property <bool> opens-sheet: kind != Setting.none;
     private property <bool> owner;
     private property <bool> active: owner && Session.setting == kind;
     private property <bool> narrow: self.width < 320px;
@@ -86,10 +99,13 @@ export component SettingRow inherits Rectangle {
         width: parent.width; height: parent.height;
         label: root.title; tip: ""; icon-size: 0px; border-radius: 10px;
         accessible-description: root.value;
-        accessible-expandable: true; accessible-expanded: root.active;
-        enabled: Session.setting == Setting.none;
+        accessible-expandable: root.opens-sheet; accessible-expanded: root.active;
+        enabled: root.interactive && Session.setting == Setting.none;
         opacity: 1;
-        clicked => { root.owner = true; Session.setting = root.kind; }
+        clicked => {
+            if (root.opens-sheet) { root.owner = true; Session.setting = root.kind; }
+            else { root.activated(); }
+        }
     }
     glyph := SettingGlyph {
         x: root.inset; size: root.narrow ? 17px : 19px;
@@ -113,7 +129,7 @@ export component SettingRow inherits Rectangle {
     }
     arrow := SettingGlyph {
         x: root.width - root.inset - self.width;
-        source: Outlines.chevron-down; size: 16px; stroke: Flow.t.mute;
+        source: Outlines.chevron-down; size: root.opens-sheet ? 16px : 0px; stroke: Flow.t.mute;
     }
 }
 

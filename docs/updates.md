@@ -10,7 +10,7 @@ Release builds check for an update at launch and every six hours. The transfer q
 | Google Play | Open the Play listing for the installed package. The Android package manager identifies the installer. |
 | [Mac App Store](mac-app-store.md) and [iOS](ios.md) | Check Apple's listing and open the App Store. This build excludes the desktop installer. |
 
-The app offers **Restart now** when an update is ready and no transfer is active. The engine checks again before restarting. A normal launch installs the staged update before opening the queue. A launch handling a live browser download defers installation. The user can continue to download and quit normally. A failed installer falls back to the manual package on subsequent checks for that version.
+Optional updates stay in **Settings → App**. Use **Check for updates** to check immediately. A writable direct desktop installation shows **Ready on launch** after verification. A normal launch installs the staged update before opening the queue. A launch handling a live browser download defers installation. A failed installer falls back to the manual package for that version. Store builds leave installation and any required confirmations to the store. See [Dev updates](development.md#automatic-dev-updates) for the separate tester channel.
 
 ## Requiring an update
 

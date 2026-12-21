@@ -1,7 +1,7 @@
 import { Flow, Icons } from "flow.slint";
 import { Session } from "state.slint";
-import { Action, Label, Pill, Field, Glyph } from "controls.slint";
-import { SettingsStyle, ChoiceList, Choice, ChoiceRow, Hint } from "settings-controls.slint";
+import { Action, Label, Pill, Glyph } from "controls.slint";
+import { SettingsStyle, SettingsInput, ChoiceList, Choice, ChoiceRow, Hint } from "settings-controls.slint";
 
 component Confirm inherits Pill {
     height: 46px;
@@ -25,6 +25,41 @@ component Summary inherits Rectangle {
     Label { x: 0; y: 21px; height: 18px; width: parent.width; text: root.note; color: Flow.t.secondary; font-size: 12.5px; }
 }
 
+component TimeInput inherits Rectangle {
+    in property <string> hint;
+    in property <string> field-label;
+    in-out property <string> value <=> edit.text;
+    callback edited;
+    callback editing-done;
+    callback submitted;
+    public function commit() { edit.clear-focus(); }
+    forward-focus: edit;
+    min-width: 0; horizontal-stretch: 1;
+    background: edit.has-focus ? Flow.hover : transparent;
+    border-radius: 8px;
+    border-width: edit.has-focus && Flow.keyboard ? 2px : 0px;
+    border-color: Flow.t.ink;
+    if edit.text == "" && edit.preedit-text == "": Label {
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; text: root.hint;
+        font-family: edit.font-family; font-size: edit.font-size;
+    }
+    edit := SettingsInput {
+        height: parent.height;
+        width: parent.width; horizontal-alignment: center;
+        font-family: "Geist Tabular";
+        input-type: Session.mobile-storage ? InputType.number : InputType.text;
+        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+        accessible-label: root.field-label;
+        changed has-focus => {
+            if (self.has-focus) { self.select-all(); }
+            else { root.editing-done(); }
+        }
+        edited => { root.edited(); }
+        accepted => { root.submitted(); }
+    }
+}
+
 export component Schedule inherits VerticalLayout {
     spacing: 12px; alignment: LayoutAlignment.start;
     private property <bool> valid: Session.valid-hours(start.value, end.value);
@@ -40,18 +75,18 @@ export component Schedule inherits VerticalLayout {
             picked => { root.change("",""); } }
         Choice { title: "Overnight    22:00 – 07:00"; selected: Session.hours-start == "22:00" && Session.hours-end == "07:00";
             picked => { root.change("22:00","07:00"); } }
-        Line {
+        time-row := Line {
+            height: SettingsStyle.row;
             HorizontalLayout {
-                padding-left: 12px; padding-right: 12px; spacing: 8px;
-                Label { text: "From"; font-size: 14px; }
-                start := Field { hint: "22:00"; value: Session.hours-start; pad: 8px; trailing: 4px;
-                    time-entry: true; field-label: "Start time";
+                padding-left: SettingsStyle.inset; padding-right: SettingsStyle.inset;
+                padding-top: 2px; padding-bottom: 2px; spacing: 8px;
+                from-label := Label { text: "From"; color: Flow.t.secondary; font-size: 14px; horizontal-stretch: 0; }
+                start := TimeInput { hint: "22:00"; value: Session.hours-start; field-label: "Start time";
                     edited => { root.edit(); }
                     editing-done => { if (root.valid) { self.value = Session.hours-start; } }
                     submitted => { end.focus(); } }
-                Label { text: "to"; font-size: 14px; }
-                end := Field { hint: "07:00"; value: Session.hours-end; pad: 8px; trailing: 4px;
-                    time-entry: true; field-label: "End time";
+                to-label := Label { text: "to"; color: Flow.t.secondary; font-size: 14px; horizontal-stretch: 0; }
+                end := TimeInput { hint: "07:00"; value: Session.hours-end; field-label: "End time";
                     edited => { root.edit(); }
                     editing-done => { if (root.valid) { self.value = Session.hours-end; start.value = Session.hours-start; } }
                     submitted => { end.commit(); } }

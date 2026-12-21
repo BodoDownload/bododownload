@@ -35,23 +35,16 @@ export global Session {
         root.keyed = true;
         root.key-press += 1;
     }
+    callback check-updates();
+    in-out property <string> update-title: "Check for updates";
+    in-out property <string> update-status;
+    in-out property <bool> update-locked;
     in-out property <string> release-version;
     in-out property <string> release-action;
     in-out property <string> release-error;
     in-out property <bool> release-required;
-    in-out property <bool> release-dev;
-    in-out property <bool> release-busy;
-    in-out property <string> release-note;
     callback accept-release();
-    callback cancel-update();
-    public function dismiss-release() {
-        if (!root.release-required) {
-            if (root.release-busy) { root.cancel-update(); }
-            root.release-busy = false;
-            root.release-version = "";
-        }
-    }
-    out property <bool> release-modal: release-version != "" && (release-required || release-action != "Restart now");
+    out property <bool> release-modal: release-required && release-version != "";
     in-out property <[Pending]> pending;
     in-out property <string> preview-name;
     in-out property <string> preview-kind;

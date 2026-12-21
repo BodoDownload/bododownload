@@ -1,7 +1,12 @@
-//! Trust metadata only from the public GitHub Actions API for this repository.
+//! Cross-check the signed Dev manifest with the GitHub Actions API.
 //! No GitHub credentials, stable keys, tags or release feeds are used here.
 use super::{fetch, Client, Deserialize, Result};
-use std::time::Duration;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use sha2::{Digest, Sha256};
+use std::{
+    io::{Cursor, Read},
+    time::Duration,
+};
 
 const REPO: u64 = 1494130157;
 const API: &str = "https://api.github.com/repos/BodoDownload/bododownload/actions";
@@ -109,13 +114,13 @@ pub(super) struct Update {
 }
 
 impl Artifacts {
-    fn select(self, run: &Run, package: Package) -> Result<Option<Update>> {
+    fn select(&self, run: &Run, package: Package) -> Result<Option<Update>> {
         let name = format!("bododownload-{}", package.name);
-        let mut matches = self.artifacts.into_iter().filter(|a| a.name == name);
+        let mut matches = self.artifacts.iter().filter(|a| a.name == name);
         let Some(item) = matches.next() else {
             return Ok(None);
         };
-        let origin = item.workflow_run;
+        let origin = &item.workflow_run;
         if matches.next().is_some()
             || item.id == 0
             || origin.id != run.id
@@ -148,6 +153,142 @@ impl Artifacts {
     }
 }
 
+// SPKI for the independent Dev signing key. Only the final job of a
+// successful development build signs a manifest, never a PR build.
+const PIN: &[u8; 44] = include_bytes!("dev-public.der");
+const MANIFEST: Package = Package {
+    name: "dev-manifest",
+    suffix: ".json",
+};
+const MANIFEST_LIMIT: usize = 32 * 1024;
+
+#[derive(Deserialize)]
+struct Envelope {
+    manifest: String,
+    signature: String,
+}
+
+#[derive(Deserialize)]
+struct SignedBuild {
+    repository: String,
+    branch: String,
+    build: u64,
+    run: u64,
+    commit: String,
+    artifacts: Vec<SignedFile>,
+}
+
+#[derive(Deserialize)]
+struct SignedFile {
+    name: String,
+    id: u64,
+    size: u64,
+    sha256: String,
+}
+
+fn verify(bytes: &[u8], key: &[u8], run: &Run, update: &Update) -> Result<()> {
+    let envelope: Envelope = serde_json::from_slice(bytes)?;
+    let message = STANDARD.decode(envelope.manifest)?;
+    let signature = STANDARD.decode(envelope.signature)?;
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+        .verify(&message, &signature)
+        .map_err(|_| "Invalid Dev manifest signature")?;
+    let signed: SignedBuild = serde_json::from_slice(&message)?;
+    let name = format!("bododownload-{}", update.package.name);
+    let mut files = signed.artifacts.iter().filter(|f| f.name == name);
+    let file = files.next().ok_or("Unsigned Dev package")?;
+    if files.next().is_some()
+        || signed.repository != "BodoDownload/bododownload"
+        || signed.branch != run.head_branch
+        || signed.build != update.build
+        || signed.run != update.run
+        || signed.commit != run.head_sha
+        || file.id != update.id
+        || file.size != update.bytes
+        || file.sha256 != update.digest
+    {
+        return Err("Dev manifest does not match this build".into());
+    }
+    Ok(())
+}
+
+// The mirror only transports bytes. Never accept its filename, digest
+// or permission to follow a redirect to an arbitrary host.
+pub(super) async fn mirror(update: &Update) -> Result<reqwest::Response> {
+    let client = Client::builder()
+        .https_only(true)
+        .user_agent("BodoDownload-Dev")
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let host = attempt.url().host_str().unwrap_or_default();
+            if attempt.previous().len() < 5
+                && attempt.url().scheme() == "https"
+                && (host.ends_with(".blob.core.windows.net")
+                    || host.ends_with(".githubusercontent.com")
+                    || host == "github.com")
+            {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .connect_timeout(Duration::from_secs(10))
+        .build()?;
+    let url = format!(
+        "https://nightly.link/BodoDownload/bododownload/actions/artifacts/{}.zip",
+        update.id
+    );
+    let response = client
+        .get(url)
+        .timeout(Duration::from_secs(180))
+        .send()
+        .await?;
+    if response.status() != reqwest::StatusCode::OK
+        || response
+            .content_length()
+            .is_some_and(|length| length != update.bytes)
+    {
+        return Err("Dev update unavailable".into());
+    }
+    Ok(response)
+}
+
+async fn read_manifest(item: &Update) -> Result<Vec<u8>> {
+    if item.bytes > MANIFEST_LIMIT as u64 {
+        return Err("Oversized Dev manifest".into());
+    }
+    let mut response = mirror(item).await?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > item.bytes as usize - bytes.len() {
+            return Err("Oversized Dev manifest".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if bytes.len() as u64 != item.bytes || format!("{:x}", Sha256::digest(&bytes)) != item.digest {
+        return Err("Wrong Dev manifest".into());
+    }
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes))?;
+    if zip.len() != 1 {
+        return Err("Unexpected Dev manifest archive".into());
+    }
+    let entry = zip.by_index(0)?;
+    if !entry.is_file()
+        || entry.is_symlink()
+        || entry.encrypted()
+        || entry.name()? != "dev-update.json"
+    {
+        return Err("Unexpected Dev manifest entry".into());
+    }
+    let mut data = Vec::new();
+    entry
+        .take(MANIFEST_LIMIT as u64 + 1)
+        .read_to_end(&mut data)?;
+    if data.len() > MANIFEST_LIMIT {
+        return Err("Oversized Dev manifest".into());
+    }
+    Ok(data)
+}
+
 pub(super) async fn check(current: u64, package: Package) -> Result<Option<Update>> {
     let client = Client::builder()
         .user_agent("BodoDownload-Dev")
@@ -162,7 +303,14 @@ pub(super) async fn check(current: u64, package: Package) -> Result<Option<Updat
     };
     let url = format!("{API}/runs/{}/artifacts", run.id);
     let artifacts: Artifacts = serde_json::from_slice(&fetch(&client, &url, LIMIT, 15).await?)?;
-    artifacts.select(&run, package)
+    let Some(update) = artifacts.select(&run, package)? else {
+        return Ok(None);
+    };
+    let manifest = artifacts
+        .select(&run, MANIFEST)?
+        .ok_or("Missing Dev manifest")?;
+    verify(&read_manifest(&manifest).await?, &PIN[12..], &run, &update)?;
+    Ok(Some(update))
 }
 
 #[cfg(test)]
@@ -252,6 +400,40 @@ mod tests {
             a["workflow_run"][key] = bad;
             assert!(select(vec![a]).is_err(), "{key}");
         }
+    }
+
+    #[test]
+    fn dev_signature_binds_the_package_to_the_successful_run() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap();
+        let key = pair.public_key().as_ref();
+        let update = select(vec![artifact()]).unwrap().unwrap();
+        let run: Run = serde_json::from_value(run()).unwrap();
+        let mut message = json!({"repository":"BodoDownload/bododownload","branch":"development",
+            "build":107,"run":732,"commit":run.head_sha,
+            "artifacts":[{"name":"bododownload-windows-x64","id":812,"size":512,"sha256":update.digest}]});
+        let sign = |body: &Value| {
+            let data = serde_json::to_vec(body).unwrap();
+            serde_json::to_vec(&json!({"manifest":STANDARD.encode(&data),
+              "signature":STANDARD.encode(pair.sign(&data))}))
+            .unwrap()
+        };
+        let good = sign(&message);
+        verify(&good, key, &run, &update).unwrap();
+        assert!(verify(&good, &PIN[12..], &run, &update).is_err());
+        for (field, bad) in [
+            ("repository", json!("another")),
+            ("branch", json!("main")),
+            ("build", json!(108)),
+            ("run", json!(733)),
+            ("commit", json!("b".repeat(40))),
+        ] {
+            let mut different = message.clone();
+            different[field] = bad;
+            assert!(verify(&sign(&different), key, &run, &update).is_err());
+        }
+        message["artifacts"][0]["sha256"] = json!("f".repeat(64));
+        assert!(verify(&sign(&message), key, &run, &update).is_err());
     }
 
     #[test]

@@ -123,10 +123,7 @@ export component App inherits Window {
         visible: !Session.compact;
         key-pressed(event) => {
             Session.keyboard-action();
-            if (Session.release-modal) {
-                if (event.text == Key.Escape) { Session.dismiss-release(); }
-                return accept;
-            }
+            if (Session.release-modal) { return accept; }
             if (event.text == Key.Escape) {
                 if (Session.tracking) { Session.end-drag(true); }
                 else if (Session.setting != Setting.none) { Session.cancel-setting(); }

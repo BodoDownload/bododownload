@@ -41,7 +41,7 @@ jobs:
         run: |
           node --test browser/chrome/test/handoff.test.mjs scripts/*-review.test.mjs scripts/play-upload.test.mjs scripts/microsoft-store.test.mjs
           node scripts/design/tokens.mjs --check
-          node --test scripts/dev-extension.test.mjs
+          node --test scripts/dev-extension.test.mjs scripts/sign-dev.test.mjs
           python3 scripts/update-ios-simulator.test.py
           scripts/package-extension.sh "$(node -p 'require("./src-tauri/tauri.conf.json").version')" "$RUNNER_TEMP/extension.zip"
           # The artifact download is itself a zip: upload the files, so unzipping it once gives
@@ -357,25 +357,36 @@ jobs:
     runs-on: ubuntu-24.04-arm
     permissions:
       actions: read
+      contents: read
     steps:
-      - name: Link this verified build and its checksums
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/sign-dev.mjs
+            crates/slint-app/src/updates/dev-public.der
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Read ZIP metadata for this run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
-          {
-            echo "### BodoDownload Dev · ${GITHUB_SHA:0:10}"
-            echo
-            echo 'Sign in to GitHub to download. Links expire in seven days. Use test data only.'
-            echo 'Desktop installers are unsigned. Android uses a debug key. iOS requires an Apple Silicon simulator.'
-            echo
-            echo '| Download | SHA-256 of the artifact ZIP |'
-            echo '|---|---|'
-            for name in windows-x64 macos-arm64 linux-arm64 android-arm64 ios-simulator-arm64 browser-extension; do
-              entry="$(jq -ce --arg name "bododownload-$name" '[.artifacts[] | select(.name == $name and .expired == false and .size_in_bytes > 0)] | if length == 1 then .[0] else error("Missing or duplicate artifact") end' artifacts.json)"
-              id="$(jq -er '.id' <<< "$entry")"
-              hash="$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' <<< "$entry")"
-              echo "| [$name]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$id) | \`${hash#sha256:}\` |"
-            done
-          } > downloads.md
-          cat downloads.md >> "$GITHUB_STEP_SUMMARY"
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > "$RUNNER_TEMP/artifacts.json"
+      - name: Sign the verified Dev update
+        if: github.event_name == 'push' && github.ref == 'refs/heads/development' && github.repository == 'BodoDownload/bododownload'
+        env:
+          DEV_UPDATE_SIGNING_KEY: ${{ secrets.DEV_UPDATE_SIGNING_KEY }}
+        run: node scripts/sign-dev.mjs sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/development' && github.repository == 'BodoDownload/bododownload'
+        with:
+          name: bododownload-dev-manifest
+          path: ${{ runner.temp }}/dev-update.json
+          archive: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Link this verified build and its checksums
+        run: node scripts/sign-dev.mjs summary

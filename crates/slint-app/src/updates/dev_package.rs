@@ -2,14 +2,13 @@
 //! The expected size and SHA-256 come from a separate GitHub API connection.
 use super::{
     dev_feed::{Update, MAX_BYTES},
-    Client, Result,
+    Result,
 };
 use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
 use tempfile::NamedTempFile;
 
@@ -47,7 +46,38 @@ pub(super) fn clean(state: &Path) {
     }
 }
 
-fn extract(mut archive: NamedTempFile, dir: &Path, update: &Update) -> Result<PathBuf> {
+// The ZIP is authenticated by the signed manifest. Keep the uncompressed
+// digest in memory so replacing a staged installer cannot change what runs.
+#[derive(Clone)]
+pub(super) struct Staged {
+    pub(super) path: PathBuf,
+    pub(super) digest: [u8; 32],
+}
+
+fn checksum(file: &mut fs::File) -> io::Result<[u8; 32]> {
+    file.rewind()?;
+    let mut hash = Sha256::new();
+    io::copy(&mut file.take(MAX_BYTES + 1), &mut hash)?;
+    Ok(hash.finalize().into())
+}
+
+impl Staged {
+    pub(super) fn verified_path(&self) -> io::Result<&Path> {
+        let meta = self.path.symlink_metadata()?;
+        if !meta.is_file()
+            || !(1..=MAX_BYTES).contains(&meta.len())
+            || checksum(&mut fs::File::open(&self.path)?)? != self.digest
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Dev installer changed",
+            ));
+        }
+        Ok(&self.path)
+    }
+}
+
+fn extract(mut archive: NamedTempFile, dir: &Path, update: &Update) -> Result<Staged> {
     let file = archive.as_file_mut();
     file.rewind()?;
     let mut hash = Sha256::new();
@@ -88,49 +118,18 @@ fn extract(mut archive: NamedTempFile, dir: &Path, update: &Update) -> Result<Pa
         suffix
     };
     let destination = dir.join(format!("BodoDownload-Dev{suffix}"));
+    let digest = checksum(staged.as_file_mut())?;
     staged.persist(&destination)?;
-    Ok(destination)
+    Ok(Staged {
+        path: destination,
+        digest,
+    })
 }
 
-pub(super) async fn download(update: Update, state: PathBuf) -> Result<PathBuf> {
+pub(super) async fn download(update: Update, state: PathBuf) -> Result<Staged> {
     let dir = directory(&state, update.build)?;
     let mut archive = NamedTempFile::new_in(&dir)?;
-    // GitHub requires credentials for its ZIP endpoint. This public mirror
-    // redirects to a short-lived artifact URL. No account or token is sent.
-    let client = Client::builder()
-        .https_only(true)
-        .user_agent("BodoDownload-Dev")
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            let host = attempt.url().host_str().unwrap_or_default();
-            if attempt.previous().len() < 5
-                && attempt.url().scheme() == "https"
-                && (host.ends_with(".blob.core.windows.net")
-                    || host.ends_with(".githubusercontent.com")
-                    || host == "github.com")
-            {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        }))
-        .connect_timeout(Duration::from_secs(10))
-        .build()?;
-    let url = format!(
-        "https://nightly.link/BodoDownload/bododownload/actions/artifacts/{}.zip",
-        update.id
-    );
-    let mut response = client
-        .get(url)
-        .timeout(Duration::from_secs(180))
-        .send()
-        .await?;
-    if response.status() != reqwest::StatusCode::OK
-        || response
-            .content_length()
-            .is_some_and(|length| length != update.bytes)
-    {
-        return Err("Dev update unavailable".into());
-    }
+    let mut response = super::dev_feed::mirror(&update).await?;
     let mut remaining = update.bytes;
     while let Some(chunk) = response.chunk().await? {
         remaining = remaining
@@ -187,9 +186,12 @@ mod tests {
         assert!(extract(file, &dir, &update).is_err());
         assert_eq!(dir.read_dir().unwrap().count(), 0);
         let (file, update) = fixture(&["BodoDownload Dev_0.1.4_x64-setup.exe"]);
-        let saved = extract(file, &dir, &update).unwrap();
+        let staged = extract(file, &dir, &update).unwrap();
+        let saved = staged.verified_path().unwrap();
         assert_eq!(saved, dir.join("BodoDownload-Dev-setup.exe"));
-        assert_eq!(fs::read(&saved).unwrap(), b"unexecutable test fixture");
+        assert_eq!(fs::read(saved).unwrap(), b"unexecutable test fixture");
+        fs::write(saved, b"changed after staging").unwrap();
+        assert!(staged.verified_path().is_err());
         fs::write(dir.join("other"), "keep").unwrap();
         clean(tmp.path());
         assert!(!saved.exists());
@@ -223,7 +225,7 @@ mod tests {
                 update.build, update.run
             );
             let path = download(update, tmp.path().to_owned()).await.unwrap();
-            assert!(path.metadata().unwrap().len() > 0);
+            assert!(path.verified_path().unwrap().metadata().unwrap().len() > 0);
         }
     }
 }

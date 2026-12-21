@@ -6,7 +6,8 @@
   "plugins": {
     "updater": {
       "pubkey": "",
-      "requireSignedVersion": true
+      "requireSignedVersion": true,
+      "windows": { "installMode": "quiet" }
     }
   },
   "build": {

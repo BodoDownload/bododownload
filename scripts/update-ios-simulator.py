@@ -2,8 +2,10 @@
 """Update existing BodoDownload Dev installs on booted iOS simulators only."""
 
 import argparse
+import base64
 import fcntl
 import hashlib
+import io
 import json
 import plistlib
 import re
@@ -29,6 +31,9 @@ ARTIFACT = "bododownload-ios-simulator-arm64"
 PACKAGE = "BodoDownload-Dev-Simulator.zip"
 APP = "BodoDownload.app"
 MAX_ZIP = 128 * 1024 * 1024
+MANIFEST = "bododownload-dev-manifest"
+MANIFEST_LIMIT = 32 * 1024
+PIN = Path(__file__).resolve().parents[1] / "crates/slint-app/src/updates/dev-public.der"
 
 
 def require(condition, message):
@@ -81,11 +86,9 @@ def latest_run():
     return max(eligible, key=lambda item: item["run_number"])
 
 
-def artifact(run):
-    listing = metadata(f"{API}/runs/{run['id']}/artifacts")
-    items = [item for item in listing["artifacts"] if item["name"] == ARTIFACT]
-    require(len(listing["artifacts"]) == listing["total_count"] and len(items) == 1,
-            "Missing or ambiguous iOS artifact")
+def select(run, listing, name, limit):
+    items = [item for item in listing["artifacts"] if item["name"] == name]
+    require(len(items) == 1, f"Missing or ambiguous {name} artifact")
     item = items[0]
     source = item["workflow_run"]
     require(
@@ -93,14 +96,14 @@ def artifact(run):
         and source["repository_id"] == source["head_repository_id"] == REPO_ID
         and source["head_branch"] == "development" and item["expired"] is False
         and positive(item["id"]) and positive(item["size_in_bytes"])
-        and item["size_in_bytes"] <= MAX_ZIP
+        and item["size_in_bytes"] <= limit
         and re.fullmatch(r"sha256:[a-f0-9]{64}", item["digest"] or ""),
-        "Invalid or expired iOS artifact",
+        f"Invalid or expired {name} artifact",
     )
     return item
 
 
-def download(item, path):
+def verified_zip(item):
     # The mirror is untrusted. Check the exact outer bytes before parsing
     # either ZIP. GitHub's digest covers the outer Actions artifact.
     url = f"https://nightly.link/{REPO}/actions/artifacts/{item['id']}.zip"
@@ -108,7 +111,89 @@ def download(item, path):
     require(len(data) == item["size_in_bytes"]
             and "sha256:" + hashlib.sha256(data).hexdigest() == item["digest"],
             "Artifact failed size or SHA-256 verification")
-    path.write_bytes(data)
+    return data
+
+
+def download(item, path):
+    path.write_bytes(verified_zip(item))
+
+
+def verify_signature(message, signature):
+    pin = PIN.read_bytes()
+    # SubjectPublicKeyInfo with the Ed25519 OID and a 32-byte public key.
+    require(len(pin) == 44 and pin.startswith(bytes.fromhex("302a300506032b6570032100")),
+            "Invalid Dev public key")
+    require(len(signature) == 64 and message, "Invalid Dev manifest signature")
+    with tempfile.TemporaryDirectory(prefix="bododownload-verify-") as temp:
+        root = Path(temp)
+        key, data, sig = root / "key.der", root / "message", root / "signature"
+        key.write_bytes(pin)
+        data.write_bytes(message)
+        sig.write_bytes(signature)
+        try:
+            if sys.platform == "darwin":
+                # Xcode includes CryptoKit even when /usr/bin/openssl is LibreSSL.
+                verifier = root / "verify.swift"
+                verifier.write_text("""
+import Foundation
+import CryptoKit
+let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+func read(_ name: String) throws -> Data { try Data(contentsOf: dir.appendingPathComponent(name)) }
+let key = try Curve25519.Signing.PublicKey(rawRepresentation: read("key.der").suffix(32))
+if try !key.isValidSignature(read("signature"), for: read("message")) { exit(1) }
+""", encoding="utf-8")
+                command("/usr/bin/xcrun", "swift", "-module-cache-path", root / "modules", verifier)
+            else:
+                # The same offline fixtures run on Ubuntu in Package CI.
+                command("/usr/bin/openssl", "pkeyutl", "-verify", "-rawin", "-pubin",
+                        "-keyform", "DER", "-inkey", key, "-in", data, "-sigfile", sig)
+        except subprocess.CalledProcessError as error:
+            raise ValueError("Could not verify Dev manifest signature") from error
+
+
+def unique_fields(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "Duplicate Dev manifest field")
+    return obj
+
+
+def verify_manifest(blob, run, item):
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        entries = archive.infolist()
+        require(len(entries) == 1, "Unexpected Dev manifest archive")
+        entry = entries[0]
+        require(entry.orig_filename == entry.filename == "dev-update.json"
+                and stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG)
+                and not entry.flag_bits & 1 and entry.file_size <= MANIFEST_LIMIT
+                and entry.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED),
+                "Unexpected Dev manifest entry")
+        envelope = json.loads(archive.read(entry), object_pairs_hook=unique_fields)
+
+    message = base64.b64decode(envelope["manifest"], validate=True)
+    signature = base64.b64decode(envelope["signature"], validate=True)
+    verify_signature(message, signature)
+    signed = json.loads(message, object_pairs_hook=unique_fields)
+    files = [file for file in signed["artifacts"] if file["name"] == ARTIFACT]
+    require(
+        signed["repository"] == REPO and signed["branch"] == run["head_branch"] == "development"
+        and positive(signed["build"]) and signed["build"] == run["run_number"]
+        and positive(signed["run"]) and signed["run"] == run["id"]
+        and signed["commit"] == run["head_sha"] and len(files) == 1
+        and positive(files[0]["id"]) and files[0]["id"] == item["id"]
+        and positive(files[0]["size"]) and files[0]["size"] == item["size_in_bytes"]
+        and "sha256:" + files[0]["sha256"] == item["digest"],
+        "Dev manifest does not match this simulator build",
+    )
+
+
+def artifact(run):
+    listing = metadata(f"{API}/runs/{run['id']}/artifacts")
+    require(len(listing["artifacts"]) == listing["total_count"], "Incomplete artifact listing")
+    item = select(run, listing, ARTIFACT, MAX_ZIP)
+    manifest = select(run, listing, MANIFEST, MANIFEST_LIMIT)
+    require(item["id"] != manifest["id"], "Duplicate artifact identifier")
+    verify_manifest(verified_zip(manifest), run, item)
+    return item
 
 
 def unpack(archive):

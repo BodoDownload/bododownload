@@ -44,13 +44,13 @@ use slint::{CloseRequestResponse, ComponentHandle};
 use std::{path::PathBuf, time::Duration};
 
 pub fn create_app(state: PathBuf, downloads: PathBuf) -> Result<App, Box<dyn std::error::Error>> {
-    create_window(state, downloads, false)
+    Ok(create_window(state, downloads, false)?.0)
 }
 fn create_window(
     state: PathBuf,
     downloads: PathBuf,
     native: bool,
-) -> Result<App, Box<dyn std::error::Error>> {
+) -> Result<(App, Engine), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&state)?;
     std::fs::create_dir_all(&downloads)?;
     let downloads = downloads.canonicalize()?;
@@ -121,6 +121,7 @@ fn create_window(
     }
     let weak = app.as_weak();
     let closing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let quit_engine = engine.clone();
     app.global::<Session>().on_request_quit(move || {
         if let Some(app) = weak.upgrade() {
             let s = app.global::<Session>();
@@ -133,32 +134,35 @@ fn create_window(
                 return;
             }
         }
-        if !engine.has_running_transfers() {
+        if closing.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return;
+        }
+        // Freeze dispatch before the idle check so a queued transfer cannot
+        // start between the user's Quit and the final installer handoff.
+        quit_engine.suspend_dispatch();
+        if !quit_engine.has_running_transfers() {
             let _ = slint::quit_event_loop();
             return;
         }
-        if !closing.swap(true, std::sync::atomic::Ordering::AcqRel) {
-            let closing = closing.clone();
-            engine.suspend_dispatch();
-            let workers = engine.clone();
-            let weak = weak.clone();
-            tokio::spawn(async move {
-                let result = checkpoint(&workers).await;
-                let _ = weak.upgrade_in_event_loop(move |app| {
-                    if result {
-                        let _ = slint::quit_event_loop();
-                    } else {
-                        closing.store(false, std::sync::atomic::Ordering::Release);
-                        workers.resume_dispatch();
-                        let _ = app.show();
-                        app.global::<Session>().invoke_act(
-                            "error".into(),
-                            "Could not safely stop all downloads. Try closing again.".into(),
-                        );
-                    }
-                });
+        let closing = closing.clone();
+        let workers = quit_engine.clone();
+        let weak = weak.clone();
+        tokio::spawn(async move {
+            let result = checkpoint(&workers).await;
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if result {
+                    let _ = slint::quit_event_loop();
+                } else {
+                    closing.store(false, std::sync::atomic::Ordering::Release);
+                    workers.resume_dispatch();
+                    let _ = app.show();
+                    app.global::<Session>().invoke_act(
+                        "error".into(),
+                        "Could not safely stop all downloads. Try closing again.".into(),
+                    );
+                }
             });
-        }
+        });
     });
     let weak = app.as_weak();
     app.window().on_close_requested(move || {
@@ -177,7 +181,7 @@ fn create_window(
         s.invoke_request_quit();
         CloseRequestResponse::KeepWindowShown
     });
-    Ok(app)
+    Ok((app, engine))
 }
 
 async fn checkpoint(engine: &Engine) -> bool {
@@ -251,7 +255,7 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
     if platform::MOBILE || !cfg!(debug_assertions) {
         migration::prepare(&state)?;
     }
-    let app = create_window(state, downloads, true)?;
+    let (app, _engine) = create_window(state, downloads, true)?;
     #[cfg(target_os = "ios")]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -294,11 +298,19 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
     app.global::<Session>().invoke_browser("quit".into());
     #[cfg(all(dev_updater, feature = "production", any(windows, target_os = "macos")))]
     {
+        // Merely hiding to the tray never leaves the event loop. Only an
+        // idle shutdown can hand a staged Dev installer to the OS.
+        let idle = !_engine.has_running_transfers() && !_engine.has_transfer_work();
         drop(app);
+        drop(_engine);
         drop(_entered);
         drop(runtime);
         drop(_owner);
-        updates::dev::finish()?;
+        if idle {
+            if let Err(error) = updates::dev::finish() {
+                eprintln!("Cannot install staged Dev update: {error}");
+            }
+        }
     }
     Ok(())
 }

@@ -11,7 +11,7 @@ component Group inherits Rectangle {
     height: section.group == TransferGroup.queued || section.group == TransferGroup.active ? Size.action : Size.chip;
     Action {
         x: 0; height: Size.chip; width: 26px; icon-size: IconSize.inline;
-        label: "Select " + root.section.name;
+        label: (root.section.selected ? "Deselect " : "Select ") + root.section.name;
         icon: root.section.selected ? Icons.check :
             root.section.group == TransferGroup.active ? Icons.down : root.section.group == TransferGroup.failed ? Icons.alert :
             root.section.group == TransferGroup.paused ? Icons.pause : root.section.group == TransferGroup.queued ? Icons.list : Icons.check;
@@ -49,9 +49,10 @@ component Meta inherits Label {
 component Metric inherits HorizontalLayout {
     in property <image> icon;
     in property <string> value;
+    in property <color> tint;
     spacing: Space.xs;
-    Glyph { size: IconSize.small; source: root.icon; colorize: Flow.t.secondary; }
-    Meta { text: root.value; }
+    Glyph { size: IconSize.small; source: root.icon; colorize: root.tint; }
+    Meta { text: root.value; color: root.tint; }
 }
 
 export component Row inherits Rectangle {
@@ -69,8 +70,10 @@ export component Row inherits Rectangle {
     private property <bool> fresh: true;
     private property <float> entry: exiting ? (fresh ? 1 : 0) : fresh && !Session.quiet && !root.item.scrolled-in ? 0 : 1;
     private property <float> flash: 0;
-    // Focus and the completion flash share a single tint, even on glass.
-    private property <float> highlight: !done ? 0 : Session.focused-file == item.id ? 1 : flash;
+    // One tint behind progress. Keep the error surface for failed downloads.
+    private property <bool> highlighted: item.selected || (done && Session.focused-file == item.id);
+    private property <float> highlight: failed ? 0 : highlighted ? 1 : done ? flash : 0;
+    private property <color> metadata: Flow.t.selection-secondary.mix(Flow.t.secondary, highlight);
     private property <bool> light-up;
     changed item => { if (root.item.landed) { root.light-up = true; root.flash = 1; } }
     Timer { running: root.flash == 1; interval: 16ms; triggered => { root.light-up = false; root.flash = 0; } }
@@ -132,7 +135,7 @@ export component Row inherits Rectangle {
         x: plate.x - ring; y: plate.y - ring;
         width: plate.width + 2 * ring; height: plate.height + 2 * ring;
         border-radius: root.border-radius + ring;
-        border-width: ring; border-color: root.item.selected ? Flow.t.ink : Flow.line;
+        border-width: ring; border-color: root.item.selected ? Flow.t.accent : Flow.line;
         drop-shadow-color: Flow.t.ink.with-alpha(root.item.selected || Flow.theme.dark ? 0 : 0.04);
         drop-shadow-offset-y: 1px; drop-shadow-blur: 2px;
     }
@@ -166,10 +169,10 @@ export component Row inherits Rectangle {
             Filename { x: 0; y: 0; stem: root.item.title; tail: root.item.tail; }
             if root.item.status == TransferStatus.downloading: HorizontalLayout {
                 y: 23px; x: 0; height: 16px; alignment: start; spacing: Space.md;
-                if !Flow.phone: Meta { text: root.item.amount; }
-                if root.item.rate != "": Metric { icon: Icons.gauge; value: root.item.rate; }
+                if !Flow.phone: Meta { text: root.item.amount; color: root.metadata; }
+                if root.item.rate != "": Metric { icon: Icons.gauge; value: root.item.rate; tint: root.metadata; }
                 if root.item.remaining != "" && content.width > 130px: Metric {
-                    icon: Icons.clock; value: Flow.phone ? root.item.short-remaining : root.item.remaining;
+                    icon: Icons.clock; value: Flow.phone ? root.item.short-remaining : root.item.remaining; tint: root.metadata;
                 }
             }
             if root.failed: Glyph {
@@ -192,7 +195,7 @@ export component Row inherits Rectangle {
                     root.item.status == TransferStatus.finalizing ? "Finalizing…    " + root.item.amount :
                     root.item.status == TransferStatus.queued && Session.waiting != "" ? Session.waiting :
                     (root.item.status == TransferStatus.canceled ? "Canceled" : root.item.size) + "    " + (root.done ? root.item.category : root.item.host);
-                color: Flow.t.selection-secondary.mix(Flow.t.secondary, root.highlight);
+                color: root.metadata;
                 font-weight: Weight.medium;
             }
         }

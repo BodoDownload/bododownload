@@ -15,11 +15,11 @@ pub(super) fn toggle(set: &mut HashSet<String>, ids: Vec<String>) {
 }
 
 impl Controller {
-    pub(super) fn toggle_rows(&mut self, group: Option<TransferGroup>) {
+    fn toggle_group(&mut self, group: TransferGroup) {
         let ids = self
             .rows
             .iter()
-            .filter(|row| group.is_none_or(|target| row.group == target))
+            .filter(|row| row.group == group)
             .map(|row| row.id.to_string())
             .collect();
         toggle(&mut self.view.selected, ids);
@@ -58,7 +58,7 @@ pub(super) fn connect(app: &App, controller: Rc<RefCell<Controller>>) {
     s.on_select_group(move |group| {
         let Some(app) = weak.upgrade() else { return };
         let mut ctrl = state.borrow_mut();
-        ctrl.toggle_rows(Some(group));
+        ctrl.toggle_group(group);
         ctrl.sync(&app, Some(ActionId::Refresh));
     });
     let weak = app.as_weak();

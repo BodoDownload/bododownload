@@ -209,6 +209,7 @@ fn highlighted_file_text_meets_aa_in_every_theme() {
                 flow.set_choice(index as i32);
                 flow.set_appearance(if theme.dark { "dark" } else { "light" }.into());
                 s.set_focused_file("".into());
+                s.set_chosen(0);
                 rows.set_row_data(0, file.clone());
                 // Settle the previous completion pulse and theme animation.
                 for ms in [0, 50, 1000] {
@@ -219,16 +220,25 @@ fn highlighted_file_text_meets_aa_in_every_theme() {
                 assert_eq!(flow.get_t().ink, theme.colors.ink);
                 assert_eq!(flow.get_phone(), phone);
 
-                for landed in [false, true] {
+                for (selected, landed) in [(false, false), (true, false), (false, true)] {
                     if landed && ready {
                         continue;
                     }
-                    s.set_focused_file(if landed { "".into() } else { file.id.clone() });
+                    s.set_chosen(i32::from(selected));
+                    s.set_focused_file(if landed || selected {
+                        "".into()
+                    } else {
+                        file.id.clone()
+                    });
                     let row = Transfer {
+                        selected,
                         landed,
                         ..file.clone()
                     };
-                    let case = format!("{} width={width} ready={ready} landed={landed}", theme.key);
+                    let case = format!(
+                        "{} width={width} ready={ready} selected={selected} landed={landed}",
+                        theme.key
+                    );
                     let blank = render(row.clone());
                     let tinted = plain.iter().zip(&blank).filter(|(a, b)| a != b).count();
                     assert!(tinted > plain.len() / 4, "missing highlight in {case}");
@@ -250,6 +260,86 @@ fn highlighted_file_text_meets_aa_in_every_theme() {
                 }
             }
         }
+    }
+    app.hide().unwrap();
+}
+
+#[cfg(debug_assertions)]
+mod support;
+
+#[cfg(debug_assertions)]
+#[test]
+fn selection_swaps_faces_in_place_and_tracks_drag_immediately() {
+    use i_slint_backend_testing::ElementHandle;
+    let app = file_app();
+    let s = app.global::<Session>();
+    let flow = app.global::<Flow>();
+    flow.set_appearance("dark".into());
+    let half = flow.get_press() as u64 / 2;
+    let rows = s.get_rows();
+    let file = rows.row_data(0).unwrap();
+    let select = |selected: bool| {
+        s.set_chosen(i32::from(selected));
+        rows.set_row_data(
+            0,
+            Transfer {
+                selected,
+                ..file.clone()
+            },
+        );
+    };
+    app.show().unwrap();
+    for (width, ready) in [(1000., false), (390., false), (1000., true), (390., true)] {
+        s.set_ready(ready);
+        app.window().set_size(LogicalSize::new(width, 760.));
+        let frame = |ms| {
+            mock_elapsed_time(Duration::from_millis(ms));
+            app.window().take_snapshot().unwrap()
+        };
+        for ms in [0, 50, 1500] {
+            frame(ms);
+        }
+        let tile = |label| {
+            ElementHandle::find_by_accessible_label(&app, label)
+                .find(|it| it.computed_opacity() > 0.)
+                .unwrap()
+        };
+        let target = tile("Select Guide.pdf");
+        let origin = target.absolute_position();
+        let size = target.size();
+        // Keep the rounded corners and row tint out of the comparison.
+        let sample = |ms, label| {
+            let pixels = frame(ms);
+            let current = tile(label);
+            assert_eq!(current.absolute_position(), origin);
+            assert_eq!(current.size(), size);
+            support::glyph(&pixels, &current)
+        };
+        let off = "Select Guide.pdf";
+        let on = "Deselect Guide.pdf";
+        let icon = sample(0, off);
+        select(true);
+        assert!(sample(0, on) == icon, "file changed before the fade began");
+        let midpoint = sample(half, on);
+        // No ghost icon, file badge or check at the handoff.
+        assert!(midpoint.iter().all(|p| *p == midpoint[0]));
+        let check = sample(half, on);
+        let accent = flow.get_t().accent;
+        assert!(check
+            .iter()
+            .any(|p| (p.r, p.g, p.b) == (accent.red(), accent.green(), accent.blue())));
+        select(false);
+        assert!(
+            sample(0, off) == check,
+            "outgoing mark changed to an empty box"
+        );
+        assert!(sample(half * 2, off) == icon, "file did not return");
+        s.set_dragging(true);
+        select(true);
+        assert!(sample(0, on) == check, "drag selection lagged");
+        select(false);
+        assert!(sample(0, off) == icon, "drag deselection lagged");
+        s.set_dragging(false);
     }
     app.hide().unwrap();
 }

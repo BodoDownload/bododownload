@@ -60,6 +60,13 @@ component BulkAction inherits Action {
     clicked => { Session.act(Session.bulk-action, ""); }
 }
 
+export component SelectAllAction inherits Action {
+    in property <ActionId> command: Session.selection-action;
+    icon: command == ActionId.clear ? Icons.deselect-all : Icons.select-all;
+    label: command == ActionId.clear ? "Deselect all" : "Select all";
+    clicked => { Session.act(root.command, ""); }
+}
+
 export component TopBar inherits Rectangle {
     in property <bool> scrolled;
     private property <color> fill: scrolled || Flow.theme.glass > 0px ? Flow.fill : Flow.t.bar-fill;
@@ -80,8 +87,7 @@ export component TopBar inherits Rectangle {
             }
         }
         if Session.has-bulk-action: BulkAction { base: root.fill; }
-        Action { icon: Icons.select-all; label: "Select all"; base: root.fill;
-            clicked => { Session.act(ActionId.select-all, ""); } }
+        SelectAllAction { base: root.fill; }
         Action { icon: Icons.settings; label: "Settings"; base: root.fill;
             clicked => { Session.show(PanelId.settings); } }
     }

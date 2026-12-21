@@ -79,6 +79,14 @@ fn shortcuts_and_toolbar_recheck_the_live_queue_and_respect_undo() {
     assert_eq!(s.get_total(), 3);
     assert!(s.get_undo());
 
+    // A pending removal stays outside Select all and does not prevent Deselect all.
+    assert_eq!(s.get_selection_action(), ActionId::SelectAll);
+    s.invoke_act(s.get_selection_action(), "".into());
+    assert_eq!(s.get_chosen(), 3);
+    assert_eq!(s.get_selection_action(), ActionId::Clear);
+    s.invoke_act(s.get_selection_action(), "".into());
+    assert_eq!(s.get_chosen(), 0);
+
     // A stale row command and Resume all must both skip pending removal.
     s.invoke_act(ActionId::Resume, undo.id);
     s.invoke_act(s.get_bulk_action(), "".into());
@@ -138,4 +146,70 @@ fn shortcuts_and_toolbar_recheck_the_live_queue_and_respect_undo() {
     space();
     assert_eq!(find("paused.zip").status, TransferStatus::Paused);
     assert_eq!(find("retry.zip").status, TransferStatus::Paused);
+
+    #[cfg(debug_assertions)]
+    check_selection_controls(&app);
+}
+
+#[cfg(debug_assertions)]
+mod support;
+
+#[cfg(debug_assertions)]
+fn check_selection_controls(app: &bododownload_slint::App) {
+    use bododownload_slint::Interaction;
+    use i_slint_backend_testing::{mock_elapsed_time, ElementHandle};
+    use slint::LogicalPosition;
+    use std::time::Duration;
+
+    let s = app.global::<Session>();
+    let settle = || {
+        app.window().take_snapshot().unwrap();
+        mock_elapsed_time(Duration::from_millis(600));
+        app.window().take_snapshot().unwrap();
+    };
+    let button = |label: &str, dock: bool| {
+        ElementHandle::find_by_accessible_label(app, label)
+            .find(|item| {
+                item.computed_opacity() > 0. && (item.absolute_position().y > 420.) == dock
+            })
+            .unwrap_or_else(|| panic!("missing {label}, dock={dock}"))
+    };
+    let glyph =
+        |button: &ElementHandle| support::glyph(&app.window().take_snapshot().unwrap(), button);
+    for width in [1100., 320.] {
+        app.window().set_size(LogicalSize::new(width, 840.));
+        s.invoke_act(ActionId::Toggle, s.get_rows().row_data(0).unwrap().id);
+        settle();
+        assert_eq!(s.get_chosen(), 1);
+        let select = button("Select all", true);
+        let size = select.size();
+        let select_icon = glyph(&select);
+        select.invoke_accessible_default_action();
+        settle();
+        assert_eq!(s.get_chosen() as usize, s.get_rows().row_count());
+        let deselect = button("Deselect all", true);
+        assert_eq!(deselect.size(), size);
+        assert!(
+            select_icon != glyph(&deselect),
+            "the dock kept the Select all icon"
+        );
+        if width == 1100. {
+            let toolbar = button("Deselect all", false);
+            let position = toolbar.absolute_position();
+            let size = toolbar.size();
+            app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(
+                    position.x + size.width / 2.,
+                    position.y + size.height / 2.,
+                ),
+            });
+            settle();
+            assert_eq!(app.global::<Interaction>().get_tooltip(), "Deselect all");
+        }
+        deselect.invoke_accessible_default_action();
+        settle();
+        assert_eq!(s.get_chosen(), 0);
+        assert!(s.get_rows().iter().all(|row| !row.selected));
+        assert_eq!(s.get_selection_action(), ActionId::SelectAll);
+    }
 }

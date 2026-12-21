@@ -3,21 +3,33 @@
 :root[data-glass='true'] .glass, :root[data-glass='true'] .row { backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); }
 
 /* ───────── File tile */
-.tile { position: relative; width: 44px; height: 44px; border-radius: var(--r-md); flex: none; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
-.tile.on-fill { background: color-mix(in srgb, var(--surface) 62%, transparent); }
-.tile .tile-check { position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; display: flex; opacity: 0; transition: opacity var(--dur-press) ease; }
-.tile .kind-icon { display: flex; transition: opacity var(--dur-press) ease; }
-.row.selecting .tile .tile-check, .row.selected .tile .tile-check { opacity: 1; }
-.row.selecting .tile .kind-icon, .row.selected .tile .kind-icon { opacity: 0; }
-@media (hover: hover) and (pointer: fine) {
-  .row:hover .tile .tile-check { opacity: 1; }
-  .row:hover .tile .kind-icon { opacity: 0; }
+.tile { position: relative; width: 44px; height: 44px; border-radius: var(--r-md); flex: none; color: var(--ink); --plate: var(--kind); --half-press: calc(var(--dur-press) / 2); }
+.tile.on-fill { --plate: color-mix(in srgb, var(--surface) 62%, transparent); }
+.tile .tile-check { position: absolute; inset: 0; border-radius: inherit; }
+.tile .kind-icon, .tile .tile-check > span {
+  position: absolute; inset: 0; border-radius: inherit; display: grid; place-items: center;
+  background: var(--plate); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent);
+  opacity: 0; transition: opacity var(--half-press) linear;
 }
-.row.selected .tile { background: var(--chrome); box-shadow: none; }
+.tile .tile-check .marked { background: var(--chrome); box-shadow: none; }
+/* The outgoing face fades away before the new one occupies the same center. */
+.tile { --file-face: 1; --empty-face: 0; }
+.row.selecting .tile.selectable, .tile:focus-within { --file-face: 0; --empty-face: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .row:hover .tile.selectable { --file-face: 0; --empty-face: 1; }
+}
+.row .tile.selectable.marked { --file-face: 0; --empty-face: 0; }
+.tile .kind-icon { opacity: var(--file-face); transition-delay: calc(var(--half-press) * var(--file-face)); }
+.tile .tile-check .empty { opacity: var(--empty-face); transition-delay: calc(var(--half-press) * var(--empty-face)); }
+.tile .tile-check:not([aria-checked='false']) .marked { opacity: 1; transition-delay: var(--half-press); }
+.drag-selecting .tile { --half-press: 0ms; }
+@media (prefers-reduced-motion: reduce) { .tile { --half-press: 0ms; } }
 
 /* ───────── Download row */
 .row { position: relative; isolation: isolate; display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 0 14px 0 18px; border-radius: var(--r-xl); background: var(--surface); box-shadow: var(--e1); overflow: hidden; user-select: none; -webkit-user-select: none; }
-.row.selected { box-shadow: 0 0 0 2px var(--ink); }
+.row.selected { box-shadow: 0 0 0 2px var(--accent); }
+.row[data-download-id]:is(.selected, .landed):not(.failed)::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--selection); pointer-events: none; }
+.row.selected:not(.failed) .meta { color: var(--selection-secondary); }
 /* Progress reveals a full-width fill with clip-path, so it never lays the row out again. */
 .row .fill { position: absolute; inset: 0; z-index: -1; transition: clip-path 900ms linear; }
 .row .fill.stripe { background: repeating-linear-gradient(135deg, var(--k) 0 6px, transparent 6px 12px) !important; opacity: .6; }
@@ -38,8 +50,8 @@
 .row .meta svg { flex: none; }
 .row .pct { font-size: 22px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; flex: none; }
 .row .actions { display: flex; gap: 6px; flex: none; }
-.row.landed::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--selection); opacity: 0; animation: landed var(--dur-finished-flash) var(--ease-out); }
-.row.landed .meta { animation: landed-meta var(--dur-finished-flash) var(--ease-out); }
+.row.landed:not(.selected)::before { opacity: 0; animation: landed var(--dur-finished-flash) var(--ease-out); }
+.row.landed:not(.selected) .meta { animation: landed-meta var(--dur-finished-flash) var(--ease-out); }
 @keyframes landed { from { opacity: 1; } }
 @keyframes landed-meta { from { color: var(--selection-secondary); } }
 .row.entering { animation: enter var(--dur-row-enter) var(--ease-out); }

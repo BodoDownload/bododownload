@@ -176,9 +176,10 @@ export component NavigationRow inherits Rectangle {
 
 export component ChoiceMark inherits Rectangle {
     in property <bool> selected;
+    in property <color> outline: Flow.t.ink.with-alpha(0.26);
     width: Size.mark; height: self.width; border-radius: self.width / 2;
     background: selected ? Flow.t.accent : transparent;
-    border-width: selected ? 0px : Size.outline; border-color: Flow.t.ink.with-alpha(0.26);
+    border-width: selected ? 0px : Size.outline; border-color: outline;
     if selected: Glyph { source: Icons.check; colorize: Flow.t.on-accent; size: IconSize.small; }
 }
 

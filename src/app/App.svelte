@@ -4,6 +4,7 @@
   import '$features/downloads/downloads.css';
   import { ActionSheet, Button, Checkbox, IconButton, Menu, Modal, ModalFooter, ModalText, Panel, SheetAction, Stat, Stepper, Switch, Toast } from '$lib/ui';
   import SelectionBar from '$features/downloads/SelectionBar.svelte';
+  import SelectAllButton from '$features/downloads/SelectAllButton.svelte';
   import { onMount, tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { crossfade } from 'svelte/transition';
@@ -33,7 +34,7 @@
   import { contextMenu, selectionMenu, actionSheet, swipeActions } from '$features/downloads/menus';
   import {
     IconAlert, IconCheck, IconClock, IconDots, IconDown, IconGauge, IconLink, IconList,
-    IconPause, IconPlay, IconSelectAll, IconSettings, IconStack, IconHold, IconLaptop,
+    IconPause, IconPlay, IconSettings, IconStack, IconHold, IconLaptop,
   } from '$lib/icons';
   import {
     DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native, probeLink,
@@ -214,10 +215,18 @@
     return list.filter(section => section.items.length);
   });
   let ordered = $derived(tab === 'ready' ? readyTable?.visibleItems() ?? completed : shownSections.flatMap(section => section.items));
-  let selection = $derived(downloads.filter(item => selectedIds.has(item.id)));
-  let selecting = $derived(selectedIds.size > 0);
+  let selection = $derived(ordered.filter(item => selectedIds.has(item.id)));
+  let selecting = $derived(selection.length > 0);
   let selectedTargets = $derived(bulkTargets(selection, 'selected', commandIds));
-  let allState = $derived(groupState(ordered, selectedIds));
+  let allSelected = $derived(selecting && selection.length === ordered.length);
+
+  // Keep the dock and its actions scoped to the same filtered rows.
+  $effect(() => {
+    if (selection.length < selectedIds.size) {
+      selectedIds = new Set(selection.map(item => item.id));
+      if (!selectedIds.has(anchorId)) anchorId = '';
+    }
+  });
 
   // Width of each headline word at 1 em in Geist SemiBold (measured), so a long word can shrink to fit.
   const HEADLINE_EM: Record<string, number> = { 'Needs you': 4.63, 'All here': 3.28, 'Up next': 3.37, Paused: 3.28, Ready: 2.79, Held: 2.03 };
@@ -293,8 +302,6 @@
       landed = new Set([...landed, ...arrived]);
       setTimeout(() => { landed = new Set([...landed].filter(id => !arrived.includes(id))); }, DURATION.finished_flash + 100);
     }
-    const ids = new Set(snapshot.map(item => item.id));
-    if ([...selectedIds].some(id => !ids.has(id))) selectedIds = new Set([...selectedIds].filter(id => ids.has(id)));
     downloads = hidden.size ? snapshot.filter(item => !hidden.has(item.id)) : snapshot;
     history = [...history, snapshot.filter(item => isActive(item.state)).reduce((sum, item) => sum + item.speedBps, 0)].slice(-40);
   }
@@ -700,6 +707,7 @@
 
   function selectAll() {
     selectedIds = toggleAll(ordered, selectedIds);
+    if (!selectedIds.size) anchorId = '';
   }
 
   function activate(item: Download, event: MouseEvent) {
@@ -953,7 +961,7 @@
 
 {#snippet selectionBar()}
   {#if selecting}
-    <SelectionBar count={selectedIds.size} {allState} onClear={clearSelection} onSelectAll={selectAll}
+    <SelectionBar count={selection.length} {allSelected} onClear={clearSelection} onSelectAll={selectAll}
       onPause={selectedTargets.pause.length ? () => dispatchSelection('pause') : undefined}
       onResume={selectedTargets.resume.length ? () => dispatchSelection('resume') : undefined}
       onDelete={selectedTargets.remove.length ? () => dispatchSelection('delete') : undefined} />
@@ -995,7 +1003,7 @@
       {#if bySection.active.length && allTargets.pause.length}
         <IconButton label="Pause all" variant="soft" onclick={() => bulk('pause', 'all')}><IconPause size={18} /></IconButton>
       {/if}
-      <IconButton label={allState === true ? 'Select none' : 'Select all'} tip="Select all (⌘A)" variant="soft" onclick={selectAll}><IconSelectAll size={18} /></IconButton>
+      <SelectAllButton {allSelected} onclick={selectAll} />
       <IconButton label="Settings" variant="soft" onclick={() => (settingsOpen = true)}><IconSettings size={18} /></IconButton>
     </header>
     <main class="page" class:wide={tab === 'ready'}>

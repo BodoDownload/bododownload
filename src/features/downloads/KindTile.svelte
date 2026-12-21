@@ -16,9 +16,14 @@
   let Icon = $derived(KIND_ICON[kind]);
 </script>
 
-<span class="tile" class:on-fill={onFill} style:background={onFill || checked === true ? undefined : `var(--k-${kind})`}>
+<span class="tile" class:on-fill={onFill} class:selectable={checked !== undefined} class:marked={!!checked} style:--kind={`var(--k-${kind})`}>
   <span class="kind-icon"><Icon size={size} stroke={1.8} /></span>
   {#if checked !== undefined}
-    <span class="tile-check"><Checkbox {checked} size="md" label={'Select ' + fileName} onToggle={(event) => onToggle?.(event)} /></span>
+    <button type="button" class="tile-check" data-no-drag-select role="checkbox" aria-checked={checked}
+      aria-label={(checked === true ? 'Deselect ' : 'Select ') + fileName}
+      onclick={(event) => { event.stopPropagation(); onToggle?.(event); }}>
+      <span class="empty"><Checkbox checked={false} size="md" /></span>
+      <span class="marked"><Checkbox checked={checked === 'mixed' ? 'mixed' : true} size="md" /></span>
+    </button>
   {/if}
 </span>

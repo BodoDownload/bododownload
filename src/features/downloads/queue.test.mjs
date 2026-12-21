@@ -88,3 +88,16 @@ test('range, group and select-all operations use visible order without mutating 
   const missing = toggleRow(selected, shown, 'gone', completed.id, true);
   assert.deepEqual(missing, { ids: new Set(['a', 'd']), anchor: 'd' });
 });
+
+test('select all and deselect all follow the filtered list', () => {
+  const visible = [paused, completed];
+  const hidden = new Set([running.id, completed.id]);
+  const all = selectAll(visible, hidden);
+  assert.deepEqual(all, new Set(ids(visible)));
+  assert.equal(groupState(visible, all), true);
+  assert.deepEqual(selectAll(visible, all), new Set());
+  assert.deepEqual(selectAll([completed], hidden), new Set());
+  assert.equal(groupState([], hidden), false);
+  assert.deepEqual(selectAll([], hidden), new Set());
+  assert.deepEqual([...hidden], [running.id, completed.id]);
+});

@@ -1,6 +1,6 @@
 import { ActionId, TransferStatus, ActionStyle } from "actions.slint";
 import { Flow, Icons, Curves, Space, Size, IconSize, TypeScale, Weight, Tracking } from "@flow";
-import { Radius, Interaction, Label, Glyph, Action, ActionGroup } from "@flow";
+import { Radius, Interaction, Label, Glyph, ChoiceMark, Action, ActionGroup } from "@flow";
 import { Session, Transfer } from "state.slint";
 
 export component FilenameTip inherits Rectangle {
@@ -23,19 +23,33 @@ export component Tile inherits Rectangle {
     in property <string> kind: item.kind;
     private property <[image]> artwork: Session.artwork(item);
     private property <bool> has-icon: artwork.length > 0;
-    private property <bool> bare: has-icon && show-check == 0;
     in property <bool> filled;
     in property <bool> checked;
     in property <bool> selecting;
     callback clicked;
     height: Flow.phone ? Size.compact : Size.touch; width: self.height;
     border-radius: Radius.md;
-    border-color: bare ? transparent : Flow.t.ink.with-alpha(0.10); border-width: Size.line;
-    background: bare ? transparent : checked ? Flow.t.chrome : filled ? Flow.t.surface.with-alpha(0.62) : Session.kind-color(kind);
-    property <float> show-check: checked || selecting || (!Flow.phone && hit.has-hover) ? 1 : 0;
-    animate show-check { duration: Flow.press; easing: ease; }
+    private property <color> plate: filled ? Flow.t.surface.with-alpha(0.62) : Session.kind-color(kind);
+    private property <bool> offering: checked || selecting || (!Flow.phone && hit.has-hover);
+    private property <float> progress: offering ? 1 : 0;
+    animate progress {
+        duration: Interaction.instant || Flow.reduced || Session.dragging ? 0ms : Flow.press;
+        easing: linear;
+    }
+    // Keep the outgoing mark intact until the file takes its place. The
+    // accessible state and click target always follow the live selection.
+    private property <bool> displayed;
+    init => { self.displayed = self.checked; }
+    changed checked => { if (self.offering) { self.displayed = self.checked; } }
+    changed offering => { if (self.offering) { self.displayed = self.checked; } }
+    // Both faces share one fixed center and one reversible fade. Never
+    // paint a partial check over the application artwork or extension tag.
     Rectangle {
-        opacity: 1 - root.show-check;
+        opacity: max(0, 1 - 2 * root.progress);
+        border-radius: root.border-radius;
+        background: root.has-icon ? transparent : root.plate;
+        border-color: root.has-icon ? transparent : Flow.t.ink.with-alpha(0.10);
+        border-width: Size.line;
         if root.has-icon: Rectangle {
             width: Flow.phone ? 32px : Size.action; height: self.width;
             clip: true; border-radius: Radius.inline;
@@ -58,13 +72,14 @@ export component Tile inherits Rectangle {
         }
     }
     Rectangle {
-        width: 22px; height: 22px; border-radius: Radius.xs; border-width: Size.outline;
-        opacity: root.show-check; border-color: root.checked ? Flow.t.on-chrome : Flow.t.ink;
-        if root.checked: Glyph { source: Icons.check; colorize: Flow.t.on-chrome; size: IconSize.compact; }
+        opacity: max(0, 2 * root.progress - 1);
+        border-radius: root.border-radius;
+        background: root.displayed ? Flow.t.chrome : root.plate;
+        ChoiceMark { width: IconSize.file; selected: root.displayed; outline: Flow.t.ink.with-alpha(0.45); }
     }
     accessible-role: checkbox;
     accessible-checked: checked;
-    accessible-label: "Select " + kind;
+    accessible-label: (checked ? "Deselect " : "Select ") + item.title + item.tail;
     accessible-action-default => { root.clicked(); }
     hit := TouchArea {
         property <bool> painted;

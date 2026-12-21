@@ -3,7 +3,7 @@ import { Flow, Icons, Curves, Space, Size, TypeScale, Weight, Paint, Face } from
 import { Radius, Interaction, FlowWindow, TooltipLayer, Label, Glyph, Action, Pill, Motion } from "@flow";
 import { RisingBar, ContentScroll } from "@flow";
 import { Notice, Session, Setting, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command } from "state.slint";
-import { Tabs, TopBar, Hero, Paste } from "header.slint";
+import { Tabs, TopBar, Hero, Paste, SelectAllAction } from "header.slint";
 import { Queue } from "queue.slint";
 import { Ready } from "ready.slint";
 import { SentJobs } from "devices.slint";
@@ -14,7 +14,7 @@ import { UpdatePrompt } from "update.slint";
 import { Commands } from "commands.slint";
 export { Flow, Interaction, Session, Setting, PanelId, PendingAction, NetworkAction, BrowserAction, ReviewAction, ActionId, SelectionPhase, TransferGroup, TransferStatus, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command }
 
-struct SelectionState { count: int, pause: bool, resume: bool }
+struct SelectionState { count: int, action: ActionId, pause: bool, resume: bool }
 
 component SelectionAction inherits Action {
     in property <bool> available;
@@ -125,7 +125,7 @@ export component App inherits FlowWindow {
             }
             if (Session.opened || Session.setting != Setting.none) { return reject; }
             if (event.modifiers.control) {
-                if (event.text == "a") { Session.act(ActionId.select-all,""); return accept; }
+                if (event.text == "a") { Session.act(Session.selection-action,""); return accept; }
                 if (event.text == "n") { Session.options(); return accept; }
                 if (event.text == ",") { Session.show(PanelId.settings); return accept; }
                 if (event.text == "l") { Session.tab(false); paste.focus(); return accept; }
@@ -215,7 +215,8 @@ export component App inherits FlowWindow {
                 }
                 selection := RisingBar {
                     private property <SelectionState> current: {
-                        count: Session.chosen, pause: Session.selected-pause, resume: Session.selected-resume
+                        count: Session.chosen, action: Session.selection-action,
+                        pause: Session.selected-pause, resume: Session.selected-resume
                     };
                     // Keep the last nonempty selection together for its entire exit.
                     private property <SelectionState> displayed: current;
@@ -235,8 +236,8 @@ export component App inherits FlowWindow {
                         font-family: Face.tabular; font-weight: Weight.strong; font-size: self.width < Size.compact-count ? TypeScale.caption : TypeScale.control;
                         color: Flow.t.on-chrome; text: selection.displayed.count + " selected";
                     }
-                    all := Action { x: pause.x - self.width; height: Size.touch; icon: Icons.select-all; tint: Flow.t.on-chrome;
-                        label: "Select all"; clicked => { Session.act(ActionId.select-all,""); } }
+                    all := SelectAllAction { x: pause.x - self.width; height: Size.touch; tint: Flow.t.on-chrome;
+                        command: selection.displayed.action; }
                     pause := SelectionAction {
                         x: resume.x - self.width; available: selection.displayed.pause; settled: selection.progress == 1;
                         label: "Pause selected"; icon: ActionStyle.icon(ActionId.pause-selected);

@@ -13,6 +13,7 @@ export { default as IconChevron } from '@tabler/icons-svelte-runes/icons/chevron
 export { default as IconMinus } from '@tabler/icons-svelte-runes/icons/minus';
 export { default as IconPlus } from '@tabler/icons-svelte-runes/icons/plus';
 export { default as IconSelectAll } from '@tabler/icons-svelte-runes/icons/list-check';
+export { default as IconDeselectAll } from '@tabler/icons-svelte-runes/icons/playlist-x';
 export { default as IconSettings } from '@tabler/icons-svelte-runes/icons/adjustments-horizontal';
 export { default as IconLink } from '@tabler/icons-svelte-runes/icons/link';
 export { default as IconClock } from '@tabler/icons-svelte-runes/icons/clock';

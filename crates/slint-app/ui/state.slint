@@ -133,6 +133,9 @@ export global Session {
     in-out property <int> complete;
     in-out property <string> ready-size;
     in-out property <int> chosen;
+    // The full filtered model includes rows outside the viewport and excludes pending removals.
+    out property <ActionId> selection-action: chosen > 0 && chosen == rows.length ? ActionId.clear : ActionId.select-all;
+    changed selection-action => { Interaction.tooltip = ""; }
     in-out property <string> focused-file;
     in-out property <string> folder-view;
     public pure function row-action(e: PointerEvent, item: Transfer) -> ActionId {

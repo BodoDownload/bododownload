@@ -43,7 +43,9 @@ impl Controller {
                 selection::toggle(&mut self.view.selected, vec![id.to_string()]);
             }
             ActionId::Range => self.select_range(id)?,
-            ActionId::SelectAll => self.toggle_rows(None),
+            ActionId::SelectAll => {
+                self.view.selected = self.rows.iter().map(|row| row.id.to_string()).collect();
+            }
             ActionId::Menu => {
                 let rows: Vec<_> = self.rows.iter().collect();
                 let item = rows

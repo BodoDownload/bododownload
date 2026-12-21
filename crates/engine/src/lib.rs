@@ -1,6 +1,6 @@
 mod events;
 mod folders;
-pub use folders::{file_folder, file_kind, FolderRule, MatchBy};
+pub use folders::{file_category, file_folder, file_kind, FileCategory};
 pub mod handoff;
 mod http;
 mod integrity;
@@ -101,8 +101,6 @@ pub enum Error {
     NameCollision,
     #[error("The download queue is already open in another process.")]
     QueueInUse,
-    #[error("Check the match and folder name. Use a unique match and one folder without slashes.")]
-    InvalidFolderRule,
     #[error("This link was just added. Open the existing download or add it again explicitly.")]
     Duplicate,
     #[error("The download queue format version {0} is unsupported.")]
@@ -201,8 +199,13 @@ enum Body {
     Sequential(Option<model::ChecksumSource>),
 }
 
+struct Import<'a> {
+    batch: Option<&'a str>,
+    allow_copy: bool,
+    explicit_directory: bool,
+}
+
 struct Inner {
-    folder_rules: Mutex<Vec<FolderRule>>,
     client: Client,
     native: OnceLock<Arc<dyn native::NativeWorker>>,
     h2_clients: [OnceLock<Option<Client>>; MAX_H2_SESSIONS - 1],
@@ -297,7 +300,6 @@ impl Engine {
         let settings = store.load_settings()?;
         Ok(Self {
             inner: Arc::new(Inner {
-                folder_rules: Mutex::new(store.load_rules()?),
                 client: Self::http_client(false)?,
                 native: OnceLock::new(),
                 h2_clients: Default::default(),
@@ -429,7 +431,34 @@ impl Engine {
             expected_length,
             None,
             None,
-            Some((batch, allow_copy)),
+            Some(Import {
+                batch,
+                allow_copy,
+                explicit_directory: false,
+            }),
+        )
+        .await
+    }
+
+    /// Preserve the desktop picker destination, even when it is the default
+    /// download root. Mobile containers must still use a managed category.
+    pub async fn import_to_directory(
+        &self,
+        request: AddRequest,
+        expected_length: Option<u64>,
+        batch: Option<&str>,
+        allow_copy: bool,
+    ) -> Result<Download> {
+        self.add_request(
+            request,
+            expected_length,
+            None,
+            None,
+            Some(Import {
+                batch,
+                allow_copy,
+                explicit_directory: true,
+            }),
         )
         .await
     }
@@ -547,7 +576,7 @@ impl Engine {
         expected_length: Option<u64>,
         mut remote: Option<RemoteAdmission>,
         seed: Option<handoff::Seed>,
-        import: Option<(Option<&str>, bool)>,
+        import: Option<Import<'_>>,
     ) -> Result<Download> {
         let runtime = Handle::try_current().map_err(|_| Error::RuntimeUnavailable)?;
         let url = parse_url(&request.url)?;
@@ -565,14 +594,14 @@ impl Engine {
             Some(_) => return Err(Error::InvalidFileName),
             None => http::filename::from_url(&url),
         };
-        let organized = self.inner.store.organized.as_ref() == Some(&directory);
+        let organized = self.inner.store.organized.as_ref() == Some(&directory)
+            && !import.as_ref().is_some_and(|i| i.explicit_directory);
         if !organized && self.inner.store.private_stages.is_some() {
             return Err(Error::InvalidDirectory);
         }
         if let Some(admission) = &mut remote {
             admission.organized = Some(organized);
         }
-        let folder = organized.then(|| self.automatic_folder(&url, &name));
         let requested_connections = request
             .connections
             .unwrap_or(DEFAULT_CONNECTIONS)
@@ -580,7 +609,7 @@ impl Engine {
         let id = Uuid::new_v4().to_string();
         let download = {
             let mut queue = self.queue();
-            if matches!(import, Some((_, false)))
+            if import.as_ref().is_some_and(|i| !i.allow_copy)
                 && queue.records().iter().any(|r| r.matches_link(url.as_str()))
             {
                 return Err(Error::Duplicate);
@@ -591,20 +620,17 @@ impl Engine {
                     (existing.peer_id == remote.peer_id && existing.request_id == remote.request_id)
                         .then_some((record, existing))
                 }) {
-                    // A replay keeps its assigned folder, even after a rule edit.
+                    // Replays never reclassify an existing file or create a
+                    // folder. Older journals stored the resolved path but no
+                    // routing flag, including custom and retired categories.
                     let assigned = Path::new(&record.download.directory);
                     let same_destination = match (existing.organized, organized) {
-                        (Some(true), true) => assigned.parent() == Some(directory.as_path()),
-                        (None, true) => {
-                            // Legacy queues used the raw last URL segment. Compare
-                            // their exact route without creating a new folder.
-                            let legacy = remote.file_name.as_deref().unwrap_or_else(|| {
-                                url.path_segments()
-                                    .and_then(|mut parts| parts.next_back())
-                                    .filter(|name| valid_file_name(name))
-                                    .unwrap_or("download")
-                            });
-                            assigned == directory.join(self.automatic_folder(&url, legacy))
+                        (Some(true) | None, true) => {
+                            assigned.parent() == Some(directory.as_path())
+                                && assigned
+                                    .file_name()
+                                    .and_then(|s| s.to_str())
+                                    .is_some_and(folders::valid_folder)
                         }
                         (Some(false) | None, false) => assigned == directory,
                         _ => false,
@@ -620,9 +646,10 @@ impl Engine {
                     return Ok(queue.snapshot(queue.index(&record.download.id)?));
                 }
             }
-            let directory = match folder {
-                Some(folder) => folders::child(&directory, &folder)?,
-                None => directory,
+            let directory = if organized {
+                folders::child(&directory, file_folder(&name))?
+            } else {
+                directory
             };
             let directory_label = directory
                 .to_str()
@@ -667,7 +694,7 @@ impl Engine {
             let mut record = Record {
                 download,
                 stage_directory: self.inner.store.private_stages.clone(),
-                batch: import.and_then(|(batch, _)| batch.map(String::from)),
+                batch: import.and_then(|i| i.batch.map(String::from)),
                 queue_order: Some(order),
                 requested_connections,
                 expected_length,
@@ -1879,6 +1906,14 @@ fn parse_url(input: &str) -> Result<Url> {
     Ok(url)
 }
 
+/// Suggest the same safe name used for an unprobed URL during admission.
+/// Invalid links have no suggestion. Unsafe or absent path names use "download".
+pub fn suggested_filename(url: &str) -> Option<String> {
+    parse_url(url)
+        .ok()
+        .map(|url| http::filename::from_url(&url))
+}
+
 const MAX_NAME_BYTES: usize = 220;
 
 pub fn valid_file_name(name: &str) -> bool {
@@ -1914,12 +1949,7 @@ fn available_name(
     directory_label: &str,
     records: &[Record],
 ) -> Result<String> {
-    let (stem, extension) = name
-        .rsplit_once('.')
-        .filter(|(left, _)| !left.is_empty())
-        .map_or((name, String::new()), |(left, right)| {
-            (left, format!(".{right}"))
-        });
+    let (stem, extension) = folders::split_name(name);
     for attempt in 0..10_000 {
         let candidate = if attempt == 0 {
             name.to_owned()

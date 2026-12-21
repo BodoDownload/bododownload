@@ -257,7 +257,7 @@ impl Controller {
         models::update(
             s.get_filters(),
             page.filters,
-            |a, b| a.kind == b.kind,
+            |a, b| a.category == b.category,
             |m| s.set_filters(m),
         );
         s.set_list_height(page.height);
@@ -659,6 +659,7 @@ impl Controller {
                             .remember(dir.to_string_lossy().as_ref())
                     })?;
                     s.set_destination(dir.to_string_lossy().as_ref().into());
+                    s.set_exact_folder(true);
                 }
             }
             _ => return Err(format!("Unknown command {cmd}").into()),
@@ -698,6 +699,7 @@ pub(crate) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
         };
         url.into()
     };
+    let exact = !platform::MOBILE && s.get_exact_folder();
     let id = s.get_detail().id.to_string();
     let filename = if s.get_filename().trim().is_empty()
         && s.get_probed_link().as_str() == s.get_link().trim()
@@ -733,10 +735,10 @@ pub(crate) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
         let result = if replacing {
             engine.replace_link(&id, &req.url).await
         } else {
-            if req.file_name.is_none() && engine.waiting_reason().is_none() {
-                req.file_name = engine.probe_link(&req.url).await.ok().map(|p| p.file_name);
+            if req.file_name.is_none() {
+                req.file_name = crate::links::probe_name(&engine, &req.url).await;
             }
-            engine.import(req, None, None, allow_copy).await
+            crate::links::import(&engine, req, exact, None, None, allow_copy).await
         };
         let _ = weak.upgrade_in_event_loop(move |app| {
             let s = app.global::<Session>();

@@ -1,5 +1,7 @@
 use crate::{Filter, ProgressSegment, Section, Transfer};
-use bododownload_engine::{Download, DownloadErrorCode, DownloadState as State, Settings};
+use bododownload_engine::{
+    file_category, Download, DownloadErrorCode, DownloadState as State, Settings,
+};
 use chrono::{DateTime, Local};
 use std::collections::{BTreeMap, HashSet};
 
@@ -32,6 +34,31 @@ fn extension(name: &str) -> &str {
 }
 
 pub(crate) use bododownload_engine::file_kind as kind;
+
+/// Both windows and the preview use the engine's file names and category
+/// mapping. Never derive a folder from a query string or an entire batch.
+pub fn connect_folders(s: &crate::Session) {
+    s.on_category_for(|name, url| {
+        let url = url.trim();
+        if url.contains(char::is_whitespace) {
+            return "".into();
+        }
+        let name = name.trim();
+        if !name.is_empty() {
+            return bododownload_engine::file_folder(name).into();
+        }
+        bododownload_engine::suggested_filename(url)
+            .map(|file| bododownload_engine::file_folder(&file).into())
+            .unwrap_or_default()
+    });
+    s.on_directory_name(|path| {
+        std::path::Path::new(path.as_str())
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(path.as_str())
+            .into()
+    });
+}
 
 pub fn units(bytes: u64) -> String {
     let mut value = bytes as f64;
@@ -299,7 +326,7 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
     let mut page = Page::default();
     let mut recent_count = 0;
     let mut groups: [Vec<&Download>; 5] = Default::default();
-    let mut counts = BTreeMap::<&str, i32>::new();
+    let mut counts = BTreeMap::new();
     let (mut pending, mut unfinished) = (0u64, 0u64);
     for d in items {
         let index = group(d.state);
@@ -340,9 +367,6 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
             page.ready_bytes = page
                 .ready_bytes
                 .saturating_add(d.total_bytes.unwrap_or(d.bytes_written));
-            if view.ready {
-                *counts.entry(kind(&d.file_name)).or_default() += 1;
-            }
         }
     }
     page.active = groups[0].len() as i32;
@@ -392,15 +416,6 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
     page.em = em;
 
     if view.ready {
-        page.filters = counts
-            .into_iter()
-            .map(|(kind, count)| Filter {
-                kind: kind.into(),
-                count,
-                selected: view.kinds.contains(kind),
-            })
-            .collect();
-        page.filters.sort_by_key(|f| -f.count);
         let needle = view.query.trim().to_lowercase();
         // Derive sort and search keys once per candidate. In particular, a
         // host sort must never reparse URLs in the comparison function.
@@ -416,8 +431,15 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
                 {
                     return None;
                 }
-                let category = kind(&item.file_name);
-                if !view.kinds.is_empty() && !view.kinds.contains(category) {
+                let category = file_category(&item.file_name);
+                let filter = counts.entry(category.folder).or_insert_with(|| Filter {
+                    category: category.folder.into(),
+                    kind: category.filter_icon().into(),
+                    count: 0,
+                    selected: view.kinds.contains(category.folder),
+                });
+                filter.count += 1;
+                if !view.kinds.is_empty() && !filter.selected {
                     return None;
                 }
                 let origin = host(item);
@@ -428,6 +450,7 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
                 };
                 if !needle.is_empty()
                     && !name.contains(&needle)
+                    && !category.folder.to_ascii_lowercase().contains(&needle)
                     && !item.directory.to_lowercase().contains(&needle)
                     && !origin.to_lowercase().contains(&needle)
                 {
@@ -436,10 +459,12 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
                 Some((item, category, origin, name))
             })
             .collect::<Vec<_>>();
+        page.filters = counts.into_values().collect();
+        page.filters.sort_by_key(|f| -f.count);
         done.sort_by(|(a, a_kind, a_host, a_name), (b, b_kind, b_host, b_name)| {
             let cmp = match view.sort.as_str() {
                 "Name" => a_name.cmp(b_name),
-                "Kind" => a_kind.cmp(b_kind),
+                "Kind" => a_kind.folder.cmp(b_kind.folder),
                 "Size" => a
                     .total_bytes
                     .unwrap_or(a.bytes_written)
@@ -457,8 +482,13 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
             .into_iter()
             .enumerate()
             .map(|(index, (d, category, origin, _))| {
-                let mut row =
-                    transfer_at(d, view.selected.contains(&d.id), today, origin, category);
+                let mut row = transfer_at(
+                    d,
+                    view.selected.contains(&d.id),
+                    today,
+                    origin,
+                    category.kind,
+                );
                 row.top = index as f32 * 64.;
                 row.phone_top = row.top;
                 row
@@ -558,6 +588,59 @@ mod tests {
             ids(&project(&items, Settings::default(), &view)),
             ["x", "z"]
         );
+    }
+
+    #[test]
+    fn ready_uses_the_same_categories_but_keeps_icons_and_actual_locations() {
+        let items = [
+            "archive.7z.001",
+            "data.json",
+            "image.iso",
+            "readme",
+            "installer.MSI",
+        ]
+        .into_iter()
+        .map(|name| Download {
+            id: name.into(),
+            url: "https://example.com/one".into(),
+            file_name: name.into(),
+            directory: "/files/Original".into(),
+            state: State::Completed,
+            bytes_written: 1,
+            total_bytes: Some(1),
+            speed_bps: 0,
+            connections: 0,
+            error: None,
+            error_code: None,
+            added_at_ms: None,
+            completed_at_ms: Some(0),
+            segments: vec![],
+        })
+        .collect::<Vec<_>>();
+        let mut view = View {
+            ready: true,
+            ..View::default()
+        };
+        view.kinds.insert("General".into());
+        let page = project(&items, Settings::default(), &view);
+        assert_eq!(page.filters.len(), 3);
+        assert_eq!(page.filters[0].category, "General");
+        assert!(page.filters[0].selected);
+        assert_eq!(page.filters[0].count, 3);
+        assert_eq!(page.filters[0].kind, "Other");
+        assert_eq!(
+            page.rows
+                .iter()
+                .map(|r| r.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["Data", "Disk image", "Other"]
+        );
+        assert!(page.rows.iter().all(|r| r.category == "Original"));
+        view.kinds.clear();
+        view.query = "compressed".into();
+        let page = project(&items, Settings::default(), &view);
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].id, "archive.7z.001");
     }
 
     #[test]

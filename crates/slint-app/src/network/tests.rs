@@ -15,8 +15,12 @@ fn pending() -> RemoteDownload {
 }
 
 async fn fixture(dir: &Path) -> (Network, Host, String) {
+    receiver_fixture(dir, Engine::open(dir.join("receiver")).unwrap()).await
+}
+
+async fn receiver_fixture(dir: &Path, receiver: Engine) -> (Network, Host, String) {
     let host = Host::start(
-        Engine::open(dir.join("receiver")).unwrap(),
+        receiver,
         HostConfig {
             bind: "127.0.0.1:0".parse().unwrap(),
             destination: dir.to_owned(),
@@ -37,10 +41,86 @@ async fn fixture(dir: &Path) -> (Network, Host, String) {
         engine: Engine::open(dir.join("sender")).unwrap(),
         downloads: dir.to_owned(),
         jobs: Mutex::new(vec![]),
+        unresolved: Mutex::new(None),
         ui: Default::default(),
     };
     network.registry.remember(saved).unwrap();
     (network, host, id)
+}
+
+#[tokio::test]
+async fn receiver_probes_once_for_the_name_and_replays_the_same_submission() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let receiver = Engine::open_organized(root.join("receiver"), &root, false, None).unwrap();
+    receiver.set_queue_held(true).unwrap();
+    let (network, host, target) = receiver_fixture(&root, receiver.clone()).await;
+    let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut draft = Draft {
+        link: format!("http://{}/download?id=42", origin.local_addr().unwrap()),
+        name: String::new(),
+        target,
+        key: "first".into(),
+    };
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counter = requests.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = origin.accept().await.unwrap();
+            let mut headers = BufReader::new(&mut socket).lines();
+            while headers
+                .next_line()
+                .await
+                .unwrap()
+                .is_some_and(|l| !l.is_empty())
+            {}
+            let n = counter.fetch_add(1, Ordering::SeqCst);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\
+                 Content-Disposition: attachment; filename=server-{n}.zip\r\n\r\nabc"
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+
+    receiver
+        .set_transfer_policy(bododownload_engine::TransferPolicy {
+            wifi_only: true,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(network.send(&draft).await.is_err());
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+    receiver.set_transfer_policy(Default::default()).unwrap();
+
+    // Lose the sender's receipt after the receiver has already admitted the file.
+    let receipts = network.registry.directory().join("sent.json");
+    std::fs::create_dir(&receipts).unwrap();
+    assert!(network.send(&draft).await.is_err());
+    assert_eq!(receiver.list().len(), 1);
+    std::fs::remove_dir(&receipts).unwrap();
+    network.send(&draft).await.unwrap();
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+    let files = receiver.list();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].file_name, "server-0.zip");
+    assert_eq!(Path::new(&files[0].directory), root.join("Compressed"));
+    assert!(network.unresolved.lock().await.is_none());
+
+    draft.key = "second".into();
+    draft.name = "chosen.pdf".into();
+    network.send(&draft).await.unwrap();
+    assert_eq!(requests.load(Ordering::SeqCst), 2);
+    assert!(receiver
+        .list()
+        .iter()
+        .any(|file| file.file_name == "chosen.pdf"
+            && Path::new(&file.directory) == root.join("Documents")));
+    server.abort();
+    host.stop().await.unwrap();
 }
 
 #[tokio::test]

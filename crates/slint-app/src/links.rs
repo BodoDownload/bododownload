@@ -14,6 +14,33 @@ pub(crate) fn valid(link: &str) -> bool {
         })
 }
 
+/// Ask the origin for its preferred file name only when transfers may run.
+pub(crate) async fn probe_name(engine: &Engine, link: &str) -> Option<String> {
+    if engine.settings().queue_held || engine.waiting_reason().is_some() {
+        return None;
+    }
+    engine.probe_link(link).await.ok().map(|p| p.file_name)
+}
+
+// Each pending row keeps the user's destination choice, even if the form is
+// closed or another batch is started before a retry.
+pub(crate) async fn import(
+    engine: &Engine,
+    request: AddRequest,
+    exact: bool,
+    length: Option<u64>,
+    batch: Option<&str>,
+    copy: bool,
+) -> bododownload_engine::Result<bododownload_engine::Download> {
+    if exact {
+        engine
+            .import_to_directory(request, length, batch, copy)
+            .await
+    } else {
+        engine.import(request, length, batch, copy).await
+    }
+}
+
 fn update_pending(s: &Session, rows: Vec<Pending>) {
     crate::models::update(
         s.get_pending(),
@@ -43,6 +70,10 @@ fn enqueue(
                 s.get_default_dir()
             }
         });
+    let exact = retry.as_ref().map_or_else(
+        || form && !platform::MOBILE && s.get_exact_folder(),
+        |pending| pending.exact,
+    );
     let connections = retry.as_ref().map(|p| p.streams).unwrap_or_else(|| {
         if form {
             s.get_streams()
@@ -77,6 +108,7 @@ fn enqueue(
             host: uri.host_str().unwrap_or_default().into(),
             error: "".into(),
             directory: directory.clone(),
+            exact,
             streams: connections,
             batch: batch.as_str().into(),
             allow_copy,
@@ -109,31 +141,27 @@ fn enqueue(
                     id,
                     url,
                     copy,
-                    tokio::spawn(async move {
-                        if worker.waiting_reason().is_some() {
-                            return None;
-                        }
-                        worker.probe_link(&link).await.ok().map(|p| p.file_name)
-                    }),
+                    tokio::spawn(async move { probe_name(&worker, &link).await }),
                 ));
             }
             let Some((id, url, copy, probe)) = probes.pop_front() else {
                 break;
             };
             let file_name = probe.await.unwrap_or_default();
-            let result = engine
-                .import(
-                    AddRequest {
-                        url,
-                        directory: directory.to_string(),
-                        file_name,
-                        connections: Some(connections.clamp(1, 64) as usize),
-                    },
-                    None,
-                    (!batch.is_empty()).then_some(batch.as_str()),
-                    copy,
-                )
-                .await;
+            let result = import(
+                &engine,
+                AddRequest {
+                    url,
+                    directory: directory.to_string(),
+                    file_name,
+                    connections: Some(connections.clamp(1, 64) as usize),
+                },
+                exact,
+                None,
+                (!batch.is_empty()).then_some(batch.as_str()),
+                copy,
+            )
+            .await;
             let _ = weak.upgrade_in_event_loop(move |app| {
                 let s = app.global::<Session>();
                 let rows = s
@@ -157,6 +185,7 @@ fn enqueue(
 }
 pub fn connect(app: &App, engine: Engine) {
     let s = app.global::<Session>();
+    projection::connect_folders(&s);
     let weak = app.as_weak();
     let worker = engine.clone();
     s.on_several_links(|text| {

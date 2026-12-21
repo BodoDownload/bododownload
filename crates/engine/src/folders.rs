@@ -5,188 +5,106 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn file_kind(name: &str) -> &'static str {
-    let ext = name
-        .rsplit_once('.')
-        .filter(|(base, _)| !base.is_empty())
-        .map_or(String::new(), |(_, ext)| ext.to_ascii_lowercase());
-    match ext.as_str() {
-        "mkv" | "mp4" | "mov" | "avi" | "webm" | "m4v" | "wmv" | "flv" | "ts" => "Video",
-        "iso" | "img" | "vhd" | "vhdx" | "vmdk" | "qcow2" => "Disk image",
-        "dmg" | "appimage" | "msi" | "msix" | "msixbundle" | "exe" | "pkg" | "deb" | "rpm"
-        | "apk" | "apks" | "aab" | "xapk" | "ipa" => "App",
-        "parquet" | "csv" | "json" | "jsonl" | "tsv" | "sqlite" | "db" | "safetensors" | "gguf"
-        | "bin" | "h5" | "npy" => "Data",
-        "flac" | "mp3" | "wav" | "m4a" | "aac" | "ogg" | "opus" | "aiff" => "Audio",
-        "pdf" | "doc" | "docx" | "epub" | "txt" | "md" | "rtf" | "odt" | "xls" | "xlsx" | "ppt"
-        | "pptx" | "pages" | "numbers" | "key" | "mobi" | "odf" | "odg" | "ods" | "odp" => {
-            "Document"
+/// File rows can use a specific icon even when several formats share a folder.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FileCategory {
+    pub kind: &'static str,
+    pub folder: &'static str,
+}
+
+impl FileCategory {
+    pub fn filter_icon(self) -> &'static str {
+        if self.folder == "General" {
+            "Other"
+        } else {
+            self.kind
         }
-        part if part.len() == 3
-            && part.bytes().all(|c| c.is_ascii_digit())
-            && name.rsplit('.').nth(1).is_some_and(|s| {
-                matches!(s.to_ascii_lowercase().as_str(), "7z" | "zip" | "rar")
-            }) =>
-        {
-            "Archive"
-        }
-        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "zst" | "xz" | "bz2" => "Archive",
-        "jpg" | "jpeg" | "png" | "gif" | "heic" | "webp" | "avif" | "tif" | "tiff" | "raw"
-        | "svg" | "psd" | "bmp" | "ico" | "heif" => "Image",
-        _ => "Other",
     }
 }
 
-const CATEGORIES: &[(&str, &str)] = &[
-    ("Video", "Videos"),
-    ("Disk image", "Disk images"),
-    ("App", "Apps"),
-    ("Audio", "Music"),
-    ("Document", "Documents"),
-    ("Archive", "Archives"),
-    ("Image", "Images"),
-    ("Data", "Data"),
-    ("Other", "Other"),
-];
+pub fn file_category(name: &str) -> FileCategory {
+    let (_, suffix) = split_name(name);
+    let ext = suffix.trim_start_matches('.').to_ascii_lowercase();
+    let (kind, folder) = match ext.as_str() {
+        "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" | "wmv" | "flv" | "ts" | "m2ts" | "mts"
+        | "m2v" | "mpg" | "mpeg" | "mpv" | "vob" | "ogv" | "3gp" | "3g2" | "asf" | "divx"
+        | "f4v" | "rm" | "rmvb" | "qt" => ("Video", "Video"),
+        "iso" | "img" | "vhd" | "vhdx" | "vmdk" | "vdi" | "qcow2" | "nrg" | "cso"
+        | "sparseimage" => ("Disk image", "General"),
+        "dmg" | "appimage" | "msi" | "msix" | "msixbundle" | "exe" | "pkg" | "deb" | "rpm"
+        | "apk" | "apks" | "aab" | "xapk" | "ipa" | "appx" | "appxbundle" | "msp" | "msu"
+        | "com" | "run" | "flatpak" | "snap" | "jar" | "crx" | "xpi" => ("App", "Programs"),
+        "parquet" | "json" | "jsonl" | "sqlite" | "sqlite3" | "db" | "safetensors" | "gguf"
+        | "bin" | "h5" | "npy" | "npz" | "onnx" | "pt" | "ckpt" => ("Data", "General"),
+        "flac" | "mp3" | "wav" | "m4a" | "aac" | "ogg" | "opus" | "aiff" | "aif" | "wma"
+        | "oga" | "amr" | "alac" | "m4b" | "m4r" | "ape" | "ac3" | "dts" | "mid" | "midi"
+        | "mp2" | "weba" | "au" | "ra" => ("Audio", "Music"),
+        "pdf" | "doc" | "docx" | "docm" | "epub" | "txt" | "md" | "rtf" | "odt" | "xls"
+        | "xlsx" | "xlsm" | "xlsb" | "csv" | "tsv" | "ppt" | "pptx" | "pptm" | "pps" | "ppsx"
+        | "pages" | "numbers" | "key" | "mobi" | "odf" | "odg" | "ods" | "odp" | "azw" | "azw3"
+        | "fb2" | "djvu" | "xps" | "chm" | "ps" | "tex" => ("Document", "Documents"),
+        "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "zst" | "xz" | "bz2" | "bz" | "tbz"
+        | "tbz2" | "txz" | "tzst" | "gzip" | "bzip2" | "lz" | "lzma" | "lz4" | "z" | "cab"
+        | "arj" | "ace" | "lzh" | "lha" | "cpio" | "zipx" | "sit" | "sitx" | "cbz" | "cbr" => {
+            ("Archive", "Compressed")
+        }
+        part if part.contains('.')
+            || matches!(
+                part.as_bytes(),
+                [b'r' | b'z', b'0'..=b'9', b'0'..=b'9']
+                    | [b'r' | b'z', b'0'..=b'9', b'0'..=b'9', b'0'..=b'9']
+            ) =>
+        {
+            ("Archive", "Compressed")
+        }
+        "jpg" | "jpeg" | "png" | "gif" | "heic" | "webp" | "avif" | "tif" | "tiff" | "raw"
+        | "svg" | "psd" | "bmp" | "ico" | "heif" | "jpe" | "jfif" | "jxl" | "apng" | "dng"
+        | "cr2" | "cr3" | "nef" | "arw" | "orf" | "raf" | "tga" | "eps" => ("Image", "Images"),
+        _ => ("Other", "General"),
+    };
+    FileCategory { kind, folder }
+}
+
+pub fn file_kind(name: &str) -> &'static str {
+    file_category(name).kind
+}
 
 pub fn file_folder(name: &str) -> &'static str {
-    let kind = file_kind(name);
-    CATEGORIES
-        .iter()
-        .find(|entry| entry.0 == kind)
-        .map_or("Other", |entry| entry.1)
+    file_category(name).folder
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MatchBy {
-    Website,
-    Extension,
-    FileName,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct FolderRule {
-    pub by: MatchBy,
-    pub pattern: String,
-    pub folder: String,
+/// Keep multipart archive suffixes intact when adding a collision number,
+/// e.g. "backup (1).7z.002" remains recognizable to both the UI and the OS.
+pub(crate) fn split_name(name: &str) -> (&str, &str) {
+    let Some((stem, ext)) = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()) else {
+        return (name, "");
+    };
+    if let Some((base, prior)) = stem.rsplit_once('.').filter(|(s, _)| !s.is_empty()) {
+        let volume = (3..=4).contains(&ext.len())
+            && ext.bytes().all(|b| b.is_ascii_digit())
+            && matches!(
+                prior.to_ascii_lowercase().as_str(),
+                "7z" | "rar" | "zip" | "tar" | "gz" | "xz" | "bz2" | "zst"
+            );
+        let rar = ext.eq_ignore_ascii_case("rar")
+            && prior
+                .to_ascii_lowercase()
+                .strip_prefix("part")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        let tar = prior.eq_ignore_ascii_case("tar")
+            && matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "gz" | "xz" | "bz2" | "zst" | "lz" | "lzma" | "lz4"
+            );
+        if volume || rar || tar {
+            return name.split_at(base.len());
+        }
+    }
+    name.split_at(stem.len())
 }
 
 pub(crate) fn valid_folder(name: &str) -> bool {
     !name.starts_with('.') && name.trim() == name && crate::valid_file_name(name)
-}
-
-pub(crate) fn validate(
-    rules: &mut [FolderRule],
-    already_saved: impl Fn(&FolderRule) -> bool,
-) -> Result<()> {
-    use crate::{Error::InvalidFolderRule as Invalid, Url};
-    if rules.len() > 100 {
-        return Err(Invalid);
-    }
-    for i in 0..rules.len() {
-        let (earlier, rest) = rules.split_at_mut(i);
-        let rule = &mut rest[0];
-        let stored = already_saved(rule);
-        rule.folder = rule.folder.trim().to_owned();
-        let pattern = rule.pattern.trim().to_lowercase();
-        if !valid_folder(&rule.folder)
-            || pattern.len() > 253
-            || pattern.chars().any(char::is_control)
-        {
-            return Err(Invalid);
-        }
-        rule.pattern = match rule.by {
-            MatchBy::Extension => {
-                // The input shorthand ".zip" is stored as "zip". Never strip
-                // a second dot when reopening older, already-normalized rules.
-                let ext = if stored {
-                    pattern.as_str()
-                } else {
-                    pattern.strip_prefix('.').unwrap_or(&pattern)
-                };
-                if (!stored && ext.starts_with('.'))
-                    || ext.contains(char::is_whitespace)
-                    || !crate::valid_file_name(&format!("x.{ext}"))
-                {
-                    return Err(Invalid);
-                }
-                ext.to_owned()
-            }
-            MatchBy::FileName => pattern,
-            MatchBy::Website => {
-                if pattern.contains(['/', '\\', '@', ':', '#', '?', '%'])
-                    || pattern.contains(char::is_whitespace)
-                {
-                    return Err(Invalid);
-                }
-                let url = Url::parse(&format!("https://{pattern}")).map_err(|_| Invalid)?;
-                let host = url.host_str().ok_or(Invalid)?.trim_end_matches('.');
-                if host.len() > 253 || host.split('.').any(str::is_empty) {
-                    return Err(Invalid);
-                }
-                host.to_owned()
-            }
-        };
-        if rule.pattern.is_empty()
-            || earlier
-                .iter()
-                .any(|r| r.by == rule.by && r.pattern == rule.pattern)
-        {
-            return Err(Invalid);
-        }
-    }
-    Ok(())
-}
-
-impl crate::Engine {
-    pub fn folder_rules(&self) -> Vec<FolderRule> {
-        self.inner
-            .folder_rules
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
-    pub fn set_folder_rules(&self, mut rules: Vec<FolderRule>) -> Result<()> {
-        let mut current = self
-            .inner
-            .folder_rules
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        // The UI submits the whole list on every add and remove. An unchanged
-        // legacy rule is already normalized, even if it starts with a dot.
-        validate(&mut rules, |rule| current.contains(rule))?;
-        self.inner.store.save_rules(&rules)?;
-        *current = rules;
-        Ok(())
-    }
-
-    pub(crate) fn automatic_folder(&self, url: &crate::Url, name: &str) -> String {
-        let host = url.host_str().unwrap_or_default().trim_end_matches('.');
-        let name = name.to_lowercase();
-        let rules = self
-            .inner
-            .folder_rules
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        for rule in rules.iter() {
-            let pattern = rule.pattern.as_str();
-            let matches = match rule.by {
-                MatchBy::Website => {
-                    host == pattern || host.strip_suffix(pattern).is_some_and(|s| s.ends_with('.'))
-                }
-                MatchBy::Extension => name
-                    .strip_suffix(pattern)
-                    .is_some_and(|s| s.len() > 1 && s.ends_with('.')),
-                MatchBy::FileName => name.contains(pattern),
-            };
-            if matches {
-                return rule.folder.clone();
-            }
-        }
-        file_folder(&name).to_owned()
-    }
 }
 
 // Only append a single, application-chosen component. A link inside
@@ -205,7 +123,7 @@ pub(crate) fn child(root: &Path, component: &str) -> Result<PathBuf> {
         return Err(Error::InvalidDirectory);
     }
     let canonical = path.canonicalize()?;
-    // On a case-insensitive volume a rule for "research" may find an
+    // On a case-insensitive volume a request for "research" may find an
     // existing "Research". Use its real spelling for collision checks and
     // future opens, while still requiring a direct, non-link child.
     if canonical.parent() != Some(root)
@@ -226,68 +144,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rules_are_portable_ordered_persistent_and_not_arbitrary_paths() {
-        let tmp = tempfile::tempdir().unwrap();
-        let open = || crate::Engine::open(tmp.path().into()).unwrap();
-        let engine = open();
-        let rule = |by, p: &str, f: &str| FolderRule {
-            by,
-            pattern: p.into(),
-            folder: f.into(),
-        };
-        use MatchBy::*;
-        let rules = vec![
-            rule(Website, "Example.COM", "Work"),
-            rule(Extension, ".tar.gz", "Sources"),
-            rule(FileName, "Movie", "Cinema"),
-        ];
-        engine.set_folder_rules(rules.clone()).unwrap();
-        for invalid in [
-            "..",
-            "../up",
-            "\\server",
-            "D:",
-            "CON",
-            "NUL.zip",
-            ".internal",
-            "a/b",
+    fn icons_and_folders_use_the_same_final_extension() {
+        for (name, kind, folder) in [
+            ("Movie.mKv", "Video", "Video"),
+            ("recording.m2TS", "Video", "Video"),
+            ("mix.m4a", "Audio", "Music"),
+            ("talk.OPUS", "Audio", "Music"),
+            ("Photo.HEIC", "Image", "Images"),
+            ("guide.PDF", "Document", "Documents"),
+            ("data.csV", "Document", "Documents"),
+            ("table.TSV", "Document", "Documents"),
+            ("model.7z.002", "Archive", "Compressed"),
+            ("package.ZIP.0001", "Archive", "Compressed"),
+            ("backup.PART02.rar", "Archive", "Compressed"),
+            ("backup.r00", "Archive", "Compressed"),
+            ("backup.Z10", "Archive", "Compressed"),
+            ("source.tar.gz", "Archive", "Compressed"),
+            ("image.jpg.zip", "Archive", "Compressed"),
+            ("Installer.MSi", "App", "Programs"),
+            ("Setup.apk", "App", "Programs"),
+            ("update.dmg", "App", "Programs"),
+            ("boot.iso", "Disk image", "General"),
+            ("boot.img", "Disk image", "General"),
+            ("dataset.jsonl", "Data", "General"),
+            ("model.gguf", "Data", "General"),
+            ("README", "Other", "General"),
+            (".zip", "Other", "General"),
+            ("invoice.001", "Other", "General"),
+            ("file.zip.abc", "Other", "General"),
+            ("file.7z.001.bak", "Other", "General"),
         ] {
-            assert!(engine
-                .set_folder_rules(vec![rule(Extension, "txt", invalid)])
-                .is_err());
-        }
-        assert!(engine
-            .set_folder_rules(vec![rules[0].clone(), rule(Website, "example.com", "Else")])
-            .is_err());
-        drop(engine);
-        let engine = open();
-        let pick = |host: &str, name: &str| {
-            engine.automatic_folder(
-                &crate::Url::parse(&format!("https://{host}/x")).unwrap(),
-                name,
-            )
-        };
-        assert_eq!(pick("cdn.example.com", "Movie.TAR.GZ"), "Work");
-        assert_eq!(pick("otherexample.com", "Movie.TAR.GZ"), "Sources");
-        assert_eq!(pick("other.com", "a_mOvie.mp4"), "Cinema");
-        assert_eq!(pick("example.com.evil.org", "notes.pdf"), "Documents");
-    }
-
-    #[test]
-    fn types_are_case_insensitive_and_include_split_archives() {
-        for (name, folder) in [
-            ("Movie.mKv", "Videos"),
-            ("mix.m4a", "Music"),
-            ("Photo.HEIC", "Images"),
-            ("guide.PDF", "Documents"),
-            ("model.7z.002", "Archives"),
-            ("Installer.MSi", "Apps"),
-            ("Setup.apk", "Apps"),
-            ("boot.iso", "Disk images"),
-            ("dataset.jsonl", "Data"),
-            ("README", "Other"),
-        ] {
-            assert_eq!(file_folder(name), folder);
+            assert_eq!(file_kind(name), kind, "{name}");
+            assert_eq!(file_folder(name), folder, "{name}");
+            assert!(valid_folder(folder));
         }
     }
 

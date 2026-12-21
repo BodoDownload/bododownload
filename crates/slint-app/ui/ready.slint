@@ -137,7 +137,7 @@ export component Ready inherits Rectangle {
         for f[i] in Session.filters: Action {
             x: all.width + 8px + i * filters.step;
             width: filters.step - 8px; height: 34px; icon-size: 0px;
-            label: f.kind + ", " + f.count; tip: f.kind;
+            label: f.category + ", " + f.count; tip: f.category;
             base: f.selected ? Flow.t.chrome : Flow.fill;
             hoverable: !f.selected;
             Rectangle { x: 12px; width: 20px; height: 20px; border-radius: 6px;
@@ -145,7 +145,7 @@ export component Ready inherits Rectangle {
                 Glyph { source: Session.kind-icon(f.kind); size: 13px; } }
             Label { x: 38px; text: f.count; font-size: 13px; font-weight: 600;
                 color: f.selected ? Flow.t.on-chrome : Flow.t.ink; }
-            clicked => { Session.act("kind", f.kind); }
+            clicked => { Session.act("kind", f.category); }
         }
         if Session.filtered: Label {
             x: all.width + 14px + Session.filters.length * filters.step;

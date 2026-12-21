@@ -1,21 +1,15 @@
-use bododownload_engine::{AddRequest, Engine, Error, FolderRule, MatchBy};
+use bododownload_engine::{file_folder, suggested_filename, AddRequest, Engine, Error};
+use std::{fs, path::Path};
 
 #[tokio::test]
 async fn admission_rechecks_identity_and_persists_groups_and_destinations() {
     let root = tempfile::tempdir().unwrap();
     let downloads = root.path().canonicalize().unwrap();
     let manual = downloads.join("manual");
-    std::fs::create_dir_all(&manual).unwrap();
+    fs::create_dir_all(&manual).unwrap();
     let open = || Engine::open_organized(downloads.join("state"), &downloads, false, None).unwrap();
     let engine = open();
     engine.set_queue_held(true).unwrap();
-    engine
-        .set_folder_rules(vec![FolderRule {
-            by: MatchBy::Extension,
-            pattern: "pdf".into(),
-            folder: "Reading".into(),
-        }])
-        .unwrap();
     let req = |name: &str| AddRequest {
         url: format!("https://example.org/{name}"),
         directory: downloads.to_string_lossy().into(),
@@ -30,10 +24,7 @@ async fn admission_rechecks_identity_and_persists_groups_and_destinations() {
         (Ok(d), Err(Error::Duplicate)) | (Err(Error::Duplicate), Ok(d)) => d,
         other => panic!("unexpected admission {other:?}"),
     };
-    assert_eq!(
-        std::path::Path::new(&first.directory),
-        downloads.join("Reading")
-    );
+    assert_eq!(Path::new(&first.directory), downloads.join("Documents"));
     let second = engine
         .import(req("second.pdf"), None, Some("test-group"), false)
         .await
@@ -46,12 +37,27 @@ async fn admission_rechecks_identity_and_persists_groups_and_destinations() {
     let mut explicit = req("explicit.pdf");
     explicit.directory = manual.to_string_lossy().into();
     assert_eq!(
-        std::path::Path::new(&engine.add(explicit).await.unwrap().directory),
+        Path::new(&engine.add(explicit).await.unwrap().directory),
         manual
     );
-    engine.set_folder_rules(vec![]).unwrap();
+    let chosen_root = engine
+        .import_to_directory(req("chosen.zip"), None, None, false)
+        .await
+        .unwrap();
+    assert_eq!(Path::new(&chosen_root.directory), downloads);
+    assert!(!downloads.join("Compressed").exists());
+    assert!(matches!(
+        engine
+            .import_to_directory(req("chosen.zip"), None, None, false)
+            .await,
+        Err(Error::Duplicate)
+    ));
     drop(engine);
     let engine = open();
+    assert_eq!(
+        engine.download(&chosen_root.id).unwrap().directory,
+        chosen_root.directory
+    );
     assert_eq!(
         engine.batch_members(&first.id),
         vec![first.id.clone(), second.id]
@@ -68,80 +74,132 @@ async fn admission_rechecks_identity_and_persists_groups_and_destinations() {
         copy.id
     );
     assert_eq!(
-        std::path::Path::new(&engine.add(req("new.pdf")).await.unwrap().directory),
+        Path::new(&engine.add(req("new.pdf")).await.unwrap().directory),
         downloads.join("Documents")
     );
 }
 
 #[tokio::test]
-async fn relocated_container_retains_valid_custom_folders_after_rule_is_deleted() {
+async fn relocated_mobile_container_keeps_older_folders_and_organizes_new_files() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let downloads = root.join("Downloads");
-    std::fs::create_dir(&downloads).unwrap();
-    let engine = Engine::open_organized(root.join("state"), &downloads, true, None).unwrap();
+    fs::create_dir(&downloads).unwrap();
+    let state = root.join("state");
+    let engine = Engine::open_organized(state.clone(), &downloads, true, None).unwrap();
     engine.set_queue_held(true).unwrap();
-    engine
-        .set_folder_rules(vec![FolderRule {
-            by: MatchBy::Website,
-            pattern: "example.org".into(),
-            folder: "Research".into(),
-        }])
-        .unwrap();
-    let d = engine
-        .add(AddRequest {
-            url: "https://cdn.example.org/report.pdf".into(),
-            directory: downloads.to_string_lossy().into(),
-            file_name: None,
-            connections: None,
-        })
-        .await
-        .unwrap();
-    engine.set_folder_rules(vec![]).unwrap();
+    let request = |directory: &Path, name: &str| AddRequest {
+        url: format!("https://example.org/{name}"),
+        directory: directory.to_string_lossy().into_owned(),
+        file_name: None,
+        connections: None,
+    };
+    let history = [
+        ("notes.pdf", "Research"),
+        ("report.zip", "Archives"),
+        ("movie.mp4", "Videos"),
+        ("firmware.iso", "Disk images"),
+        ("app.apk", "Apps"),
+        ("model.bin", "Data"),
+        ("README", "Other"),
+    ];
+    let mut ids = Vec::new();
+    for (name, _) in history {
+        ids.push(engine.add(request(&downloads, name)).await.unwrap().id);
+    }
+    assert!(matches!(
+        engine
+            .import_to_directory(request(&root, "invalid.pdf"), None, None, false)
+            .await,
+        Err(Error::InvalidDirectory)
+    ));
     drop(engine);
+
+    // Model the paths persisted by older apps before the OS moved the container.
+    let journal = state.join("queue.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    for (index, (_, old)) in history.iter().enumerate() {
+        saved["downloads"][index]["download"]["directory"] = serde_json::json!(downloads.join(old));
+    }
+    fs::write(&journal, serde_json::to_vec(&saved).unwrap()).unwrap();
     let moved = root.join("new-downloads");
-    std::fs::rename(&downloads, &moved).unwrap();
-    let engine = Engine::open_organized(root.join("state"), &moved, true, None).unwrap();
+    fs::rename(&downloads, &moved).unwrap();
+    let engine = Engine::open_organized(state.clone(), &moved, true, None).unwrap();
+    for (id, (_, old)) in ids.iter().zip(history) {
+        assert_eq!(
+            Path::new(&engine.download(id).unwrap().directory),
+            moved.join(old)
+        );
+        assert!(!moved.join(old).exists());
+    }
+    let entry = engine.add(request(&moved, "new.zip")).await.unwrap();
+    assert_eq!(Path::new(&entry.directory), moved.join("Compressed"));
+    drop(engine);
+    let engine = Engine::open_organized(state, &moved, true, None).unwrap();
     assert_eq!(
-        std::path::Path::new(&engine.download(&d.id).unwrap().directory),
-        moved.join("Research")
+        engine.download(&entry.id).unwrap().directory,
+        entry.directory
     );
 }
 
 #[tokio::test]
-async fn a_rule_cannot_make_the_saved_queue_impossible_to_reopen() {
+async fn legacy_folder_file_is_ignored_and_left_untouched_even_if_corrupt() {
     let root = tempfile::tempdir().unwrap();
-    let engine = Engine::open(root.path().into()).unwrap();
-    let extension = |pattern: &str| FolderRule {
-        by: MatchBy::Extension,
-        pattern: pattern.into(),
-        folder: "Archives".into(),
-    };
-    engine.set_folder_rules(vec![extension(".zip")]).unwrap();
-    let result = engine.set_folder_rules(vec![extension(".zip"), extension("..zip")]);
-    drop(engine);
-    let engine = Engine::open(root.path().into()).unwrap();
-    assert!(matches!(result, Err(Error::InvalidFolderRule)));
-    assert_eq!(engine.folder_rules(), vec![extension("zip")]);
-    drop(engine);
-    // An earlier app could save a second, literal leading dot. Reloading
-    // must never strip it again and turn these into duplicate rules.
-    std::fs::write(
-        root.path().join("folder-rules.json"),
-        serde_json::to_vec(&[extension("zip"), extension(".zip")]).unwrap(),
-    )
-    .unwrap();
-    let engine = Engine::open(root.path().into()).unwrap();
-    let mut saved = engine.folder_rules();
-    assert_eq!(saved, vec![extension("zip"), extension(".zip")]);
-    saved.push(extension(".pdf"));
-    engine.set_folder_rules(saved).unwrap();
-    drop(engine);
-    let reopened = Engine::open(root.path().into()).unwrap();
-    assert_eq!(
-        reopened.folder_rules(),
-        vec![extension("zip"), extension(".zip"), extension("pdf")]
-    );
+    let dir = root.path().canonicalize().unwrap();
+    let state = dir.join("state");
+    fs::create_dir(&state).unwrap();
+    let legacy = state.join("folder-rules.json");
+    for data in [
+        r#"[{"by":"extension","pattern":"pdf","folder":"Reading"}]"#,
+        "{",
+    ] {
+        fs::write(&legacy, data).unwrap();
+        let engine = Engine::open_organized(state.clone(), &dir, false, None).unwrap();
+        engine.set_queue_held(true).unwrap();
+        let entry = engine
+            .add(AddRequest {
+                url: "https://example.org/site.zip".into(),
+                directory: dir.to_string_lossy().into_owned(),
+                file_name: Some("Report.PDF".into()),
+                connections: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(Path::new(&entry.directory), dir.join("Documents"));
+        assert!(!dir.join("Reading").exists());
+        assert_eq!(fs::read_to_string(&legacy).unwrap(), data);
+    }
+}
+
+#[tokio::test]
+async fn duplicate_archives_keep_their_full_extension_and_do_not_overwrite_existing_parts() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().canonicalize().unwrap();
+    let engine = Engine::open_organized(dir.join("state"), &dir, false, None).unwrap();
+    engine.set_queue_held(true).unwrap();
+    let folder = dir.join("Compressed");
+    fs::create_dir(&folder).unwrap();
+    for suffix in ["7z.001", "part02.rar", "tar.gz"] {
+        let name = format!("data.{suffix}");
+        let path = folder.join(&name);
+        fs::write(&path, b"original").unwrap();
+        for index in 1..=2 {
+            let entry = engine
+                .add(AddRequest {
+                    url: "https://example.org/download".into(),
+                    directory: dir.to_string_lossy().into_owned(),
+                    file_name: Some(name.clone()),
+                    connections: None,
+                })
+                .await
+                .unwrap();
+            assert_eq!(entry.file_name, format!("data ({index}).{suffix}"));
+            assert_eq!(file_folder(&entry.file_name), "Compressed");
+            assert_eq!(Path::new(&entry.directory), folder);
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -176,33 +234,43 @@ async fn concurrent_copies_keep_valid_names_even_near_the_filename_limit() {
 }
 
 #[tokio::test]
-async fn folder_rules_match_the_decoded_safe_name_when_a_link_has_no_preview() {
+async fn preview_and_admission_share_the_decoded_safe_url_name() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().canonicalize().unwrap();
     let engine = Engine::open_organized(dir.join("state"), &dir, false, None).unwrap();
     engine.set_queue_held(true).unwrap();
-    engine
-        .set_folder_rules(vec![FolderRule {
-            by: MatchBy::FileName,
-            pattern: "annual report".into(),
-            folder: "Research".into(),
-        }])
-        .unwrap();
     let req = |path: &str| AddRequest {
         url: format!("https://example.org/{path}"),
         directory: dir.to_string_lossy().into_owned(),
         file_name: None,
         connections: None,
     };
-    let entry = engine.add(req("Annual%20Report%2Epdf")).await.unwrap();
+    let entry = engine
+        .add(req("Annual%20Report%2Epdf?fake=.exe#movie.mkv"))
+        .await
+        .unwrap();
+    assert_eq!(
+        suggested_filename(&entry.url),
+        Some(entry.file_name.clone())
+    );
     assert_eq!(entry.file_name, "Annual Report.pdf");
-    assert_eq!(std::path::Path::new(&entry.directory), dir.join("Research"));
+    assert_eq!(Path::new(&entry.directory), dir.join("Documents"));
     let unsafe_name = engine.add(req("..%2Fescape.zip")).await.unwrap();
     assert_eq!(unsafe_name.file_name, "download");
+    assert_eq!(
+        suggested_filename(&unsafe_name.url).as_deref(),
+        Some("download")
+    );
+    assert_eq!(Path::new(&unsafe_name.directory), dir.join("General"));
+    assert_eq!(suggested_filename("file:///tmp/malicious.txt"), None);
+    assert_eq!(
+        suggested_filename("https://user:pass@example.org/d.pdf"),
+        None
+    );
 }
 
 #[tokio::test]
-async fn retransmitting_a_remote_request_keeps_its_original_folder_after_rules_change() {
+async fn retransmitting_a_remote_request_keeps_its_original_custom_folder() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().canonicalize().unwrap();
     let state = dir.join("state");
@@ -219,27 +287,27 @@ async fn retransmitting_a_remote_request_keeps_its_original_folder_after_rules_c
         .add_remote(request.clone(), 10, 0, "phone", "one")
         .await
         .unwrap();
-    engine
-        .set_folder_rules(vec![FolderRule {
-            by: MatchBy::Extension,
-            pattern: "txt".into(),
-            folder: "Reading".into(),
-        }])
-        .unwrap();
     drop(engine);
+    let journal = state.join("queue.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    saved["downloads"][0]["download"]["directory"] = serde_json::json!(dir.join("Reading"));
+    fs::write(&journal, serde_json::to_vec(&saved).unwrap()).unwrap();
+    fs::remove_dir(dir.join("Documents")).unwrap();
     let engine = open();
     let replay = engine
         .add_remote(request.clone(), 10, 0, "phone", "one")
         .await
         .unwrap();
     assert_eq!(original.id, replay.id);
-    assert_eq!(original.directory, replay.directory);
+    assert_eq!(Path::new(&replay.directory), dir.join("Reading"));
     assert!(!dir.join("Reading").exists());
+    assert!(!dir.join("Documents").exists());
     let new = engine
         .add_remote(request, 10, 0, "phone", "two")
         .await
         .unwrap();
-    assert_eq!(std::path::Path::new(&new.directory), dir.join("Reading"));
+    assert_eq!(Path::new(&new.directory), dir.join("Documents"));
 }
 
 #[tokio::test]
@@ -251,7 +319,7 @@ async fn replay_of_a_legacy_remote_link_uses_its_original_encoded_name() {
     let engine = open();
     engine.set_queue_held(true).unwrap();
     let other = dir.join("Other");
-    std::fs::create_dir(&other).unwrap();
+    fs::create_dir(&other).unwrap();
     let request = AddRequest {
         url: "https://example.org/Report%2Epdf".into(),
         directory: dir.to_string_lossy().into_owned(),
@@ -274,11 +342,11 @@ async fn replay_of_a_legacy_remote_link_uses_its_original_encoded_name() {
     // omitted the routing mode. Preserve the second, explicit destination.
     let journal = state.join("queue.json");
     let mut saved: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
     let old = &mut saved["downloads"][0];
     old["remote"].as_object_mut().unwrap().remove("organized");
     old["download"]["fileName"] = "Report%2Epdf".into();
-    std::fs::write(&journal, serde_json::to_vec(&saved).unwrap()).unwrap();
+    fs::write(&journal, serde_json::to_vec(&saved).unwrap()).unwrap();
 
     let engine = open();
     let replay = engine
@@ -300,5 +368,5 @@ async fn replay_of_a_legacy_remote_link_uses_its_original_encoded_name() {
         .await
         .unwrap();
     assert_eq!(new.file_name, "Report.pdf");
-    assert_eq!(std::path::Path::new(&new.directory), dir.join("Documents"));
+    assert_eq!(Path::new(&new.directory), dir.join("Documents"));
 }

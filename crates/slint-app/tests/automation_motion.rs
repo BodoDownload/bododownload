@@ -1,7 +1,7 @@
 //! Run through the production sheet layer with a deterministic frame clock.
 //! Regressions here are also caught by the development verification workflow.
 #![cfg(debug_assertions)]
-use bododownload_slint::{App, Candidate, Flow, Peer, Rule, Session, Setting};
+use bododownload_slint::{App, Candidate, Flow, Peer, Session, Setting};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -33,7 +33,7 @@ fn new_sheets_keep_content_and_move_continuously_until_dismissed() {
         received: "6 MB of 12 MB received".into(),
         request_mode: "Parallel ranges".into(),
         host: "assets.studio".into(),
-        location: "Archives".into(),
+        location: "Compressed".into(),
         ..Default::default()
     });
     let flow = app.global::<Flow>();
@@ -49,15 +49,6 @@ fn new_sheets_keep_content_and_move_continuously_until_dismissed() {
             .unwrap_or_else(|| panic!("missing {label}"));
         item.absolute_position().y + item.size().height / 2.
     };
-    s.set_rules(
-        [Rule {
-            kind: 1,
-            pattern: "pdf".into(),
-            folder: "Reading".into(),
-        }]
-        .as_slice()
-        .into(),
-    );
     s.set_targets(
         [Peer {
             name: "Office PC".into(),
@@ -94,7 +85,6 @@ fn new_sheets_keep_content_and_move_continuously_until_dismissed() {
         frame(600);
         for (kind, caption, panel) in [
             (Setting::Schedule, "Download hours", "Settings"),
-            (Setting::Rules, "Folder rules", "Settings"),
             (Setting::Handoff, "Continue on…", "Details"),
             (Setting::Review, "Review links", ""),
             (Setting::Duplicate, "Already added", "New download"),

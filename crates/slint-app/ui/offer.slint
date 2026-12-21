@@ -2,7 +2,7 @@ import { ContentScroll } from "motion.slint";
 import { Flow, Icons } from "flow.slint";
 import { Session } from "state.slint";
 import { FileConnections } from "settings-controls.slint";
-import { Label, Pill, Action, Tile, Field } from "controls.slint";
+import { Label, DestinationField, Pill, Action, Tile, Field } from "controls.slint";
 
 export component BrowserOffer inherits Rectangle {
     background: Flow.t.bg;
@@ -40,8 +40,8 @@ export component BrowserOffer inherits Rectangle {
             }
             if root.open: Rectangle {
                 y: file.y + 76px; height: 68px;
-                Label { x: 0; y: 0; text: "Destination"; color: Flow.t.secondary; font-size: 13px; font-weight: 600; }
-                Field { y: 24px; x: 0; width: parent.width - 106px; value <=> Session.destination; hint: "Download folder"; }
+                Label { x: 0; y: 0; text: Session.destination-label; color: Flow.t.secondary; font-size: 13px; font-weight: 600; }
+                DestinationField { x: 0; y: 24px; width: parent.width - 106px; }
                 Action { x: parent.width - 98px; y: 24px; width: 98px; height: 44px; icon: Icons.folder;
                     base: Flow.fill; caption: "Browse"; enabled: !Session.busy; clicked => { Session.browser("browse"); } }
             }

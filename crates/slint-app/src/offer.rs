@@ -7,7 +7,6 @@ use crate::{
 use bododownload_engine::{AddRequest, Engine};
 use slint::{CloseRequestResponse, ComponentHandle, LogicalSize};
 use std::{
-    path::Path,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -16,6 +15,7 @@ pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slin
     let card = App::new()?;
     let s = card.global::<Session>();
     s.set_compact(true);
+    projection::connect_folders(&s);
     let weak = card.as_weak();
     card.window().on_close_requested(move || {
         if let Some(card) = weak.upgrade() {
@@ -68,6 +68,7 @@ pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slin
                         return;
                     }
                     s.set_destination(dir.to_string_lossy().into_owned().into());
+                    s.set_exact_folder(true);
                 }
                 s.set_busy(false);
             }
@@ -79,14 +80,6 @@ pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slin
 
 fn resize(card: &App) {
     let s = card.global::<Session>();
-    s.set_folder_name(
-        Path::new(s.get_destination().as_str())
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned()
-            .into(),
-    );
     card.window().set_size(LogicalSize::new(
         420.,
         if s.get_more_options() { 644. } else { 330. },
@@ -123,16 +116,18 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
         s.invoke_clear_notice();
         s.set_more_options(false);
         s.set_destination(owner.get_default_dir());
+        s.set_exact_folder(false);
         s.set_streams(owner.get_connections());
         s.set_offer_id(offer.offer_id.unwrap_or_default().into());
         s.set_offer_url(offer.url.into());
         let name = offer.file_name.unwrap_or_default();
-        s.set_preview_kind(projection::kind(&name).into());
-        s.set_preview_name(if name.is_empty() {
-            "Download".into()
+        let preview = if name.trim().is_empty() {
+            bododownload_engine::suggested_filename(&s.get_offer_url()).unwrap_or_default()
         } else {
-            name.clone().into()
-        });
+            name.clone()
+        };
+        s.set_preview_kind(projection::kind(&preview).into());
+        s.set_preview_name(preview.into());
         s.set_filename(name.into());
         s.set_from_browser(offer.captured);
         s.set_offer_size(
@@ -170,6 +165,7 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
 fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy: bool) {
     let s = card.global::<Session>();
     let id = s.get_offer_id().to_string();
+    let exact = s.get_exact_folder();
     let req = AddRequest {
         url: String::new(),
         directory: s.get_destination().to_string(),
@@ -184,20 +180,42 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
     tokio::spawn(async move {
         let _admission = inbox.admission.lock().await;
         let result = if let Some(offer) = inbox.claim(&id) {
-            let req = AddRequest {
+            let mut req = AddRequest {
                 url: offer.url.clone(),
                 ..req
             };
-            match engine
-                .import(req, offer.total_bytes, None, allow_copy)
-                .await
-            {
-                Ok(item) => Ok(acknowledge_transfer(&engine, &item.id, &offer)
+            // A captured download already has a file name. A context menu
+            // offer may have only a URL. Reserve time for browser fallback.
+            if req.file_name.is_none() {
+                req.file_name = offer.file_name.clone().filter(|n| !n.trim().is_empty());
+            }
+            if req.file_name.is_none() {
+                use std::time::Duration;
+                let budget = offer
+                    .remaining()
+                    .saturating_sub(Duration::from_secs(2))
+                    .min(Duration::from_secs(3));
+                if !budget.is_zero() {
+                    req.file_name =
+                        tokio::time::timeout(budget, crate::links::probe_name(&engine, &req.url))
+                            .await
+                            .unwrap_or_default();
+                }
+            }
+            if !offer.is_live() {
+                let _ = offer.finish("declined");
+                Ok(false)
+            } else {
+                match crate::links::import(&engine, req, exact, offer.total_bytes, None, allow_copy)
                     .await
-                    .is_some()),
-                Err(e) => {
-                    inbox.restore(&offer);
-                    Err(e)
+                {
+                    Ok(item) => Ok(acknowledge_transfer(&engine, &item.id, &offer)
+                        .await
+                        .is_some()),
+                    Err(e) => {
+                        inbox.restore(&offer);
+                        Err(e)
+                    }
                 }
             }
         } else {

@@ -266,23 +266,6 @@ impl Store {
         )
     }
 
-    pub(crate) fn load_rules(&self) -> Result<Vec<crate::FolderRule>> {
-        match File::open(self.directory.join("folder-rules.json")) {
-            Ok(file) => {
-                let mut rules =
-                    serde_json::from_reader::<_, Vec<crate::FolderRule>>(BufReader::new(file))?;
-                crate::folders::validate(&mut rules, |_| true)?;
-                Ok(rules)
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(e) => Err(e.into()),
-        }
-    }
-
-    pub(crate) fn save_rules(&self, rules: &[crate::FolderRule]) -> Result<()> {
-        self.save_json("folder-rules.json", &rules)
-    }
-
     pub(crate) fn load_settings(&self) -> Result<Settings> {
         match File::open(self.directory.join("settings.json")) {
             Ok(file) => serde_json::from_reader::<_, Settings>(BufReader::new(file))?.validate(),

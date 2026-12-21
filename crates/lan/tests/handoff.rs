@@ -215,7 +215,7 @@ async fn paired_computer_fetches_only_the_gap_and_leaves_the_phone_paused() {
     let path = computer.completed_file(&remote.id).unwrap();
     assert_eq!(
         path.parent().unwrap(),
-        destination.canonicalize().unwrap().join("Archives")
+        destination.canonicalize().unwrap().join("Compressed")
     );
     assert!(std::fs::read(path).unwrap() == contents(0, SIZE));
     fixture.abort();

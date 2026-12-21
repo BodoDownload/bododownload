@@ -18,8 +18,8 @@ use serde::de::DeserializeOwned;
 
 use crate::{
     is_local_address, ApiError, CopyQuery, KnownCopy, LanError, PairRequest, PairResponse,
-    PairedDevice, PairingInvite, RemoteDownload, RemoteRequest, SizeRequest, SizeResponse,
-    SpaceStatus,
+    PairedDevice, PairingInvite, RemoteDownload, RemoteProbe, RemoteRequest, SizeRequest,
+    SpaceStatus, SUGGEST_FILENAME,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -132,15 +132,22 @@ impl Client {
         send_json(self.request(Method::GET, "/v1/status")).await
     }
 
+    fn probe_request(&self, url: &str) -> RequestBuilder {
+        self.request(Method::POST, "/v1/downloads/size")
+            .json(&SizeRequest {
+                url: url.to_owned(),
+            })
+    }
+
     pub async fn probe_size(&self, url: &str) -> Result<Option<u64>, LanError> {
-        let response: SizeResponse = send_json(
-            self.request(Method::POST, "/v1/downloads/size")
-                .json(&SizeRequest {
-                    url: url.to_owned(),
-                }),
-        )
-        .await?;
+        let response: RemoteProbe = send_json(self.probe_request(url)).await?;
         Ok(response.size_bytes)
+    }
+
+    /// Ask the receiver for both values from its single origin request.
+    /// Older receivers ignore the hint and choose a filename from the URL.
+    pub async fn probe_download(&self, url: &str) -> Result<RemoteProbe, LanError> {
+        send_json(self.probe_request(url).header(SUGGEST_FILENAME, "1")).await
     }
 
     pub async fn submit(&self, request: RemoteRequest) -> Result<RemoteDownload, LanError> {
@@ -453,6 +460,15 @@ mod tests {
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
+
+    #[test]
+    fn legacy_size_responses_need_no_filename_and_roundtrip_unchanged() {
+        let legacy = serde_json::json!({"sizeBytes": 42});
+        let probe: RemoteProbe = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(probe.size_bytes, Some(42));
+        assert_eq!(probe.file_name, None);
+        assert_eq!(serde_json::to_value(probe).unwrap(), legacy);
+    }
 
     #[test]
     fn checks_exact_certificate_and_ip_subject_alt_name() {

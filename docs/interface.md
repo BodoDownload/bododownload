@@ -97,7 +97,7 @@ Choose **Unlimited** to remove the speed limit. The engine defaults to eight con
 
 **Appearance** offers Mode (Auto, Light, or Dark) and Theme. **Integrations** includes browser setup on supported desktop builds and device pairing, receiving, and the desktop destination for received files.
 
-Desktop saves to `Downloads/BodoDownload/<type>` by default and respects custom destinations.
+New downloads use the filename extension to choose Compressed, Documents, Images, Music, Programs, Video or General. The add form previews that category and updates it when the filename changes. Desktop saves to `Downloads/BodoDownload/<category>` by default. Choosing a folder saves directly there. Ready filters by file type even for files saved elsewhere.
 
 ## Platform behavior and accessibility
 

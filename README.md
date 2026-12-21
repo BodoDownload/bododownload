@@ -25,11 +25,15 @@ Paste up to 100 HTTP or HTTPS links separated by spaces or newlines. **Review li
 
 For one repeated link, open the existing file, resume the paused download or show its details. **Download again** creates a separate copy. The original stays in place.
 
+## Where downloads go
+
+BodoDownload sorts new files by extension. ZIP and split archives go to **Compressed**, PDFs to **Documents**, songs to **Music**, installers to **Programs**, movies to **Video** and pictures to **Images**. Other files go to **General**. The filters in **Ready** use the same categories.
+
+On desktop the default is `Downloads/BodoDownload/<category>`. Choose a folder to save directly there. Earlier downloads and queued files keep their original locations. Old website and filename rules no longer affect new downloads.
+
 ## Automation
 
 In **Settings → Automation**, choose **Download hours** for a local time window, Wi-Fi only or external power. Enter two 24-hour times for a custom window. An end time earlier than the start crosses midnight. All selected conditions must be met. An unknown power or Wi-Fi reading keeps a restricted download waiting. The app must be running to observe changes. See [iPhone background transfers](docs/ios.md) for system-managed downloads.
-
-In **Folder rules**, add a website (including its subdomains), extension or part of a filename and a single subfolder name. Rules match from top to bottom. The first match takes precedence over the automatic file type. An explicitly selected destination takes precedence over all rules. Editing a rule leaves existing items alone.
 
 Interrupted network transfers retry automatically with increasing delays. Reconnecting can trigger an earlier retry. Manual pauses, expired links, storage errors and checksum failures need your attention. When a server supplies a supported whole-file SHA-256 or SHA-512 digest, BodoDownload checks it before publishing the file.
 

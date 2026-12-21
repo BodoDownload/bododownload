@@ -83,10 +83,15 @@ pub(crate) struct SizeRequest {
     pub url: String,
 }
 
+// A header leaves the strict v1 request body unchanged for older receivers.
+const SUGGEST_FILENAME: &str = "x-bodo-suggest-filename";
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SizeResponse {
+pub struct RemoteProbe {
     pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

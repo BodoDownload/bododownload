@@ -1,7 +1,7 @@
 //! Capture the same sample data as the Svelte app, without touching the installed queue.
 use bododownload_engine::{Download, Settings};
 use bododownload_slint::{
-    projection::{project, View},
+    projection::{self, project, View},
     App, Flow, Session, Setting,
 };
 use slint::{ComponentHandle, LogicalSize, Timer};
@@ -31,6 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let s = app.global::<Session>();
     let flow = app.global::<Flow>();
     s.set_sample(true);
+    projection::connect_folders(&s);
     s.set_mobile_storage(phone && !motion);
     s.set_browser_enabled(!s.get_mobile_storage());
     s.set_browsers("Works with Chrome and Opera GX".into());
@@ -62,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.set_receiving(true);
     }
     s.set_connections(8);
-    s.set_default_dir("~/Downloads".into());
+    s.set_default_dir("~/Downloads/BodoDownload".into());
     flow.set_appearance(
         if screen.contains("dark") {
             "dark"
@@ -131,12 +132,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     if screen.contains("add") {
+        if screen.contains("category") {
+            s.set_link("https://example.com/guide.pdf".into());
+        }
         s.invoke_options();
     }
     if screen.contains("browser") {
         s.set_compact(true);
-        s.set_folder_name("Downloads".into());
-        s.set_destination("~/Downloads".into());
+        s.set_destination(s.get_default_dir());
         s.set_preview_kind("Archive".into());
         s.set_streams(8);
         s.set_more_options(screen.contains("expanded"));

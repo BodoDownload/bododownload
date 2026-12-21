@@ -1,7 +1,7 @@
 //! Observe the actual default route, external power and local wall clock.
 //! Sampling on a worker keeps filesystem and platform calls off the UI thread.
 use crate::{App, Session};
-use bododownload_engine::{Conditions, Engine, FolderRule, MatchBy, TransferPolicy};
+use bododownload_engine::{Conditions, Engine, TransferPolicy};
 use chrono::Timelike;
 use slint::ComponentHandle;
 use std::time::Duration;
@@ -143,70 +143,10 @@ fn show_policy(s: &Session, p: TransferPolicy) {
     s.set_plugged(p.charging_only);
 }
 
-fn show_rules(s: &Session, rules: Vec<FolderRule>) {
-    let rows = rules
-        .into_iter()
-        .map(|r| crate::Rule {
-            kind: match r.by {
-                MatchBy::Website => 0,
-                MatchBy::Extension => 1,
-                MatchBy::FileName => 2,
-            },
-            pattern: r.pattern.into(),
-            folder: r.folder.into(),
-        })
-        .collect::<Vec<_>>();
-    s.set_rules(std::rc::Rc::new(slint::VecModel::from(rows)).into());
-}
-
 pub fn connect(app: &App, engine: Engine, native: bool) {
     let s = app.global::<Session>();
     show_policy(&s, engine.transfer_policy());
-    show_rules(&s, engine.folder_rules());
     s.on_valid_hours(|a, b| bounds(&a, &b).is_some());
-    let worker = engine.clone();
-    let ui = app.as_weak();
-    s.on_save_rule(move |kind, pattern, folder, remove| {
-        let Some(app) = ui.upgrade() else {
-            return;
-        };
-        let s = app.global::<Session>();
-        if s.get_editing_rule() {
-            return;
-        }
-        s.set_editing_rule(true);
-        s.set_rule_error("".into());
-        let engine = worker.clone();
-        let ui = ui.clone();
-        tokio::task::spawn_blocking(move || {
-            let mut rules = engine.folder_rules();
-            if remove >= 0 {
-                if (remove as usize) < rules.len() {
-                    rules.remove(remove as usize);
-                }
-            } else {
-                rules.push(FolderRule {
-                    by: match kind {
-                        1 => MatchBy::Extension,
-                        2 => MatchBy::FileName,
-                        _ => MatchBy::Website,
-                    },
-                    pattern: pattern.into(),
-                    folder: folder.into(),
-                });
-            }
-            let result = engine.set_folder_rules(rules);
-            let current = engine.folder_rules();
-            let _ = ui.upgrade_in_event_loop(move |app| {
-                let s = app.global::<Session>();
-                s.set_editing_rule(false);
-                match result {
-                    Ok(()) => show_rules(&s, current),
-                    Err(e) => s.set_rule_error(e.to_string().into()),
-                }
-            });
-        });
-    });
     #[cfg(target_os = "android")]
     let sample = {
         let get = crate::android::condition_reader();

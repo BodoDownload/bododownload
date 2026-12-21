@@ -13,14 +13,13 @@ export struct ProgressSegment { id: string, kind: string, state: string, weight:
 export struct Section {
     name: string, count: int, top: float, phone-top: float, selected: bool,
 }
-export struct Filter { kind: string, count: int, selected: bool }
+export struct Filter { category: string, kind: string, count: int, selected: bool }
 export struct Command { key: string, label: string, shortcut: string }
-export struct Rule { kind: int, pattern: string, folder: string }
 export struct Candidate { title: string, note: string, checked: bool }
-export struct Pending {id: string, url: string, host: string, error: string, directory: string, streams: int, batch: string, allow-copy: bool}
+export struct Pending {id: string, url: string, host: string, error: string, directory: string, exact: bool, streams: int, batch: string, allow-copy: bool}
 export struct Peer { id: string, name: string, address: string, outgoing: bool, phone: bool, mutual: bool, available: string, problem: string }
 export struct Sent { id: string, title: string, note: string, percent: float }
-export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, download-on, sort-by, schedule, rules, handoff, review, duplicate }
+export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, download-on, sort-by, schedule, handoff, review, duplicate }
 
 export struct Notice { id: int, message: string, undo: bool, in-panel: bool }
 
@@ -65,7 +64,16 @@ export global Session {
     callback browser(string);
     in-out property <bool> compact;
     in-out property <bool> more-options;
-    in-out property <string> folder-name;
+    pure callback category-for(string, string) -> string;
+    pure callback directory-name(string) -> string;
+    in-out property <bool> exact-folder;
+    out property <string> suggested-category: root.exact-folder ? "" :
+        root.category-for(root.filename != "" ? root.filename : root.preview-name,
+                          root.compact ? root.offer-url : root.link);
+    out property <string> destination-label: root.suggested-category == "" ? "Destination" :
+        "Destination · " + root.suggested-category;
+    out property <string> folder-name: root.suggested-category != "" ?
+        root.suggested-category : root.directory-name(root.destination);
     in-out property <bool> accepting;
     callback stop-notifications();
     in-out property <string> browsers;
@@ -283,10 +291,6 @@ export global Session {
     in-out property <bool> wifi-only;
     in-out property <bool> plugged;
     in-out property <string> waiting;
-    in-out property <[Rule]> rules;
-    in-out property <bool> editing-rule;
-    in-out property <string> rule-error;
-    callback save-rule(int,string,string,int);
     callback schedule(string,string,bool,bool);
     pure callback valid-hours(string,string) -> bool;
     in-out property <[Candidate]> candidates;
@@ -333,6 +337,7 @@ export global Session {
         root.target = "";
         root.target-name = "";
         root.request-id = root.new-id();
+        root.exact-folder = false;
         root.destination = root.default-dir;
         root.streams = root.connections;
         root.filename = "";

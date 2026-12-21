@@ -186,6 +186,44 @@ async fn download(engine: &Engine, dir: &TempDir, url: &str, size: Option<u64>) 
 }
 
 #[tokio::test]
+async fn automatic_storage_uses_the_safe_preview_name_instead_of_the_url_extension() {
+    const NAME: &str = "206 Partial Content\r\nContent-Range: bytes 0-0/3\r\nETag: \"v1\"\r\n\
+        Content-Disposition: attachment; filename*=UTF-8''Annual%20Report%2Epdf\r\nContent-Length: 1\r\n\r\na";
+    let (base, server) = origin(vec![("/link.zip", "0-0", NAME), ("/link.zip", "0-2", BODY)]).await;
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let engine = Engine::open_organized(root.join("state"), &root, false, None).unwrap();
+    let url = format!("{base}/link.zip");
+    let probe = engine.probe_link(&url).await.unwrap();
+    let mut events = engine.transfer_events();
+    let item = engine
+        .import(
+            AddRequest {
+                url,
+                directory: root.to_string_lossy().into_owned(),
+                file_name: Some(probe.file_name),
+                connections: None,
+            },
+            None,
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(4), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.id, item.id);
+    assert_eq!(event.state, DownloadState::Completed);
+    let path = engine.completed_file(&item.id).unwrap();
+    assert_eq!(path, root.join("Documents/Annual Report.pdf"));
+    assert_eq!(std::fs::read(path).unwrap(), b"abc");
+    assert!(!root.join("Compressed").exists());
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn verified_preview_skips_exactly_one_redundant_probe() {
     let (base, server) = origin(vec![
         ("/file", "0-0", PREVIEW),

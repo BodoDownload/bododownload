@@ -42,7 +42,6 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
     s.invoke_dismiss();
     assert_eq!(s.get_pending().row_count(), 0);
     s.invoke_schedule("22:00".into(), "07:00".into(), true, false);
-    s.invoke_save_rule(1, "PDF".into(), "Reading".into(), -1);
     let timer = Timer::default();
     let start = Instant::now();
     let mut stage = 0;
@@ -53,15 +52,34 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
         let s = app.global::<Session>();
         assert!(
             start.elapsed() < Duration::from_secs(12),
-            "stage {stage} failed: {} {}",
-            s.get_message(),
-            s.get_rule_error()
+            "stage {stage} failed: {}",
+            s.get_message()
         );
         match stage {
-            0 if s.get_rules().row_count() == 1 && !s.get_waiting().is_empty() => {
+            0 if !s.get_waiting().is_empty() => {
+                // The sheet previews the same folder the engine assigns. A
+                // manual name wins, and a new form resets an exact folder.
+                s.set_link("https://example.invalid/manual%2EPDF?file=fake.exe".into());
+                s.invoke_options();
+                assert_eq!(s.get_suggested_category(), "Documents");
+                s.set_filename("setup.MSI".into());
+                assert_eq!(s.get_suggested_category(), "Programs");
+                s.set_exact_folder(true);
+                assert_eq!(s.get_suggested_category(), "");
+                s.invoke_dismiss();
+                s.invoke_options();
+                assert_eq!(s.get_suggested_category(), "Documents");
+                s.invoke_dismiss();
                 s.set_link(
                     (1..=20)
-                        .map(|i| format!("https://example.invalid/{i}.pdf\n"))
+                        .map(|i| {
+                            let ext = match i % 3 {
+                                0 => "zip",
+                                1 => "pdf",
+                                _ => "mp3",
+                            };
+                            format!("https://example.invalid/{i}.{ext}\n")
+                        })
                         .collect::<String>()
                         .into(),
                 );
@@ -130,6 +148,10 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
                 stage = 5;
             }
             5 if !s.get_busy() && !s.get_opened() => {
+                // Quit is queued. A repeated tick while the removal is being
+                // committed must not delete a second download.
+                stage = 6;
+                assert_eq!(s.get_total(), 22);
                 assert_eq!(s.get_link(), "https://example.invalid/next.pdf");
                 let renewed = s.get_detail().id;
                 let id = s.get_rows().iter().find(|d| d.id != renewed).unwrap().id;
@@ -158,13 +180,18 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
     .unwrap();
     assert_eq!(queue.transfer_policy().start_minute, Some(1320));
     assert!(queue.transfer_policy().wifi_only);
-    assert_eq!(queue.folder_rules().len(), 1);
     assert_eq!(queue.list().len(), 21, "quit resurrected a removed file");
     assert!(queue
         .existing("https://example.invalid/replaced.pdf")
         .is_some());
-    assert!(queue
-        .list()
-        .iter()
-        .all(|d| std::path::Path::new(&d.directory).ends_with("Reading")));
+    let base = downloads.join("BodoDownload").canonicalize().unwrap();
+    for item in queue.list() {
+        let folder = match item.file_name.rsplit_once('.').unwrap().1 {
+            "pdf" => "Documents",
+            "zip" => "Compressed",
+            "mp3" => "Music",
+            ext => panic!("unexpected extension {ext}"),
+        };
+        assert_eq!(std::path::Path::new(&item.directory), base.join(folder));
+    }
 }

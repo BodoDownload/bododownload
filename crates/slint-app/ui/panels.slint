@@ -1,7 +1,7 @@
 import { ContentScroll, Motion, Reveal } from "motion.slint";
 import { Flow, Icons, Outlines, Curves } from "flow.slint";
 import { Session, Setting } from "state.slint";
-import { Action, Label, Field, Pill, Tile, Filename, FormCheckbox } from "controls.slint";
+import { Action, Label, Field, DestinationField, Pill, Tile, Filename, FormCheckbox } from "controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
 import { SettingsStyle, PickerRow, FileConnections } from "settings-controls.slint";
 import { PairDevice, RemovePeer } from "devices.slint";
@@ -64,15 +64,17 @@ component NewDownload inherits Rectangle {
     }
     if !refresh && Session.target == "" && !Session.mobile-storage: Rectangle {
         y: root.destination-y; height: 68px;
-        FormLabel { y: 0; text: "Destination"; }
-        Field { x: 0; y: 24px; width: parent.width - 108px; value <=> Session.destination; hint: "Download folder"; }
+        FormLabel { y: 0; width: parent.width; text: Session.destination-label; }
+        DestinationField { x: 0; y: 24px; width: parent.width - 108px; }
         Action { x: parent.width - 100px; y: 24px; width: 100px; height: 44px;
             base: Flow.fill; caption: "Browse"; icon: Icons.folder; clicked => { Session.act("browse",""); } }
     }
     if !refresh && Session.target == "" && Session.mobile-storage: Rectangle {
         y: root.destination-y; height: 100px;
         FormLabel { y: 0; text: "Destination"; }
-        Label { x: 0; y: 22px; text: Session.ios ? "Files / BodoDownload" : "Downloads / BodoDownload"; font-weight: 600; }
+        Label { x: 0; y: 22px; width: parent.width; font-weight: 600;
+            text: (Session.ios ? "Files / BodoDownload" : "Downloads / BodoDownload") +
+                (Session.suggested-category != "" ? " / " + Session.suggested-category : ""); }
         Label { x: 0; y: 46px; width: parent.width; height: 52px; vertical-alignment: top;
             text: (Session.ios ? "Keep BodoDownload open during transfers. " : "") + "Files are saved automatically by type.";
             font-size: 12.5px; wrap: word-wrap; color: Flow.t.mute; }

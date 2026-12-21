@@ -152,6 +152,7 @@ struct Network {
     downloads: PathBuf,
     receiver: Mutex<Option<Host>>,
     jobs: Mutex<Vec<Job>>,
+    unresolved: Mutex<Option<Submission>>,
     ui: slint::Weak<App>,
 }
 fn save(path: &Path, value: &impl Serialize) -> Result<()> {
@@ -380,27 +381,36 @@ impl Network {
             Ok(Err(error)) => Err(error),
         }
     }
-    async fn send(&self, peer: &str, url: String, file: String, request_id: String) -> Result<()> {
+    async fn send(&self, draft: &Draft) -> Result<()> {
+        let peer = draft.target.as_str();
         let devices = self.registry.list()?;
         let device = devices
             .iter()
             .find(|d| d.id == peer)
             .ok_or("Select a paired device.")?;
         let (client, _) = self.connected(peer).await?;
-        let size_bytes = client
-            .probe_size(&url)
-            .await?
-            .filter(|n| *n > 0)
-            .ok_or("The server did not return a size. Download on this device instead.")?;
-        let last = client
-            .submit(RemoteRequest {
-                request_id,
-                url,
-                file_name: (!file.trim().is_empty()).then(|| file.trim().to_owned()),
-                size_bytes,
-            })
-            .await?;
-        self.track(peer, device.name.clone(), last).await
+        // A timeout can follow a successful admission. Replay the exact same
+        // name and size even if the origin has since rotated them.
+        let mut unresolved = self.unresolved.lock().await;
+        let submission = match unresolved.take().filter(|p| p.draft == draft.fingerprint()) {
+            Some(previous) => previous,
+            None => draft.resolve(&client).await?,
+        };
+        let request = RemoteRequest {
+            request_id: draft.key.clone(),
+            url: draft.link.clone(),
+            file_name: submission.file_name.clone(),
+            size_bytes: submission.size_bytes,
+        };
+        let result = match client.submit(request).await {
+            Ok(last) => self.track(peer, device.name.clone(), last).await,
+            Err(e @ bododownload_lan::LanError::Remote(_)) => return Err(e.into()),
+            Err(e) => Err(e.into()),
+        };
+        if result.is_err() && self.registry.paired(peer).is_ok() {
+            *unresolved = Some(submission);
+        }
+        result
     }
     async fn handoff(&self, peer: &str, id: &str) -> Result<()> {
         self.connected(peer).await?;
@@ -722,7 +732,13 @@ fn show(s: &Session, (devices, incoming, jobs, enabled, folder): View) {
         .collect();
     crate::models::update(s.get_sent(), sent, |a, b| a.id == b.id, |m| s.set_sent(m));
 }
-#[derive(PartialEq)]
+struct Submission {
+    draft: u64,
+    file_name: Option<String>,
+    size_bytes: u64,
+}
+
+#[derive(PartialEq, Hash)]
 struct Draft {
     link: String,
     name: String,
@@ -731,6 +747,34 @@ struct Draft {
 }
 
 impl Draft {
+    // Match one in-memory retry without retaining a potentially signed URL.
+    fn fingerprint(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        self.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    async fn resolve(&self, client: &bododownload_lan::Client) -> Result<Submission> {
+        let (size, file_name) = if self.name.is_empty() {
+            let probe = client.probe_download(&self.link).await?;
+            (probe.size_bytes, probe.file_name)
+        } else {
+            (
+                client.probe_size(&self.link).await?,
+                Some(self.name.clone()),
+            )
+        };
+        let size_bytes = size
+            .filter(|n| *n > 0)
+            .ok_or("The server did not return a size. Download on this device instead.")?;
+        Ok(Submission {
+            draft: self.fingerprint(),
+            file_name,
+            size_bytes,
+        })
+    }
+
     fn read(s: &Session) -> Self {
         Self {
             link: s.get_link().trim().to_owned(),
@@ -766,6 +810,7 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
         downloads,
         receiver: Mutex::new(None),
         jobs: Mutex::new(jobs),
+        unresolved: Mutex::new(None),
         ui: app.as_weak(),
     });
     let s = app.global::<Session>();
@@ -836,14 +881,7 @@ pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {
         let net = net.clone();
         tokio::spawn(async move {
             let result = if cmd == "send" {
-                net.send(
-                    &id,
-                    submitted.link.clone(),
-                    submitted.name.clone(),
-                    submitted.key.clone(),
-                )
-                .await
-                .map(|()| String::new())
+                net.send(&submitted).await.map(|()| String::new())
             } else if cmd == "continue" {
                 net.handoff(&id, &detail).await.map(|()| String::new())
             } else {

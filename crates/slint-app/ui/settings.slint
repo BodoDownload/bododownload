@@ -1,4 +1,4 @@
-import { Rules, Schedule, Handoff, Review } from "automation.slint";
+import { Schedule, Handoff, Review } from "automation.slint";
 import { ContentScroll, SheetLayer } from "motion.slint";
 import { Flow, Icons, Outlines } from "flow.slint";
 import { Session, Setting } from "state.slint";
@@ -37,8 +37,6 @@ export component Settings inherits VerticalLayout {
         SettingRow { kind: schedule; icon: Outlines.clock; divider: false;
             value: Session.hours-start != "" ? Session.hours-start + " – " + Session.hours-end :
                 Session.wifi-only && Session.plugged ? "Wi-Fi + power" : Session.wifi-only ? "Wi-Fi only" : Session.plugged ? "Plugged in" : "Any time"; }
-        SettingRow { kind: rules; icon: Outlines.folder;
-            value: Session.rules.length == 0 ? "By file type" : Session.rules.length == 1 ? "1 rule" : Session.rules.length + " rules"; }
     }
 }
 
@@ -247,7 +245,6 @@ export component SettingsSheet inherits SheetLayer {
                 if root.visible && root.kind == Setting.theme: ThemePicker {}
                 if root.visible && root.kind == Setting.browser: BrowserExtension {}
                 if root.visible && root.kind == Setting.devices: Devices {}
-                if root.visible && root.kind == Setting.rules: Rules {}
                 if root.visible && root.kind == Setting.schedule: Schedule {}
                 if root.visible && root.kind == Setting.handoff: Handoff {}
                 if root.visible && (root.kind == Setting.review || root.kind == Setting.duplicate): Review {

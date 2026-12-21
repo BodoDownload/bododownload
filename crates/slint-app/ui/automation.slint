@@ -74,61 +74,6 @@ export component Schedule inherits VerticalLayout {
     }
 }
 
-component RuleField inherits Line {
-    in property <string> title;
-    in property <string> hint;
-    in-out property <string> value <=> editor.value;
-    out property <bool> has-text: editor.has-text;
-    public function commit() { editor.commit(); }
-    Label { x: SettingsStyle.inset; text: root.title; width: 76px; font-size: 14px; }
-    editor := Field {
-        x: 94px; width: parent.width - self.x - 10px;
-        hint: root.hint; field-label: root.title; locked: Session.editing-rule;
-        edited => { Session.rule-error = ""; }
-    }
-}
-
-export component Rules inherits VerticalLayout {
-    spacing: 12px; alignment: start;
-    private property <[string]> modes: ["Website", "Extension", "Name contains"];
-    private property <int> mode;
-    private property <bool> expanded;
-    private property <int> count: Session.rules.length;
-    changed count => { if (root.count > 0 && Session.rule-error == "") { pattern.value = ""; folder.value = ""; } }
-    if count > 0: ChoiceList {
-        for rule[i] in Session.rules: Line {
-            divider: i > 0;
-            Summary { width: parent.width - 65px; title: rule.pattern; note: root.modes[rule.kind] + " → " + rule.folder; }
-            Action { x: parent.width - 48px; width: 44px; height: 44px;
-                label: "Remove rule for " + rule.pattern; enabled: !Session.editing-rule; icon: Icons.close;
-                clicked => { Session.save-rule(0, "", "", i); } }
-        }
-    }
-    ChoiceList {
-        Line {
-            divider: false;
-            Action { width: parent.width; height: parent.height; label: "Match by " + root.modes[root.mode];
-                icon-size: 0px; clicked => { root.expanded = !root.expanded; }
-                Label { x: 15px; text: "Match"; font-size: 14px; }
-                Label { x: 75px; width: parent.width - 114px; text: root.modes[root.mode]; horizontal-alignment: right; font-size: 14px; color: Flow.t.secondary; }
-                Glyph { x: parent.width - 32px; source: Icons.chevron-down; size: 16px; }
-            }
-        }
-        for name[i] in root.expanded ? root.modes : []: Choice {
-            title: name; selected: root.mode == i;
-            picked => { root.mode = i; root.expanded = false; pattern.value = ""; Session.rule-error = ""; }
-        }
-        pattern := RuleField { title: root.mode == 2 ? "Text" : root.modes[root.mode]; hint: root.mode == 0 ? "example.com" : root.mode == 1 ? "pdf" : "Invoice"; }
-        folder := RuleField { title: "Folder"; hint: "Work"; }
-    }
-    Hint { text: Session.rule-error == "" ? "The first matching rule wins. Applies to new downloads in the default folder." : Session.rule-error; }
-    Confirm { width: parent.width; caption: "Add rule"; enabled: !Session.editing-rule && pattern.has-text && folder.has-text;
-        clicked => {
-            pattern.commit(); folder.commit();
-            Session.save-rule(root.mode,pattern.value,folder.value,-1);
-        } }
-}
-
 export component Handoff inherits VerticalLayout {
     spacing: 12px; alignment: start;
     Hint { text: "Keep both apps open. The link and saved data will be sent to the selected device. This copy stays paused."; }

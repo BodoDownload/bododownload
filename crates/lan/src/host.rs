@@ -31,8 +31,8 @@ use tokio_util::io::ReaderStream;
 use crate::copies::{self, CopyMatch};
 use crate::{
     is_local_address, CopyQuery, KnownCopy, LanError, PairRequest, PairResponse, PairedDevice,
-    PairedPeer, PairingInvite, RemoteDownload, RemoteRequest, SizeRequest, SizeResponse,
-    SpaceStatus,
+    PairedPeer, PairingInvite, RemoteDownload, RemoteProbe, RemoteRequest, SizeRequest,
+    SpaceStatus, SUGGEST_FILENAME,
 };
 
 const INVITE_LIFETIME: Duration = Duration::from_secs(120);
@@ -676,11 +676,27 @@ async fn handoff(
 
 async fn download_size(
     State(state): State<Arc<HostState>>,
+    headers: HeaderMap,
     request: Result<Json<SizeRequest>, JsonRejection>,
-) -> Result<Json<SizeResponse>, Failure> {
+) -> Result<Json<RemoteProbe>, Failure> {
     let request = json_body(request)?;
-    let size_bytes = state.engine.probe_size(&request.url).await?;
-    Ok(Json(SizeResponse { size_bytes }))
+    if let Some(wait) = state.engine.waiting_reason() {
+        return Err(LanError::InvalidInput(wait.to_owned()).into());
+    }
+    if headers
+        .get(SUGGEST_FILENAME)
+        .is_some_and(|value| value == "1")
+    {
+        let probe = state.engine.probe_link(&request.url).await?;
+        return Ok(Json(RemoteProbe {
+            size_bytes: probe.total_bytes,
+            file_name: Some(probe.file_name),
+        }));
+    }
+    Ok(Json(RemoteProbe {
+        size_bytes: state.engine.probe_size(&request.url).await?,
+        file_name: None,
+    }))
 }
 
 async fn get_download(

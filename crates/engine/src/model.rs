@@ -138,6 +138,9 @@ pub(crate) struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stage_directory: Option<std::path::PathBuf>,
     pub(crate) requested_connections: usize,
+    /// Keep the original request intact for paired-device replay checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) connection_override: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) expected_length: Option<u64>,
     /// User-provided digest, independent of validators and server-supplied
@@ -165,6 +168,13 @@ pub(crate) struct Record {
 }
 
 impl Record {
+    pub(crate) fn connection_limit(&self, default: Option<usize>) -> usize {
+        self.connection_override
+            .or(default)
+            .unwrap_or(self.requested_connections)
+            .clamp(1, crate::MAX_CONNECTIONS)
+    }
+
     pub(crate) fn matches_link(&self, url: &str) -> bool {
         !self.removal_pending
             && self.download.state != DownloadState::Canceled
@@ -274,7 +284,18 @@ pub(crate) fn segments_for(length: u64, requested: usize) -> Vec<Segment> {
         .collect()
 }
 
-pub(crate) fn tail_split_counts(segments: &[Segment], written: &[u64], limit: usize) -> Vec<usize> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Split {
+    IdleWorkers,
+    ConnectionLimit,
+}
+
+pub(crate) fn tail_split_counts(
+    segments: &[Segment],
+    written: &[u64],
+    limit: usize,
+    reason: Split,
+) -> Vec<usize> {
     let remaining: Vec<_> = segments
         .iter()
         .zip(written)
@@ -289,13 +310,15 @@ pub(crate) fn tail_split_counts(segments: &[Segment], written: &[u64], limit: us
         return parts;
     }
 
-    // Several live tails warrant a new wave only when at least one has most of its range left.
+    // Avoid interrupting short tails just to fill idle slots. A requested limit
+    // change already stopped the old writers, so only the normal size floor applies.
     let divisor = if unfinished > 1 { 2 } else { 4 };
     for _ in unfinished..limit {
         let largest = (0..remaining.len())
             .filter(|&index| {
                 let size = segments[index].end - segments[index].start;
-                remaining[index] >= MIN_TAIL_BYTES.max(size.div_ceil(divisor))
+                (reason == Split::ConnectionLimit
+                    || remaining[index] >= MIN_TAIL_BYTES.max(size.div_ceil(divisor)))
                     && (parts[index] as u64) < remaining[index].div_ceil(MIN_RANGE_BYTES)
             })
             .max_by_key(|&index| remaining[index].div_ceil(parts[index] as u64));
@@ -340,16 +363,29 @@ mod tests {
     fn tail_split_uses_idle_slots_to_divide_two_large_ranges() {
         let segments = segments_for(64 * MIB, 4);
         let written = [4 * MIB, 0, 16 * MIB, 16 * MIB];
-        assert_eq!(tail_split_counts(&segments, &written, 4), [2, 2, 0, 0]);
+        assert_eq!(
+            tail_split_counts(&segments, &written, 4, Split::IdleWorkers),
+            [2, 2, 0, 0]
+        );
     }
 
     #[test]
     fn tail_split_keeps_short_ranges_on_one_stream() {
         let segments = segments_for(64 * MIB, 4);
         let written = [0, 10 * MIB, 16 * MIB, 16 * MIB];
-        assert_eq!(tail_split_counts(&segments, &written, 4), [3, 1, 0, 0]);
+        assert_eq!(
+            tail_split_counts(&segments, &written, 4, Split::IdleWorkers),
+            [3, 1, 0, 0]
+        );
         let written = [10 * MIB, 10 * MIB, 16 * MIB, 16 * MIB];
-        assert_eq!(tail_split_counts(&segments, &written, 4), [1, 1, 0, 0]);
+        assert_eq!(
+            tail_split_counts(&segments, &written, 4, Split::IdleWorkers),
+            [1, 1, 0, 0]
+        );
+        assert_eq!(
+            tail_split_counts(&segments, &written, 4, Split::ConnectionLimit),
+            [2, 2, 0, 0]
+        );
     }
 
     #[test]
@@ -359,6 +395,9 @@ mod tests {
         let segments = segments_for(8 * MIB * MAX_STORED_SEGMENTS as u64, MAX_STORED_SEGMENTS);
         let mut expected = [0; MAX_STORED_SEGMENTS];
         expected[0] = 1;
-        assert_eq!(tail_split_counts(&segments, &written, 8), expected);
+        assert_eq!(
+            tail_split_counts(&segments, &written, 8, Split::IdleWorkers),
+            expected
+        );
     }
 }

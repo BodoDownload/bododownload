@@ -101,6 +101,17 @@ impl Controller {
             ActionId::Limit => {
                 self.engine.set_max_active(id.parse()?)?;
             }
+            ActionId::SetConnections => {
+                if s.get_opened()
+                    && s.get_panel() == PanelId::Details
+                    && s.get_detail().id == id
+                    && actions::can_set_connections(&self.engine.download(id)?)
+                {
+                    let n = usize::try_from(s.get_detail_override())?;
+                    self.engine
+                        .set_connection_override(id, (n != 0).then_some(n))?;
+                }
+            }
             ActionId::Speed => {
                 let n: f64 = id.trim().replace(',', ".").parse()?;
                 if !n.is_finite() || n < 0. {

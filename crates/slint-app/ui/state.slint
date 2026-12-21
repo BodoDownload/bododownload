@@ -2,7 +2,7 @@ import { PanelId, PendingAction, NetworkAction, BrowserAction, ReviewAction, Act
 import { Flow, Icons, Interaction } from "@flow";
 
 export struct Transfer {
-    status: TransferStatus, primary: ActionId,
+    status: TransferStatus, primary: ActionId, can-set-connections: bool,
     id: string, title: string, tail: string, extension: string, group: TransferGroup, kind: string, state: string,
     received: string, request-mode: string, percent: int, amount: string, size: string, host: string, rate: string,
     remaining: string, short-remaining: string, error: string, selected: bool,
@@ -21,7 +21,7 @@ export struct Candidate { title: string, note: string, checked: bool }
 export struct Pending {id: string, url: string, host: string, error: string, directory: string, exact: bool, streams: int, batch: string, allow-copy: bool}
 export struct Peer { id: string, name: string, address: string, outgoing: bool, phone: bool, mutual: bool, available: string, problem: string }
 export struct Sent { id: string, title: string, note: string, percent: float }
-export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, download-on, sort-by, schedule, handoff, review, duplicate }
+export enum Setting { none, downloads, connections, speed, mode, theme, browser, devices, file-connections, detail-connections, download-on, sort-by, schedule, handoff, review, duplicate }
 
 export struct Notice { id: int, message: string, undo: bool, in-panel: bool }
 
@@ -158,6 +158,8 @@ export global Session {
     in-out property <float> speed-limit;
     in-out property <bool> held;
     in-out property <int> connections: 8;
+    // Zero follows the default, including changes while this file is active.
+    in-out property <int> detail-override;
     in-out property <bool> mobile-storage;
     in-out property <string> destination;
     in-out property <string> default-dir;
@@ -165,6 +167,7 @@ export global Session {
     in-out property <string> replacement-link;
     in-out property <string> filename;
     in-out property <int> streams;
+    in-out property <bool> custom-streams;
     in-out property <bool> busy;
     in-out property <string> query;
     in-out property <string> sort: "Finished";
@@ -206,7 +209,14 @@ export global Session {
         root.cancel-setting();
         if (kind == Setting.downloads && n != root.limit) { root.act(ActionId.limit, n); }
         if (kind == Setting.speed && n != root.speed-limit) { root.act(ActionId.speed, n); }
-        if (kind == Setting.file-connections) { root.streams = round(n); }
+        if (kind == Setting.file-connections) {
+            root.streams = round(n);
+            root.custom-streams = true;
+        }
+        if (kind == Setting.detail-connections) {
+            root.detail-override = round(n);
+            root.act(ActionId.set-connections, root.detail.id);
+        }
         if (kind == Setting.connections && n != root.connections) {
             root.connections = round(n);
             root.settings-changed();
@@ -335,6 +345,7 @@ export global Session {
         root.exact-folder = false;
         root.destination = root.default-dir;
         root.streams = root.connections;
+        root.custom-streams = false;
         root.filename = "";
         root.show(PanelId.new-download);
         root.check-link(false);

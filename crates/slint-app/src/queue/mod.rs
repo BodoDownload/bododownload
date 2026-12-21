@@ -46,7 +46,7 @@ fn model<T: 'static + Clone>(values: Vec<T>) -> ModelRc<T> {
     Rc::new(VecModel::from(values)).into()
 }
 
-pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
+pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PreferenceStore) {
     let s = app.global::<Session>();
     let rows = Rc::new(VecModel::default());
     s.set_rows(rows.clone().into());
@@ -57,7 +57,7 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
     let controller = Rc::new(RefCell::new(Controller {
         engine,
         rows,
-        preferences: PreferenceStore::open(app, preferences),
+        preferences,
         view: View::default(),
         history: VecDeque::new(),
         deleting: Vec::new(),
@@ -104,7 +104,10 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
     s.on_settings_changed(move || {
         if let Some(app) = weak.upgrade() {
             let state = controller.borrow();
-            if let Err(e) = state.preferences.save(&app) {
+            let connections = app.global::<Session>().get_connections() as usize;
+            if let Err(e) = state.engine.set_default_connections(connections) {
+                state.notify(&app, &e.to_string());
+            } else if let Err(e) = state.preferences.save(&app) {
                 state.notify(&app, &e.to_string());
             }
         }

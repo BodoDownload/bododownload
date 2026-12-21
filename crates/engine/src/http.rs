@@ -18,7 +18,7 @@ pub(super) mod preview;
 mod session_tests;
 
 use crate::integrity::Digests;
-use crate::model::{Record, Validator};
+use crate::model::{Record, Split, Validator};
 use crate::store::{stage_path, sync_directory_async};
 use crate::{Body, Control, Engine, Error, LinkProbe, Result, Segment};
 
@@ -345,24 +345,24 @@ async fn run_with_probe(
 
     // Set the persisted generation before creating or truncating its staging file.
     let file = open_stage(&stage, old_stage.is_some(), !preserve, &control.stop).await?;
-    // The coverage journal, rather than the staging file's size, tracks completed ranges.
-    if record.remote.is_none() && file.metadata().await?.len() != validator.length {
-        file.set_len(validator.length).await?;
-    }
-    let checkpoint_file = Arc::new(file.into_std().await);
-    let sessions = session_count(
-        protocol,
-        validator
-            .length
-            .saturating_sub(record.download.bytes_written),
-        record.requested_connections,
-        record.remote.is_some() || engine.settings().speed_limit_bytes_per_second.is_some(),
-    );
+    let file = file.into_std().await;
+    let local = record.remote.is_none();
+    let length = validator.length;
+    let checkpoint_file = on_disk(move || {
+        #[cfg(windows)]
+        crate::store::set_sparse(&file, true);
+        // Only the coverage journal tracks completed ranges, even after a resize.
+        if local && file.metadata()?.len() != length {
+            file.set_len(length)?;
+        }
+        Ok(Arc::new(file))
+    })
+    .await?;
     transfer_ranges(
         engine,
-        &record,
+        record,
         &stage,
-        Arc::new(Peers::new(validator, sessions)),
+        protocol,
         &checkpoint_file,
         &control.stop,
     )
@@ -413,7 +413,15 @@ async fn transfer_sequential(
                     None,
                 )
                 .await?;
-            on_disk(move || Ok(file.sync_all()?)).await
+            on_disk(move || {
+                // A server can fall back to a whole body after starting ranges.
+                #[cfg(windows)]
+                if stage_exists {
+                    crate::store::set_sparse(&file, false);
+                }
+                Ok(file.sync_all()?)
+            })
+            .await
         }
         .await;
         match result {
@@ -648,52 +656,75 @@ fn session_count(protocol: reqwest::Version, bytes: u64, streams: usize, limited
         .max(1)
 }
 
+struct RangePlan {
+    changes: tokio::sync::watch::Receiver<usize>,
+    limit: usize,
+    allow_redistribution: bool,
+}
+
 async fn transfer_ranges(
     engine: &Engine,
-    record: &Record,
+    mut record: Record,
     stage: &Path,
-    peers: Arc<Peers>,
+    protocol: reqwest::Version,
     checkpoint_file: &Arc<StdFile>,
     stop: &CancellationToken,
 ) -> Result<()> {
-    let resumed_tail = if record.requested_connections > 1
-        && record.download.bytes_written > 0
-        && engine.can_redistribute_tails(&record.download.id, false)?
-    {
-        // These offsets are already durable, so the old range need not start a writer.
-        Some(engine.redistribute_tails(&record.download.id, stop)?)
-    } else {
-        None
+    let id = record.download.id.clone();
+    let mut changes = engine.watch_range_limit(&id)?;
+    let limit = *changes.borrow_and_update();
+    let make_peers = |record: &Record, limit| {
+        let validator = record.validator.as_ref().expect("range validator");
+        let sessions = session_count(
+            protocol,
+            validator
+                .length
+                .saturating_sub(record.download.bytes_written),
+            limit,
+            record.remote.is_some() || engine.settings().speed_limit_bytes_per_second.is_some(),
+        );
+        Arc::new(Peers::new(validator.clone(), sessions))
     };
-    let record = resumed_tail.as_ref().unwrap_or(record);
-    let first = transfer_wave(
-        engine,
-        record,
-        stage,
-        &peers,
-        checkpoint_file,
-        stop,
-        resumed_tail.is_none(),
-    )
-    .await;
-    settle_wave(engine, &record.download.id, checkpoint_file, &first).await?;
-    if first? {
-        // Every old writer has settled. Split only the suffix beyond its durable prefix.
-        let updated = engine.redistribute_tails(&record.download.id, stop)?;
-        let last = transfer_wave(
+    let mut peers = make_peers(&record, limit);
+    let initial_count = record.download.segments.len();
+    if initial_count < limit || record.download.bytes_written > 0 {
+        record = engine.redistribute_tails(&id, stop, limit, Split::ConnectionLimit)?;
+    }
+    let mut plan = RangePlan {
+        changes,
+        limit,
+        allow_redistribution: record.download.segments.len() == initial_count,
+    };
+    loop {
+        let result = transfer_wave(
             engine,
-            &updated,
+            &record,
             stage,
             &peers,
             checkpoint_file,
             stop,
-            false,
+            &mut plan,
         )
         .await;
-        settle_wave(engine, &record.download.id, checkpoint_file, &last).await?;
-        last?;
+        settle_wave(engine, &id, checkpoint_file, &result).await?;
+        if !result? {
+            return Ok(());
+        }
+        // All writers have stopped and their successful writes are durable.
+        // Coalesce edits made during the flush before starting any new requests.
+        let next = *plan.changes.borrow_and_update();
+        let reason = if next == plan.limit {
+            Split::IdleWorkers
+        } else {
+            Split::ConnectionLimit
+        };
+        record = engine.redistribute_tails(&id, stop, next, reason)?;
+        if reason == Split::ConnectionLimit {
+            plan.limit = next;
+            peers = make_peers(&record, next);
+        }
+        plan.allow_redistribution = false;
     }
-    Ok(())
 }
 
 async fn settle_wave(
@@ -727,6 +758,8 @@ async fn sync_ranges(
     let id = id.to_owned();
     on_disk(move || {
         if final_sync {
+            #[cfg(windows)]
+            crate::store::set_sparse(&file, false);
             file.sync_all()?;
         } else {
             file.sync_data()?;
@@ -746,7 +779,7 @@ async fn transfer_wave(
     peers: &Arc<Peers>,
     checkpoint_file: &Arc<StdFile>,
     stop: &CancellationToken,
-    allow_redistribution: bool,
+    plan: &mut RangePlan,
 ) -> Result<bool> {
     let started = tokio::time::Instant::now();
     let tail_check = started + Duration::from_millis(300);
@@ -755,7 +788,10 @@ async fn transfer_wave(
     let mut workers = JoinSet::new();
     let mut request_stops = Vec::new();
     let wave_stop = stop.child_token();
-    let mut check_skew = allow_redistribution
+    // Lowering the limit can leave more disjoint holes than available slots.
+    // Keep every durable prefix and process the remaining ranges in batches.
+    let slots = Arc::new(tokio::sync::Semaphore::new(plan.limit));
+    let mut check_skew = plan.allow_redistribution
         && record.download.segments.len() >= 3
         && record
             .download
@@ -775,7 +811,13 @@ async fn transfer_wave(
         let id = record.download.id.clone();
         let reserve = record.remote.as_ref().map(|remote| remote.reserve_bytes);
         let peers = Arc::clone(peers);
+        let slots = Arc::clone(&slots);
         workers.spawn(async move {
+            let _slot = tokio::select! {
+                biased;
+                _ = stop.cancelled() => return Err(Error::Stopped),
+                slot = slots.acquire() => slot.expect("range slots never close"),
+            };
             let file = open_stage(&stage, true, false, &stop).await?;
             let guard = reserve.map(|reserve| (stage.as_path(), reserve));
             let mut progress = Progress::new(&engine, &id, Some(index), segment.written, guard);
@@ -796,8 +838,8 @@ async fn transfer_wave(
             result
         });
     }
-    let mut tail_check_workers = if allow_redistribution {
-        workers.len() / 2
+    let mut tail_check_workers = if plan.allow_redistribution {
+        workers.len().min(plan.limit) / 2
     } else {
         0
     };
@@ -809,10 +851,15 @@ async fn transfer_wave(
         let result = tokio::select! {
             biased;
             result = workers.join_next() => result,
+            _ = plan.changes.changed(), if !wave_stop.is_cancelled() => {
+                redistribute = true;
+                wave_stop.cancel();
+                continue;
+            },
             _ = tokio::time::sleep_until(tail_check), if idle_workers => {
                 // Test again only when another worker finishes.
                 tail_check_workers = workers.len() - 1;
-                if !stop.is_cancelled() && engine.can_redistribute_tails(&record.download.id, true)? {
+                if !stop.is_cancelled() && engine.can_redistribute_tails(&record.download.id, plan.limit)? {
                     redistribute = true;
                     wave_stop.cancel();
                 }

@@ -1,17 +1,70 @@
 //! Fair per-origin and global stream permits, including cancellation and yielding.
 
-use crate::{Engine, Error, Result, STREAMS_PER_ORIGIN};
+use crate::{DownloadState, Engine, Error, Queue, Result, MAX_CONNECTIONS, STREAMS_PER_ORIGIN};
 use reqwest::Url;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 /// How long a range request keeps its connection before it steps aside for a waiting download.
 const YIELD_AFTER: Duration = Duration::from_secs(4);
 
 impl Engine {
+    /// The app persists this preference and supplies it again before starting its queue.
+    /// Only HTTP range workers subscribe. Sequential bodies must never be restarted.
+    pub fn set_default_connections(&self, count: usize) -> Result<()> {
+        if !(1..=MAX_CONNECTIONS).contains(&count) {
+            return Err(Error::InvalidConnectionCount);
+        }
+        let mut queue = self.queue();
+        if queue.default_connections.replace(count) != Some(count) {
+            for id in queue.running.keys() {
+                if let Ok(index) = queue.index(id) {
+                    queue.notify_range_limit(index);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn connection_override(&self, id: &str) -> Result<Option<usize>> {
+        let queue = self.queue();
+        Ok(queue.records()[queue.index(id)?].connection_override)
+    }
+
+    pub fn set_connection_override(&self, id: &str, count: Option<usize>) -> Result<()> {
+        if count.is_some_and(|n| !(1..=MAX_CONNECTIONS).contains(&n)) {
+            return Err(Error::InvalidConnectionCount);
+        }
+        let mut queue = self.queue();
+        let index = queue.index(id)?;
+        let record = &queue.records()[index];
+        let state = record.download.state;
+        if matches!(
+            state,
+            DownloadState::Completed | DownloadState::Canceled | DownloadState::Finalizing
+        ) {
+            return Err(Error::InvalidState(state));
+        }
+        if record.connection_override != count {
+            self.update(&mut queue, index, |record| {
+                record.connection_override = count
+            })?;
+            queue.notify_range_limit(index);
+        }
+        Ok(())
+    }
+
+    pub(super) fn watch_range_limit(&self, id: &str) -> Result<watch::Receiver<usize>> {
+        let mut queue = self.queue();
+        let record = &queue.records()[queue.index(id)?];
+        let (sender, receiver) = watch::channel(record.connection_limit(queue.default_connections));
+        queue.running.get_mut(id).expect("active run").range_limit = Some(sender);
+        Ok(receiver)
+    }
+
     pub(super) async fn stream_permits(
         &self,
         url: &Url,
@@ -38,6 +91,21 @@ impl Engine {
             global,
             since: tokio::time::Instant::now(),
         })
+    }
+}
+
+impl Queue {
+    fn notify_range_limit(&self, index: usize) {
+        let record = &self.records()[index];
+        let Some(sender) = self
+            .running
+            .get(&record.download.id)
+            .and_then(|run| run.range_limit.as_ref())
+        else {
+            return;
+        };
+        let limit = record.connection_limit(self.default_connections);
+        sender.send_if_modified(|old| std::mem::replace(old, limit) != limit);
     }
 }
 

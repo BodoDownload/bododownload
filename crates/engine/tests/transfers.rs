@@ -448,6 +448,95 @@ async fn server_that_drops_extra_connections_still_completes_the_download() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn live_connection_limits_keep_saved_ranges_and_follow_the_default_after_reset() {
+    let release = CancellationToken::new();
+    let fixture =
+        fixture_with_timing(40 * MIB, true, Timing::HoldAfterPrefix(release.clone())).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    engine.set_default_connections(2).unwrap();
+    let mut add = request(&fixture, destination.path(), 2);
+    add.connections = None;
+    let id = engine.add(add).await.unwrap().id;
+    assert!(matches!(
+        engine.set_default_connections(0),
+        Err(Error::InvalidConnectionCount)
+    ));
+    assert!(matches!(
+        engine.set_connection_override(&id, Some(65)),
+        Err(Error::InvalidConnectionCount)
+    ));
+    assert_eq!(engine.connection_override(&id).unwrap(), None);
+    let mib = MIB as u64;
+    observe(&engine, &id, |d| {
+        d.connections == 2 && d.bytes_written == 2 * mib
+    })
+    .await;
+    engine.set_default_connections(4).unwrap();
+    let four = observe(&engine, &id, |d| {
+        d.connections == 4 && d.bytes_written == 6 * mib
+    })
+    .await;
+    assert_eq!(four.state, DownloadState::Downloading);
+    assert_eq!(fixture.requests.lock().unwrap().len(), 6);
+    engine.set_connection_override(&id, Some(1)).unwrap();
+    observe(&engine, &id, |d| {
+        d.connections == 1 && d.bytes_written == 7 * mib
+    })
+    .await;
+    engine.set_default_connections(3).unwrap();
+    assert_eq!(engine.connection_override(&id).unwrap(), Some(1));
+    engine.pause(&id).unwrap();
+    let paused = observe(&engine, &id, |d| d.state == DownloadState::Paused).await;
+    assert_eq!(paused.connections, 0);
+    assert_eq!(paused.bytes_written, 7 * mib);
+    #[cfg(windows)]
+    {
+        let part = destination.path().join(format!(".bododownload-{id}.part"));
+        let file = std::fs::File::open(part).unwrap();
+        assert!(fs2::FileExt::allocated_size(&file).unwrap() < file.metadata().unwrap().len());
+    }
+    drop(engine);
+    let engine = reopen(queue.path()).await;
+    engine.set_default_connections(3).unwrap();
+    assert_eq!(engine.connection_override(&id).unwrap(), Some(1));
+    assert_eq!(engine.download(&id).unwrap().segments, paused.segments);
+    engine.resume(&id).unwrap();
+    observe(&engine, &id, |d| {
+        d.connections == 1 && d.bytes_written == 8 * mib
+    })
+    .await;
+    engine.set_connection_override(&id, None).unwrap();
+    observe(&engine, &id, |d| {
+        d.connections == 3 && d.bytes_written == 11 * mib
+    })
+    .await;
+    engine.set_default_connections(2).unwrap();
+    observe(&engine, &id, |d| {
+        d.connections == 2 && d.bytes_written == 13 * mib
+    })
+    .await;
+    release.cancel();
+    let done = observe(&engine, &id, |d| d.state == DownloadState::Completed).await;
+    let path = destination.path().join(done.file_name);
+    assert_eq!(std::fs::read(&path).unwrap(), *fixture.data);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SPARSE_FILE;
+        assert_eq!(
+            path.metadata().unwrap().file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE,
+            0
+        );
+    }
+    assert!(matches!(
+        engine.set_connection_override(&id, Some(1)),
+        Err(Error::InvalidState(DownloadState::Completed))
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn paused_offsets_survive_relaunch_and_resume_from_durable_prefixes() {
     let fixture = fixture(12 * MIB, true, Duration::from_millis(10)).await;
     let queue = TempDir::new().unwrap();

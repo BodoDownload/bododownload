@@ -1,6 +1,6 @@
 //! Split work across connections and checkpoint only durable progress.
 
-use crate::model::{segments_for, tail_split_counts, Record};
+use crate::model::{segments_for, tail_split_counts, Record, Split};
 use crate::{DownloadState, Engine, Error, Result, Segment};
 use tokio_util::sync::CancellationToken;
 
@@ -67,22 +67,26 @@ impl Engine {
             .then_some(index))
     }
 
-    pub(super) fn can_redistribute_tails(&self, id: &str, allow_multiple: bool) -> Result<bool> {
+    pub(super) fn can_redistribute_tails(&self, id: &str, limit: usize) -> Result<bool> {
         let queue = self.queue();
         let record = &queue.records()[queue.index(id)?];
         let run = queue.running.get(id).expect("active run");
         let parts = tail_split_counts(
             &record.download.segments,
             &run.written,
-            record.requested_connections,
+            limit,
+            Split::IdleWorkers,
         );
-        Ok(
-            (allow_multiple || parts.iter().filter(|&&count| count > 0).count() == 1)
-                && parts.iter().any(|&count| count > 1),
-        )
+        Ok(parts.iter().any(|&count| count > 1))
     }
 
-    pub(super) fn redistribute_tails(&self, id: &str, stop: &CancellationToken) -> Result<Record> {
+    pub(super) fn redistribute_tails(
+        &self,
+        id: &str,
+        stop: &CancellationToken,
+        limit: usize,
+        reason: Split,
+    ) -> Result<Record> {
         let mut queue = self.queue();
         let index = queue.index(id)?;
         if stop.is_cancelled() {
@@ -96,11 +100,7 @@ impl Engine {
             .iter()
             .map(|segment| segment.written)
             .collect();
-        let parts = tail_split_counts(
-            &record.download.segments,
-            &written,
-            record.requested_connections,
-        );
+        let parts = tail_split_counts(&record.download.segments, &written, limit, reason);
         if parts.iter().all(|&count| count <= 1) {
             return Ok(record.clone());
         }

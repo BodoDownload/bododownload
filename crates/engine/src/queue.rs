@@ -22,6 +22,7 @@ pub(super) struct Queue {
     indices: HashMap<String, usize>,
     pub(super) running: HashMap<String, Run>,
     pub(super) settings: Settings,
+    pub(super) default_connections: Option<usize>,
     pub(super) conditions: Option<Conditions>,
     pub(super) recovery: HashMap<String, Recovery>,
     pub(super) dispatch_suspended: bool,
@@ -35,6 +36,7 @@ impl Queue {
             records,
             running: HashMap::new(),
             settings,
+            default_connections: None,
             conditions: None,
             recovery: HashMap::new(),
             dispatch_suspended: false,
@@ -318,6 +320,7 @@ impl Control {
 
 pub(super) struct Run {
     pub(super) control: Control,
+    pub(super) range_limit: Option<tokio::sync::watch::Sender<usize>>,
     pub(super) written: Vec<u64>,
     pub(super) received: u64,
     recent_bytes: u64,
@@ -333,6 +336,7 @@ impl Run {
     pub(super) fn new(control: Control) -> Self {
         Self {
             control,
+            range_limit: None,
             written: Vec::new(),
             received: 0,
             recent_bytes: 0,
@@ -405,6 +409,7 @@ mod tests {
             batch: None,
             queue_order: None,
             requested_connections: 1,
+            connection_override: None,
             expected_length: None,
             expected_sha256: None,
             remote: None,

@@ -95,7 +95,7 @@ Settings groups rows under **Downloads**, **Appearance**, and **Integrations**. 
 
 **Downloads** uses the same editor for simultaneous downloads, connections per file, and the shared speed limit. Pick a preset to save and close, or type directly in the last row. Enter, closing the sheet, swiping down, tapping outside, and Android Back save a valid entry. Escape cancels the edit. A blank, incomplete, or invalid entry leaves the previous setting intact.
 
-Choose **Unlimited** to remove the speed limit. The engine defaults to eight connections and accepts up to 64. The server or file may support fewer. The connection setting affects new downloads. New download has a per-file override under Download options.
+Choose **Unlimited** to remove the speed limit. **Connections per file** defaults to eight and accepts 1–64. Changes apply to active, queued and future downloads. Paused files use the new limit when resumed. Set a separate limit in **Download options** or **Details → Connections**. Choose **Use default** in Details to follow the shared setting again. The server or file may support fewer requests. A transfer that cannot resume continues with a single request.
 
 **Appearance** offers Mode (Auto, Light, or Dark) and Theme. **Integrations** includes browser setup on supported desktop builds and device pairing, receiving, and the desktop destination for received files.
 

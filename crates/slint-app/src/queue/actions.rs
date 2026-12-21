@@ -38,6 +38,13 @@ pub(crate) fn pausable(download: &Download) -> bool {
     primary(download) == ActionId::Pause
 }
 
+pub(crate) fn can_set_connections(download: &Download) -> bool {
+    !matches!(
+        download.state,
+        State::Completed | State::Canceled | State::Finalizing
+    )
+}
+
 /// Resume all only restarts intentional pauses. Retrying a failure requires
 /// an explicit selection. A stale single-file command must still match.
 pub(crate) fn accepts(request: ActionId, available: ActionId) -> bool {

@@ -77,6 +77,8 @@ pub enum Error {
     StillStopping,
     #[error("Choose a maximum of 1 to 20 simultaneous downloads.")]
     InvalidActiveCount,
+    #[error("Choose between 1 and 64 connections per file.")]
+    InvalidConnectionCount,
     #[error("Choose a positive speed limit or turn the limit off.")]
     InvalidSpeedLimit,
     #[error("Choose distinct start and end times within the day.")]

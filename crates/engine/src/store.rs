@@ -440,6 +440,34 @@ pub(crate) fn read_publication_identity(path: &Path) -> Result<PublicationIdenti
     })
 }
 
+/// NTFS otherwise zero-fills the gap up to each out-of-order write. A single
+/// small write can then hold up a pause for minutes on a large download.
+#[cfg(windows)]
+pub(crate) fn set_sparse(file: &File, sparse: bool) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::{
+        Ioctl::{FILE_SET_SPARSE_BUFFER, FSCTL_SET_SPARSE},
+        IO::DeviceIoControl,
+    };
+
+    let input = FILE_SET_SPARSE_BUFFER { SetSparse: sparse };
+    let mut returned = 0;
+    // SAFETY: the synchronous handle and both buffers live through the call.
+    // Volumes without sparse support can still use ordinary file writes.
+    unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_SET_SPARSE,
+            std::ptr::from_ref(&input).cast(),
+            std::mem::size_of_val(&input) as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
 #[cfg(windows)]
 pub(crate) fn read_publication_identity(path: &Path) -> Result<PublicationIdentity> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
@@ -574,6 +602,7 @@ mod tests {
             batch: None,
             queue_order: None,
             requested_connections: 1,
+            connection_override: None,
             expected_length: None,
             expected_sha256: None,
             remote: None,

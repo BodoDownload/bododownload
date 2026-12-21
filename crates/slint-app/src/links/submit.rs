@@ -55,7 +55,7 @@ pub(super) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
         }
         .to_string(),
         file_name: (!filename.trim().is_empty()).then(|| filename.trim().to_string()),
-        connections: Some(s.get_streams().clamp(1, 64) as usize),
+        connections: s.get_custom_streams().then(|| s.get_streams() as usize),
     };
     let panel = s.get_panel();
     let dialog = s.get_opened();

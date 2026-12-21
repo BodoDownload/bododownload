@@ -109,6 +109,7 @@ mod tests {
             batch: None,
             queue_order: None,
             requested_connections: 1,
+            connection_override: None,
             expected_length: None,
             expected_sha256: None,
             remote: None,

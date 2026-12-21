@@ -55,8 +55,10 @@ export component Settings inherits VerticalLayout {
 component NumberSetting inherits SheetContent {
     in property <Setting> kind;
     private property <bool> speed: kind == Setting.speed;
+    private property <bool> details: kind == Setting.detail-connections;
     private property <float> amount: kind == Setting.downloads ? Session.limit :
         kind == Setting.connections ? Session.connections :
+        details ? Session.detail-override :
         kind == Setting.file-connections ? Session.streams : Session.speed-limit;
     private property <int> maximum: speed ? 100000 : kind == Setting.downloads ? 20 : 64;
     private property <[int]> presets: speed ? [0, 10, 50] : kind == Setting.downloads ? [1, 2, 3, 4] : [1, 4, 8, 16];
@@ -73,15 +75,20 @@ component NumberSetting inherits SheetContent {
             (root.presets.length > 3 && n == root.presets[3]);
     }
     function load() {
-        field.text = root.preset(root.amount) ? "" : root.amount;
+        field.text = root.preset(root.amount) || (root.details && root.amount == 0) ? "" : root.amount;
         if (!Session.mobile-storage && !Flow.phone) { field.focus(); field.select-all(); }
     }
     init => { root.load(); }
     changed kind => { root.load(); }
     ChoiceList {
+        if root.details: Choice {
+            title: "Use default (" + Session.connections + ")";
+            selected: root.selected == 0; divider: false;
+            picked => { Session.choose-number(0); }
+        }
         for value[i] in root.presets: Choice {
             title: value == 0 ? "Unlimited" : root.speed ? value + " MB/s" : value;
-            selected: root.selected == value; divider: i > 0;
+            selected: root.selected == value; divider: root.details || i > 0;
             picked => { Session.choose-number(value); }
         }
         ChoiceRow {
@@ -191,9 +198,10 @@ export component SettingsSheet inherits SheetLayer {
     private property <Setting> kind: active;
     showing: active != Setting.none;
     private property <bool> numeric: kind == Setting.downloads || kind == Setting.connections ||
-        kind == Setting.file-connections || kind == Setting.speed;
+        kind == Setting.file-connections || kind == Setting.detail-connections || kind == Setting.speed;
     private property <string> note: kind == Setting.downloads ? "Other downloads wait in Up next." :
-        kind == Setting.connections ? "Applies to new downloads. Servers may allow fewer connections." :
+        kind == Setting.connections ? "Updates active and future downloads unless you set a limit for a file." :
+        kind == Setting.detail-connections ? "Only for this download. The server may allow fewer connections." :
         kind == Setting.file-connections ? "Only for this download." :
         kind == Setting.speed ? "Shared across all downloads." : "";
     changed active => {

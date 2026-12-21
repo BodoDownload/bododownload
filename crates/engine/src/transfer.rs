@@ -69,6 +69,7 @@ impl Engine {
             length
         };
         let current = &queue.records()[index];
+        let connections = current.connection_limit(queue.default_connections);
         let (validator, has_stage, sequential_source) = match body {
             Body::Native => (None, false, None),
             Body::Ranges {
@@ -107,14 +108,7 @@ impl Engine {
         self.update(&mut queue, index, |record| {
             if !resume {
                 record.download.segments = length.map_or_else(Vec::new, |length| {
-                    segments_for(
-                        length,
-                        if validator.is_some() {
-                            record.requested_connections
-                        } else {
-                            1
-                        },
-                    )
+                    segments_for(length, if validator.is_some() { connections } else { 1 })
                 });
                 record.download.bytes_written = 0;
             }

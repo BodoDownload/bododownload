@@ -60,6 +60,10 @@ impl<'a> Progress<'a> {
                 .wait_for_transfer_budget(chunk.len() as u64, stop)
                 .await?;
             while !chunk.is_empty() {
+                // A single network chunk can span several blocking writes.
+                if stop.is_cancelled() {
+                    return Err(Error::Stopped);
+                }
                 batch.push_from(&mut chunk);
                 // Keep the last bounded batch until clean EOF validates message framing.
                 if batch.is_full() && (!chunk.is_empty() || expected != Some(received)) {

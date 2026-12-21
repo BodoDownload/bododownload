@@ -100,16 +100,13 @@ fn create_window(
     if native && !cfg!(debug_assertions) {
         updates::connect(&app, engine.clone(), &state);
     }
+    let preferences = preferences::PreferenceStore::open(&app, state.join("flow-preferences.json"));
+    engine.set_default_connections(app.global::<Session>().get_connections() as usize)?;
     schedule::connect(&app, engine.clone(), native);
     if !native {
         engine.start_queued()?;
     }
-    queue::connect(
-        &app,
-        engine.clone(),
-        downloads.clone(),
-        state.join("flow-preferences.json"),
-    );
+    queue::connect(&app, engine.clone(), downloads.clone(), preferences);
     network::connect(&app, engine.clone(), &state, downloads);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if native {

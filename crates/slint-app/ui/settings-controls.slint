@@ -10,7 +10,7 @@ export global SettingsStyle {
     public pure function title(kind: Setting) -> string {
         return kind == Setting.downloads ? "Downloads at once" :
             kind == Setting.connections ? "Connections per file" :
-            kind == Setting.file-connections ? "Connections" :
+            kind == Setting.file-connections || kind == Setting.detail-connections ? "Connections" :
             kind == Setting.download-on ? "Download on" :
             kind == Setting.sort-by ? "Sort by" :
             kind == Setting.speed ? "Speed limit" :

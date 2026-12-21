@@ -131,6 +131,7 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
         s.set_destination(owner.get_default_dir());
         s.set_exact_folder(false);
         s.set_streams(owner.get_connections());
+        s.set_custom_streams(false);
         s.set_offer_id(offer.offer_id.unwrap_or_default().into());
         s.set_offer_url(offer.url.into());
         let name = offer.file_name.unwrap_or_default();
@@ -184,7 +185,7 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
         directory: s.get_destination().to_string(),
         file_name: (!s.get_filename().trim().is_empty())
             .then(|| s.get_filename().trim().to_string()),
-        connections: Some(s.get_streams().clamp(1, 64) as usize),
+        connections: s.get_custom_streams().then(|| s.get_streams() as usize),
     };
     let weak = card.as_weak();
     let owner = main.as_weak();

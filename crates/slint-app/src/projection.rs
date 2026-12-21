@@ -240,6 +240,7 @@ fn transfer_at(
         folder: d.directory.as_str().into(),
         url: d.url.as_str().into(),
         connections: d.connections as i32,
+        can_set_connections: actions::can_set_connections(d),
         finished: stamp(d.completed_at_ms, today).into(),
         ..Default::default()
     }

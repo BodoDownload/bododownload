@@ -39,6 +39,7 @@ fn settings_controls_and_back_navigation() {
                 "speed"
             }
             ActionId::Filter => "filter",
+            ActionId::SetConnections => "set-connections",
             ActionId::PauseAll => "pause-all",
             ActionId::ResumePaused => "resume-paused",
             _ => panic!("Unexpected action {cmd:?}"),
@@ -506,6 +507,15 @@ fn settings_controls_and_back_navigation() {
         assert_eq!(actions.borrow().last().unwrap().0, "filter");
     }
     s.set_detail(Transfer {
+        id: "job".into(),
+        can_set_connections: true,
+        title: "Project archive".into(),
+        tail: ".zip".into(),
+        received: "9 GB received".into(),
+        request_mode: "Parallel ranges".into(),
+        kind: "Archive".into(),
+        host: "example.com".into(),
+        location: "Downloads".into(),
         state: "Failed".into(),
         status: TransferStatus::Failed,
         primary: ActionId::Retry,
@@ -514,9 +524,37 @@ fn settings_controls_and_back_navigation() {
     s.invoke_show(PanelId::Details);
     settle();
     center("Retry");
+    s.set_detail(Transfer {
+        status: TransferStatus::Downloading,
+        state: "Downloading".into(),
+        primary: ActionId::Pause,
+        connections: 4,
+        ..s.get_detail()
+    });
     for (width, mobile) in [(1200., false), (320., true)] {
         s.set_mobile_storage(mobile);
         app.window().set_size(LogicalSize::new(width, 690.));
+        s.invoke_show(PanelId::Details);
+        settle();
+        click("Connections");
+        assert_eq!(s.get_setting(), Setting::DetailConnections);
+        click("16");
+        assert_eq!(s.get_detail_override(), 16);
+        assert_eq!(s.get_connections(), 8);
+        assert_eq!(
+            actions.borrow().last().unwrap(),
+            &("set-connections".into(), "job".into())
+        );
+        click("Connections");
+        click("Custom Connections");
+        key("5".into());
+        key(Key::Escape.into());
+        settle();
+        assert_eq!(s.get_detail_override(), 16);
+        click("Connections");
+        click("Use default (8)");
+        assert_eq!(s.get_detail_override(), 0);
+        assert_eq!(s.get_panel(), PanelId::Details);
         s.set_deleting(1);
         s.invoke_show(PanelId::ConfirmRemoval);
         settle();

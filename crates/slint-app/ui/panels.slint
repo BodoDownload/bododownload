@@ -170,13 +170,17 @@ component Details inherits Rectangle {
                 caption := Label { x: Space.field; text: title; font-size: TypeScale.caption; color: Flow.t.mute; }
             }
         }
-        transfer := Rectangle {
-            y: Session.coverage.length > 0 ? 140px : 100px; height: Session.detail.remaining == "" ? 102px : 128px;
-            Heading { y: 0; text: "TRANSFER"; }
-            Fact { y: Space.panel; title: "Request mode"; value: Session.detail.request-mode; }
-            Fact { y: 50px; title: "Active requests"; value: Session.detail.connections; }
-            Fact { y: 76px; title: "Speed"; value: Session.detail.rate == "" ? "—" : Session.detail.rate; }
-            if Session.detail.remaining != "": Fact { y: 102px; title: "Time left"; value: Session.detail.remaining; }
+        transfer := VerticalLayout {
+            y: Session.coverage.length > 0 ? 140px : 100px; height: self.preferred-height;
+            Heading { height: Space.panel; vertical-alignment: top; text: "TRANSFER"; }
+            Fact { title: "Request mode"; value: Session.detail.request-mode; }
+            Fact { title: "Active requests"; value: Session.detail.connections; }
+            Fact { title: "Speed"; value: Session.detail.rate == "" ? "—" : Session.detail.rate; }
+            if Session.detail.remaining != "": Fact { title: "Time left"; value: Session.detail.remaining; }
+            if Session.detail.can-set-connections: PickerRow {
+                kind: detail-connections; icon: Outlines.streams;
+                value: Session.detail-override == 0 ? "Default (" + Session.connections + ")" : Session.detail-override;
+            }
         }
         file := Rectangle {
             y: transfer.y + transfer.height + Space.section-wide; height: saved.y + saved.height + (Session.detail.status == TransferStatus.queued ? Space.hero : Space.md);

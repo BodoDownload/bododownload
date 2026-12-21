@@ -194,6 +194,13 @@ impl Controller {
         if s.get_opened() && s.get_panel() == PanelId::Details {
             if let Some(d) = items.iter().find(|d| d.id == s.get_detail().id.as_str()) {
                 s.set_detail(projection::transfer(d, self.view.selected.contains(&d.id)));
+                s.set_detail_override(
+                    self.engine
+                        .connection_override(&d.id)
+                        .ok()
+                        .flatten()
+                        .unwrap_or(0) as i32,
+                );
                 models::update(
                     s.get_coverage(),
                     projection::coverage(d),

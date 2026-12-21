@@ -357,6 +357,7 @@ impl Engine {
                 batch: import.and_then(|i| i.batch.map(String::from)),
                 queue_order: Some(order),
                 requested_connections,
+                connection_override: request.connections.map(|_| requested_connections),
                 expected_length,
                 remote,
                 validator: None,

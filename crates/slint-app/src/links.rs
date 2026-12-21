@@ -76,10 +76,10 @@ fn enqueue(
         |pending| pending.exact,
     );
     let connections = retry.as_ref().map(|p| p.streams).unwrap_or_else(|| {
-        if form {
+        if form && s.get_custom_streams() {
             s.get_streams()
         } else {
-            s.get_connections()
+            0
         }
     });
     let batch = retry
@@ -155,7 +155,7 @@ fn enqueue(
                     url,
                     directory: directory.to_string(),
                     file_name,
-                    connections: Some(connections.clamp(1, 64) as usize),
+                    connections: (connections > 0).then_some(connections as usize),
                 },
                 exact,
                 None,

@@ -188,6 +188,19 @@ fn held_queue_to_ready_and_undo() {
         assert_eq!(row.extension, "TXT");
         if !started {
             assert_eq!(row.state, "Queued");
+            s.invoke_act(ActionId::Details, row.id.clone());
+            assert!(s.get_detail().can_set_connections);
+            assert_eq!(s.get_detail_override(), 0);
+            s.set_setting(Setting::DetailConnections);
+            s.invoke_choose_number(4.);
+            assert_eq!(s.get_connections(), 9);
+            s.invoke_dismiss();
+            s.invoke_act(ActionId::Details, row.id.clone());
+            assert_eq!(s.get_detail_override(), 4);
+            s.set_setting(Setting::DetailConnections);
+            s.invoke_choose_number(0.);
+            assert_eq!(s.get_detail_override(), 0);
+            s.invoke_dismiss();
             s.invoke_select_box(SelectionPhase::Begin, 0., 0., false, "".into());
             s.invoke_select_box(
                 SelectionPhase::Move,
@@ -224,6 +237,7 @@ fn held_queue_to_ready_and_undo() {
         if row.state != "Completed" {
             return;
         }
+        assert!(!row.can_set_connections);
         assert_eq!(
             std::fs::read(dir.join("BodoDownload/Documents/flow.txt")).unwrap(),
             CONTENT

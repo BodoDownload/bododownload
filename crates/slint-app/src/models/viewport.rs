@@ -1,7 +1,7 @@
 //! Keep each visible delegate attached to its transfer while the viewport moves.
 //! Queue delegates deliberately stay in insertion order as transfers move between
 //! groups, so the scroll index is separate from their model order.
-use crate::{App, Flow, ProgressSegment, Session, Transfer};
+use crate::{App, Flow, ProgressSegment, Session, Transfer, TransferStatus};
 use slint::{ComponentHandle, Model, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
@@ -160,8 +160,10 @@ fn meter(
                 bar.kind = item.kind;
                 largest = item.weight;
             }
-            if item.state == "Failed" || (bar.state != "Failed" && item.state != "Paused") {
-                bar.state = item.state;
+            if item.status == TransferStatus::Failed
+                || (bar.status != TransferStatus::Failed && item.status != TransferStatus::Paused)
+            {
+                bar.status = item.status;
             }
         }
         bar.fraction = completed / bar.weight.max(f32::EPSILON);
@@ -226,12 +228,16 @@ mod tests {
         let source = (0..10_000).map(|i| ProgressSegment {
             weight: if i % 2 == 0 { 1. } else { 3. },
             fraction: if i % 2 == 0 { 0. } else { 1. },
-            state: if i == 0 { "Failed" } else { "Paused" }.into(),
+            status: if i == 0 {
+                TransferStatus::Failed
+            } else {
+                TransferStatus::Paused
+            },
             ..Default::default()
         });
         let bars = meter(source, 10_000, 100);
         assert_eq!(bars.len(), 100);
-        assert_eq!(bars[0].state, "Failed");
+        assert_eq!(bars[0].status, TransferStatus::Failed);
         assert!(bars.iter().all(|b| b.weight == 200. && b.fraction == 0.75));
     }
 

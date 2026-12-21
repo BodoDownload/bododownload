@@ -2,7 +2,7 @@
 use bododownload_engine::{Download, Settings};
 use bododownload_slint::{
     projection::{self, project, View},
-    App, Flow, Session, Setting,
+    App, Flow, PanelId, Session, Setting,
 };
 use slint::{ComponentHandle, LogicalSize, Timer};
 use std::{fs::File, io::BufWriter, path::PathBuf, time::Duration};
@@ -108,10 +108,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .as_slice()
                 .into(),
         );
-        s.invoke_show("Details".into());
+        s.invoke_show(PanelId::Details);
     }
     if screen.contains("settings") {
-        s.invoke_show("Settings".into());
+        s.invoke_show(PanelId::Settings);
         s.on_valid_hours(|start, end| start.is_empty() && end.is_empty());
         s.set_extension_store(!screen.contains("unpacked"));
         s.set_extension_folder(
@@ -151,7 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.set_filename("manual.zip".into());
     }
     if screen.contains("pair") {
-        s.invoke_show("Pair a device".into());
+        s.invoke_show(PanelId::PairDevice);
     }
     if screen.contains("select") {
         let mut rows = page.rows.clone();
@@ -187,7 +187,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .as_slice()
                 .into(),
         );
-        s.invoke_show("Actions".into());
+        s.invoke_show(PanelId::Actions);
     }
     app.show()?;
     let size = if screen.contains("browser") {
@@ -223,7 +223,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = app.window().take_snapshot()?;
         mock_elapsed_time(Duration::from_secs(1));
         let _ = app.window().take_snapshot()?;
-        s.invoke_show("Settings".into());
+        s.invoke_show(PanelId::Settings);
         let layout = if phone { "phone" } else { "desktop" };
         for index in 0..=8 {
             mock_elapsed_time(Duration::from_millis(if index == 0 { 0 } else { 40 }));

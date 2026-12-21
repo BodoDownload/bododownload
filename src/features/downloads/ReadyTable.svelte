@@ -46,6 +46,9 @@
     });
   });
 
+  // Shift-click and Select all should use exactly the rows painted below.
+  export function visibleItems() { return rows; }
+
   function sortBy(key: SortKey) {
     if (sort === key) ascending = !ascending;
     else { sort = key; ascending = key !== 'size' && key !== 'finished'; }

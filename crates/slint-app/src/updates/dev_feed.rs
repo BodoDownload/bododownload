@@ -1,7 +1,9 @@
 //! Cross-check the signed Dev manifest with the GitHub Actions API.
 //! No GitHub credentials, stable keys, tags or release feeds are used here.
-use super::{fetch, Client, Deserialize, Result};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use bododownload_update_policy::{fetch, Result};
+use reqwest::Client;
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     io::{Cursor, Read},

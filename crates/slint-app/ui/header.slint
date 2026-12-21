@@ -1,3 +1,4 @@
+import { PanelId, ActionId, TransferStatus, ActionStyle } from "actions.slint";
 import { Flow, Icons, Space, Size, IconSize, TypeScale, Weight, Face, Radius } from "@flow";
 import { Label, Glyph, Action, ActionGroup, IconField, FieldAction, Reveal } from "@flow";
 import { Session } from "state.slint";
@@ -49,13 +50,13 @@ export component Tabs inherits Rectangle {
     if Flow.phone: Action {
         x: parent.width - self.width - (parent.height - self.height) / 2; height: Size.large; icon: Icons.settings; icon-size: IconSize.action;
         tint: Flow.t.on-chrome.with-alpha(0.58); label: "Settings";
-        clicked => { Session.show("Settings"); }
+        clicked => { Session.show(PanelId.settings); }
     }
 }
 
 component BulkAction inherits Action {
-    icon: Session.pausable ? Icons.pause : Icons.play;
-    label: Session.pausable ? "Pause all" : "Resume all";
+    icon: ActionStyle.icon(Session.bulk-action);
+    label: Session.bulk-action == ActionId.pause-all ? "Pause all" : "Resume all";
     clicked => { Session.act(Session.bulk-action, ""); }
 }
 
@@ -80,9 +81,9 @@ export component TopBar inherits Rectangle {
         }
         if Session.has-bulk-action: BulkAction { base: root.fill; }
         Action { icon: Icons.select-all; label: "Select all"; base: root.fill;
-            clicked => { Session.act("select-all", ""); } }
+            clicked => { Session.act(ActionId.select-all, ""); } }
         Action { icon: Icons.settings; label: "Settings"; base: root.fill;
-            clicked => { Session.show("Settings"); } }
+            clicked => { Session.show(PanelId.settings); } }
     }
 }
 
@@ -141,7 +142,7 @@ export component Hero inherits Rectangle {
         }
     }
     if Flow.phone && Session.has-bulk-action: BulkAction {
-        x: parent.width - 44px; y: Space.content; height: Size.touch; icon-size: IconSize.action;
+        x: parent.width - self.width; y: Space.content; height: Size.touch; icon-size: IconSize.action;
         base: Flow.t.chrome; tint: Flow.t.on-chrome;
     }
     metrics := Reveal {
@@ -173,8 +174,8 @@ export component Hero inherits Rectangle {
                     Rectangle {
                         x: 0; width: parent.width * item.fraction;
                         clip: true;
-                        background: item.state == "Failed" ? Flow.t.danger : item.state == "Paused" ? transparent : Session.kind-color(item.kind);
-                        if item.state == "Paused": Image { x: 0; y: 0; width: 1024px; height: 10px;
+                        background: item.status == TransferStatus.failed ? Flow.t.danger : item.status == TransferStatus.paused ? transparent : Session.kind-color(item.kind);
+                        if item.status == TransferStatus.paused: Image { x: 0; y: 0; width: 1024px; height: 10px;
                             colorize: Session.kind-color(item.kind); source: Icons.small-stripes; }
                         animate width { duration: Flow.reduced ? 0ms : Flow.countdown; easing: linear; }
                     }

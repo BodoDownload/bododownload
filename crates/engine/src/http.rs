@@ -1,3 +1,17 @@
+//! Coordinate probes, sequential transfers and concurrent range workers.
+mod response;
+mod resume;
+mod writer;
+use response::{
+    check_encoding, check_full_body, network_error, parse_content_range, retryable, status_error,
+    strong_etag, wait_to_retry, ContentRange,
+};
+pub(crate) use resume::{
+    checkpoint_size, handoff_validator, has_reusable_stage, verify_replacement,
+};
+use resume::{durable_stage_size, replacement_error};
+use writer::Progress;
+
 pub(crate) mod filename;
 pub(super) mod preview;
 #[cfg(test)]
@@ -7,31 +21,25 @@ use crate::integrity::Digests;
 use crate::model::{Record, Validator};
 use crate::store::{stage_path, sync_directory_async};
 use crate::{Body, Control, Engine, Error, LinkProbe, Result, Segment};
-use bytes::Bytes;
-use reqwest::header::{
-    ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, RANGE, RETRY_AFTER,
-};
+
+use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, RANGE};
 use reqwest::{Response, StatusCode, Url};
 use std::fs::File as StdFile;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use tokio::fs::{File, OpenOptions};
-use tokio::io::{AsyncReadExt, AsyncSeekExt, BufReader};
+use tokio::io::AsyncSeekExt;
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 const WRITE_BATCH_BYTES: usize = 256 * 1024;
-#[cfg(unix)]
-const WRITE_BATCH_SLICES: usize = 32;
 const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(4);
 const MAX_CHECKPOINT_DELAY: Duration = Duration::from_secs(16);
 const RETRIES: u32 = 3;
-/// Bytes compared at each end of a saved range when a fresh link names the same entity.
-const REPLACEMENT_SAMPLE: u64 = 64 * 1024;
 
 /// Shared across the ranges of a file, including any redistributed suffixes.
 struct Peers {
@@ -176,13 +184,6 @@ enum Probe {
     Sequential(Box<Limited>),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct ContentRange {
-    start: u64,
-    end: u64,
-    total: u64,
-}
-
 pub(crate) async fn probe_size(engine: &Engine, url: &Url) -> Result<Option<u64>> {
     let stop = CancellationToken::new();
     let limited = get(engine, url, Some("bytes=0-0".into()), None, None, &stop).await?;
@@ -250,188 +251,6 @@ fn probe_total_bytes(response: &Response) -> Result<Option<u64>> {
         }
         status if status.is_success() => Ok(None),
         _ => Err(status_error(response)),
-    }
-}
-
-pub(crate) async fn verify_replacement(
-    engine: &Engine,
-    url: &Url,
-    previous: &Record,
-    stop: &CancellationToken,
-) -> Result<(Validator, Digests)> {
-    let original = previous
-        .validator
-        .as_ref()
-        .ok_or(Error::NoResumableProgress)?;
-    let required = durable_stage_size(previous, original.length)?;
-    let path = stage_path(previous);
-    if inspect_stage(&path).await?.is_none() {
-        return Err(Error::InvalidStage);
-    }
-    let stage = stage_options()
-        .read(true)
-        .open(path)
-        .await
-        .map_err(stage_read_error)?;
-    let metadata = stage.metadata().await?;
-    validate_stage_file(&metadata)?;
-    if !(required..=original.length).contains(&metadata.len()) {
-        return Err(Error::InvalidStage);
-    }
-
-    let Probe::Ranges(candidate, _, mut digests) =
-        tokio::time::timeout(Duration::from_secs(10), probe(engine, url, stop, true))
-            .await
-            .map_err(|_| Error::Timeout)?
-            .map_err(replacement_error)?
-    else {
-        return Err(Error::ReplacementMismatch);
-    };
-    digests
-        .merge(&previous.digests)
-        .map_err(|_| Error::ReplacementMismatch)?;
-    if &candidate == original {
-        return Ok((candidate, digests));
-    }
-    if candidate.resource == original.resource || candidate.length != original.length {
-        return Err(Error::ReplacementMismatch);
-    }
-
-    // Strong validators are scoped to a resource URL. Compare the durable bytes
-    // directly when the fresh link resolves to a different resource.
-    let final_url = Url::parse(&candidate.resource).map_err(|_| Error::InvalidUrl)?;
-    let mut stage = BufReader::with_capacity(WRITE_BATCH_BYTES, stage);
-    let mut buffer = vec![0; WRITE_BATCH_BYTES];
-    // A renewed signature (same site and path, only the query changed) with the same strong
-    // entity tag and length is the same file, the trust a plain resume gives an equal validator.
-    // Both ends of every saved range are then enough. Any other new address compares it all.
-    let same_entity = candidate.etag == original.etag
-        && Url::parse(&original.resource)
-            .is_ok_and(|url| url.origin() == final_url.origin() && url.path() == final_url.path());
-    let mut checks = Vec::new();
-    for segment in previous.download.segments.iter().filter(|s| s.written > 0) {
-        let end = segment.start + segment.written;
-        if same_entity && segment.written > 2 * REPLACEMENT_SAMPLE {
-            checks.push((segment.start, segment.start + REPLACEMENT_SAMPLE));
-            checks.push((end - REPLACEMENT_SAMPLE, end));
-        } else {
-            checks.push((segment.start, end));
-        }
-    }
-    for (start, end) in checks {
-        stage.seek(io::SeekFrom::Start(start)).await?;
-        let mut response = get_range(engine, &final_url, &candidate, start, end, None, stop)
-            .await
-            .map_err(replacement_error)?;
-        let headers = Digests::from_headers(
-            response.response.headers(),
-            start == 0 && end == candidate.length,
-        )?;
-        digests
-            .merge(&headers)
-            .map_err(|_| Error::ReplacementMismatch)?;
-        let mut remaining = end - start;
-        while let Some(chunk) = read_chunk(&mut response.response, stop).await? {
-            remaining = remaining
-                .checked_sub(chunk.len() as u64)
-                .ok_or(Error::ReplacementMismatch)?;
-            engine
-                .wait_for_transfer_budget(chunk.len() as u64, stop)
-                .await?;
-            for bytes in chunk.chunks(buffer.len()) {
-                let saved = &mut buffer[..bytes.len()];
-                tokio::select! {
-                    biased;
-                    _ = stop.cancelled() => return Err(Error::Stopped),
-                    result = stage.read_exact(saved) => result.map_err(stage_read_error)?,
-                };
-                if saved != bytes {
-                    return Err(Error::ReplacementMismatch);
-                }
-            }
-        }
-        if remaining != 0 {
-            return Err(Error::IncompleteBody);
-        }
-    }
-    Ok((candidate, digests))
-}
-
-pub(crate) async fn handoff_validator(engine: &Engine, url: &Url) -> Result<(Validator, Digests)> {
-    let stop = CancellationToken::new();
-    match tokio::time::timeout(Duration::from_secs(10), probe(engine, url, &stop, true))
-        .await
-        .map_err(|_| Error::Timeout)??
-    {
-        Probe::Ranges(validator, _, digests) => Ok((validator, digests)),
-        Probe::Sequential(_) => Err(Error::ReplacementMismatch),
-    }
-}
-
-fn durable_stage_size(record: &Record, length: u64) -> Result<u64> {
-    checkpoint_size(
-        &record.download.segments,
-        record.download.bytes_written,
-        length,
-    )
-}
-
-pub(crate) fn checkpoint_size(segments: &[Segment], expected: u64, length: u64) -> Result<u64> {
-    if segments.len() > crate::model::MAX_STORED_SEGMENTS {
-        return Err(Error::InvalidStage);
-    }
-    let mut previous_end = 0;
-    let mut required = 0;
-    let mut written = 0;
-    for segment in segments {
-        if segment.start != previous_end
-            || segment.start >= segment.end
-            || segment.end > length
-            || segment.written > segment.end - segment.start
-        {
-            return Err(Error::InvalidStage);
-        }
-        previous_end = segment.end;
-        if segment.written > 0 {
-            written += segment.written;
-            required = segment.start + segment.written;
-        }
-    }
-    if previous_end != length || written != expected {
-        return Err(Error::InvalidStage);
-    }
-    if written == 0 {
-        return Err(Error::NoResumableProgress);
-    }
-    Ok(required)
-}
-
-pub(crate) fn has_reusable_stage(record: &Record) -> bool {
-    let Some(validator) = &record.validator else {
-        return false;
-    };
-    let Ok(required) = durable_stage_size(record, validator.length) else {
-        return false;
-    };
-    std::fs::symlink_metadata(stage_path(record)).is_ok_and(|metadata| {
-        validate_stage_file(&metadata).is_ok()
-            && (required..=validator.length).contains(&metadata.len())
-    })
-}
-
-fn stage_read_error(error: io::Error) -> Error {
-    match error.kind() {
-        io::ErrorKind::NotFound | io::ErrorKind::UnexpectedEof => Error::InvalidStage,
-        _ => error.into(),
-    }
-}
-
-fn replacement_error(error: Error) -> Error {
-    match error {
-        Error::InvalidRange | Error::RangeIgnored | Error::UnsupportedEncoding => {
-            Error::ReplacementMismatch
-        }
-        _ => error,
     }
 }
 
@@ -1281,230 +1100,6 @@ fn remember_digests(
     Ok(())
 }
 
-struct Progress<'a> {
-    engine: &'a Engine,
-    id: &'a str,
-    segment: Option<usize>,
-    written: u64,
-    guard: Option<(&'a Path, u64)>,
-}
-
-impl<'a> Progress<'a> {
-    fn new(
-        engine: &'a Engine,
-        id: &'a str,
-        segment: Option<usize>,
-        written: u64,
-        guard: Option<(&'a Path, u64)>,
-    ) -> Self {
-        Self {
-            engine,
-            id,
-            segment,
-            written,
-            guard,
-        }
-    }
-
-    async fn copy(
-        &mut self,
-        response: &mut Response,
-        file: &Arc<StdFile>,
-        expected: Option<u64>,
-        stop: &CancellationToken,
-        permits: Option<&crate::Permits>,
-    ) -> Result<()> {
-        let mut received = 0_u64;
-        let mut batch = WriteBatch::new();
-        while let Some(mut chunk) = read_chunk(response, stop).await? {
-            received = received
-                .checked_add(chunk.len() as u64)
-                .ok_or(Error::InvalidRange)?;
-            if expected.is_some_and(|expected| received > expected) {
-                return Err(Error::InvalidRange);
-            }
-            self.engine
-                .wait_for_transfer_budget(chunk.len() as u64, stop)
-                .await?;
-            while !chunk.is_empty() {
-                batch.push_from(&mut chunk);
-                // Keep the last bounded batch until clean EOF validates message framing.
-                if batch.is_full() && (!chunk.is_empty() || expected != Some(received)) {
-                    batch = self.write(file, batch).await?;
-                }
-            }
-            if expected != Some(received) && permits.is_some_and(crate::Permits::should_yield) {
-                if batch.len > 0 {
-                    self.write(file, batch).await?;
-                }
-                return Err(Error::Yielded);
-            }
-        }
-        if expected.is_some_and(|expected| received != expected) {
-            return Err(Error::IncompleteBody);
-        }
-        if batch.len > 0 {
-            self.write(file, batch).await?;
-        }
-        Ok(())
-    }
-
-    async fn write(&mut self, file: &Arc<StdFile>, mut batch: WriteBatch) -> Result<WriteBatch> {
-        let file = Arc::clone(file);
-        let bytes = batch.len as u64;
-        let write = move || {
-            batch.write_all(&mut &*file)?;
-            batch.clear();
-            Ok(batch)
-        };
-        batch = if let Some((stage, reserve)) = self.guard {
-            let engine = self.engine.clone();
-            let stage = stage.to_owned();
-            on_disk(move || engine.write_remote(&stage, reserve, bytes, write)).await?
-        } else {
-            on_disk(write).await?
-        };
-        self.written += bytes;
-        self.engine.report(self.id, self.segment, bytes);
-        Ok(batch)
-    }
-}
-
-struct WriteBatch {
-    #[cfg(unix)]
-    chunks: Vec<Bytes>,
-    #[cfg(not(unix))]
-    buffer: ContiguousBuffer,
-    len: usize,
-}
-
-impl WriteBatch {
-    fn new() -> Self {
-        Self {
-            #[cfg(unix)]
-            chunks: Vec::with_capacity(WRITE_BATCH_SLICES),
-            #[cfg(not(unix))]
-            buffer: ContiguousBuffer::default(),
-            len: 0,
-        }
-    }
-
-    fn push_from(&mut self, input: &mut Bytes) {
-        debug_assert!(!self.is_full());
-        let len = (WRITE_BATCH_BYTES - self.len).min(input.len());
-        let bytes = input.split_to(len);
-        #[cfg(unix)]
-        self.chunks.push(bytes);
-        #[cfg(not(unix))]
-        self.buffer.push(bytes);
-        self.len += len;
-    }
-
-    fn is_full(&self) -> bool {
-        if self.len == WRITE_BATCH_BYTES {
-            return true;
-        }
-        #[cfg(unix)]
-        return self.chunks.len() == WRITE_BATCH_SLICES;
-        #[cfg(not(unix))]
-        false
-    }
-
-    #[cfg(unix)]
-    fn write_all(&self, file: &mut impl Write) -> io::Result<()> {
-        use std::io::IoSlice;
-
-        let mut slices = [IoSlice::new(&[]); WRITE_BATCH_SLICES];
-        for (slice, chunk) in slices.iter_mut().zip(&self.chunks) {
-            *slice = IoSlice::new(chunk);
-        }
-        let mut remaining = &mut slices[..self.chunks.len()];
-        while !remaining.is_empty() {
-            match file.write_vectored(remaining) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(written) => IoSlice::advance_slices(&mut remaining, written),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(not(unix))]
-    fn write_all(&self, file: &mut impl Write) -> io::Result<()> {
-        file.write_all(self.buffer.as_slice())
-    }
-
-    fn clear(&mut self) {
-        #[cfg(unix)]
-        self.chunks.clear();
-        #[cfg(not(unix))]
-        self.buffer.clear();
-        self.len = 0;
-    }
-}
-
-// Windows std file I/O writes only the first slice of a vectored write.
-// Keep a single write per batch, even when the network reads are fragmented.
-#[cfg(any(not(unix), test))]
-#[derive(Default)]
-struct ContiguousBuffer {
-    scratch: Vec<u8>,
-    direct: Option<Bytes>,
-}
-
-#[cfg(any(not(unix), test))]
-impl ContiguousBuffer {
-    fn push(&mut self, bytes: Bytes) {
-        if bytes.len() == WRITE_BATCH_BYTES {
-            // A full chunk already occupies the entire batch. Move it to the writer.
-            debug_assert!(self.scratch.is_empty());
-            self.direct = Some(bytes);
-        } else {
-            // Uneven reads can otherwise double the allocation just short of the limit.
-            if self.scratch.is_empty() {
-                self.scratch.reserve_exact(WRITE_BATCH_BYTES);
-            }
-            self.scratch.extend_from_slice(&bytes);
-        }
-    }
-
-    fn as_slice(&self) -> &[u8] {
-        self.direct.as_deref().unwrap_or(&self.scratch)
-    }
-
-    fn clear(&mut self) {
-        self.direct = None;
-        self.scratch.clear();
-    }
-}
-
-#[test]
-fn contiguous_batches_reuse_scratch_and_forward_whole_chunks() {
-    let mut buffer = ContiguousBuffer::default();
-    let full = Bytes::from(vec![1; WRITE_BATCH_BYTES]);
-    let data = full.as_ptr();
-    buffer.push(full);
-    assert_eq!(buffer.as_slice().as_ptr(), data);
-    assert_eq!(buffer.scratch.capacity(), 0);
-    buffer.clear();
-
-    buffer.push(Bytes::from(vec![2; WRITE_BATCH_BYTES - 1]));
-    let scratch = buffer.scratch.as_ptr();
-    buffer.push(Bytes::from_static(&[3]));
-    assert_eq!(buffer.as_slice().as_ptr(), scratch);
-    assert_eq!(buffer.as_slice().len(), WRITE_BATCH_BYTES);
-    assert_eq!(&buffer.as_slice()[WRITE_BATCH_BYTES - 2..], &[2, 3]);
-    buffer.clear();
-
-    buffer.push(Bytes::from(vec![4; WRITE_BATCH_BYTES]));
-    assert_eq!(buffer.as_slice()[0], 4);
-    buffer.clear();
-    buffer.push(Bytes::from_static(b"end"));
-    assert_eq!(buffer.as_slice(), b"end");
-    assert_eq!(buffer.as_slice().as_ptr(), scratch);
-}
-
 async fn on_disk<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -1536,175 +1131,4 @@ async fn verify_probe_byte(response: &mut Response, stop: &CancellationToken) ->
         return Err(Error::IncompleteBody);
     }
     Ok(())
-}
-
-fn parse_content_range(response: &Response) -> Option<ContentRange> {
-    let values = response.headers().get_all(CONTENT_RANGE);
-    let mut headers = values.iter();
-    let value = headers.next()?.to_str().ok()?;
-    if headers.next().is_some() {
-        return None;
-    }
-    parse_range(value)
-}
-
-fn parse_range(value: &str) -> Option<ContentRange> {
-    let (unit, value) = value.trim().split_once(' ')?;
-    if !unit.eq_ignore_ascii_case("bytes") {
-        return None;
-    }
-    let (extent, total) = value.split_once('/')?;
-    let (start, end) = extent.split_once('-')?;
-    let start = parse_decimal(start)?;
-    let end = parse_decimal(end)?.checked_add(1)?;
-    let total = parse_decimal(total)?;
-    (start < end && end <= total).then_some(ContentRange { start, end, total })
-}
-
-fn parse_decimal(value: &str) -> Option<u64> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    value.parse().ok()
-}
-
-fn strong_etag(response: &Response) -> Option<String> {
-    let values = response.headers().get_all(ETAG);
-    let mut headers = values.iter();
-    let value = headers.next()?.to_str().ok()?;
-    if headers.next().is_some()
-        || value.len() < 2
-        || !value.starts_with('"')
-        || !value.ends_with('"')
-        || value.as_bytes()[1..value.len() - 1].contains(&b'"')
-    {
-        return None;
-    }
-    Some(value.to_owned())
-}
-
-fn check_full_body(response: &Response) -> Result<()> {
-    // A broken origin may label a one-byte probe response 200 instead
-    // of 206. Never publish its Content-Length as the whole file.
-    if response.headers().contains_key(CONTENT_RANGE) {
-        return Err(Error::InvalidRange);
-    }
-    check_encoding(response)
-}
-
-fn check_encoding(response: &Response) -> Result<()> {
-    if response
-        .headers()
-        .get_all(CONTENT_ENCODING)
-        .iter()
-        .all(|value| {
-            value
-                .to_str()
-                .is_ok_and(|value| value.trim().eq_ignore_ascii_case("identity"))
-        })
-    {
-        Ok(())
-    } else {
-        Err(Error::UnsupportedEncoding)
-    }
-}
-
-fn network_error(error: reqwest::Error) -> Error {
-    if error.is_redirect() || error.is_builder() {
-        Error::InvalidUrl
-    } else if error.is_timeout() {
-        Error::Timeout
-    } else {
-        Error::Network
-    }
-}
-
-fn status_error(response: &Response) -> Error {
-    let status = response.status().as_u16();
-    if matches!(status, 408 | 429 | 500 | 502 | 503 | 504) {
-        let delay = response
-            .headers()
-            .get(RETRY_AFTER)
-            .and_then(|header| header.to_str().ok())
-            .and_then(|value| {
-                parse_decimal(value).map(Duration::from_secs).or_else(|| {
-                    let until = httpdate::parse_http_date(value).ok()?;
-                    Some(until.duration_since(SystemTime::now()).unwrap_or_default())
-                })
-            });
-        Error::RetryStatus(status, delay)
-    } else {
-        Error::HttpStatus(status)
-    }
-}
-
-fn retryable(error: &Error) -> bool {
-    error.interrupted_network()
-        || matches!(error, Error::RetryStatus(_, delay) if delay.is_none_or(|delay| delay <= Duration::from_secs(60)))
-}
-
-async fn wait_to_retry(attempt: u32, error: &Error, stop: &CancellationToken) -> Result<()> {
-    let backoff = Duration::from_millis(500 * (1 << attempt));
-    let delay = if let Error::RetryStatus(_, Some(retry_after)) = error {
-        backoff.max(*retry_after)
-    } else {
-        backoff
-    };
-    tokio::select! {
-        biased;
-        _ = stop.cancelled() => Err(Error::Stopped),
-        _ = tokio::time::sleep(delay) => Ok(())
-    }
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-    use std::io::IoSlice;
-
-    #[derive(Default)]
-    struct ShortWriter {
-        bytes: Vec<u8>,
-        interrupted: bool,
-    }
-
-    impl Write for ShortWriter {
-        fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
-            unreachable!("the Unix batch should write slices together")
-        }
-
-        fn write_vectored(&mut self, slices: &[IoSlice<'_>]) -> io::Result<usize> {
-            if !self.interrupted {
-                self.interrupted = true;
-                return Err(io::ErrorKind::Interrupted.into());
-            }
-            let start = self.bytes.len();
-            let mut available = 5;
-            for slice in slices {
-                let take = slice.len().min(available);
-                self.bytes.extend_from_slice(&slice[..take]);
-                available -= take;
-                if available == 0 {
-                    break;
-                }
-            }
-            Ok(self.bytes.len() - start)
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn vectored_batch_retries_interruption_and_advances_over_short_writes() {
-        let mut batch = WriteBatch::new();
-        for chunk in [b"abc".as_slice(), b"defghi", b"jklmnop"] {
-            batch.push_from(&mut Bytes::from_static(chunk));
-        }
-        let mut writer = ShortWriter::default();
-        batch.write_all(&mut writer).unwrap();
-        assert!(writer.interrupted);
-        assert_eq!(writer.bytes, b"abcdefghijklmnop");
-    }
 }

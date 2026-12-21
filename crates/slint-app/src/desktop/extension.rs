@@ -61,7 +61,9 @@ pub(super) fn refresh(app: &App, report_error: bool) {
                     );
                     s.set_extension_store(store().is_some());
                 }
-                Err(e) if report_error => s.invoke_act("error".into(), e.to_string().into()),
+                Err(e) if report_error => {
+                    s.invoke_act(crate::ActionId::Notify, e.to_string().into())
+                }
                 Err(e) => eprintln!("Could not register the browser host: {e}"),
             }
         });

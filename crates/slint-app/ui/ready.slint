@@ -1,3 +1,4 @@
+import { ActionId } from "actions.slint";
 import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
 import { Tracking, Face, Radius, Label, Glyph, Action, IconField, Filename } from "@flow";
 import { Session, Transfer } from "state.slint";
@@ -43,7 +44,7 @@ component Record inherits Rectangle {
     }
     accessible-role: list-item;
     accessible-label: header ? "Files" : item.title + item.tail;
-    accessible-action-default => { if (!root.header) { Session.act("open",root.item.id); } }
+    accessible-action-default => { if (!root.header) { Session.act(ActionId.open,root.item.id); } }
     if !header: Rectangle {
         x: 0; width: actions.x;
         FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
@@ -51,12 +52,12 @@ component Record inherits Rectangle {
             x: Session.chosen == 0 ? 0px : root.edge + 52px;
             width: parent.width - self.x;
             private property <bool> held;
-            private property <string> activate;
+            private property <ActionId> activate;
             private property <string> pressed-id;
             private property <bool> refocused;
             double-clicked => {
-                if (self.refocused && self.activate == "focus-file" && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
-                    Session.act("open",root.item.id);
+                if (self.refocused && self.activate == ActionId.focus-file && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
+                    Session.act(ActionId.open,root.item.id);
                 }
             }
             clicked => { if (!self.held && !Session.dragging && self.pressed-id == root.item.id) { Session.act(self.activate, root.item.id); } }
@@ -76,7 +77,7 @@ component Record inherits Rectangle {
         Timer {
             running: body.pressed && (Flow.phone || Session.mobile-storage) && !body.held;
             interval: Curves.long-press-ms * 1ms;
-            triggered => { body.held = true; Session.act(Session.mobile-storage ? "toggle" : "menu", root.item.id); }
+            triggered => { body.held = true; Session.act(Session.mobile-storage ? ActionId.toggle : ActionId.menu, root.item.id); }
         }
     }
     kind := Column { x: size.x - (root.show-kind ? self.width + root.gap : 0px);
@@ -111,7 +112,7 @@ export component Ready inherits Rectangle {
         width: Flow.phone ? parent.width : 240px; x: parent.width - self.width;
         y: Flow.phone ? 82px : 30px;
         compact: true; leading: Icons.search; hint: "Search files"; value <=> Session.query;
-        edited => { Session.act("filter", ""); }
+        edited => { Session.act(ActionId.filter, ""); }
     }
     filters := Flickable {
         y: query.y + query.height + root.section-gap;
@@ -126,7 +127,7 @@ export component Ready inherits Rectangle {
             icon-size: 0px; caption: "All " + Session.complete; caption-size: TypeScale.label;
             tint: Session.filtered ? Flow.t.ink : Flow.t.on-chrome;
             base: Session.filtered ? Flow.fill : Flow.t.chrome; hoverable: Session.filtered;
-            clicked => { Session.act("all-kinds",""); }
+            clicked => { Session.act(ActionId.all-kinds,""); }
         }
         for f[i] in Session.filters: Action {
             x: all.width + Space.sm + i * filters.step;
@@ -139,7 +140,7 @@ export component Ready inherits Rectangle {
                 Glyph { source: Session.kind-icon(f.kind); size: IconSize.filter; } }
             Label { x: 38px; text: f.count; font-size: TypeScale.label; font-weight: Weight.strong;
                 color: f.selected ? Flow.t.on-chrome : Flow.t.ink; }
-            clicked => { Session.act("kind", f.category); }
+            clicked => { Session.act(ActionId.kind, f.category); }
         }
         if Session.filtered: Label {
             x: all.width + Space.field + Session.filters.length * filters.step;
@@ -163,7 +164,7 @@ export component Ready inherits Rectangle {
                 text: Session.complete > 0 ? "Nothing matches" : "Nothing finished yet"; }
             if Session.complete == 0: Label { y: 94px; text: "Finished files show up here."; color: Flow.t.secondary; }
             if Session.complete > 0: Action { y: 92px; width: 170px; caption: "Show everything"; icon: Icons.close;
-                clicked => { Session.act("clear-filter", ""); } }
+                clicked => { Session.act(ActionId.clear-filter, ""); } }
         }
     }
 }

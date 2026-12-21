@@ -1,3 +1,4 @@
+import { ActionId, TransferStatus, ActionStyle } from "actions.slint";
 import { Flow, Icons, Curves, Space, Size, IconSize, TypeScale, Weight, Tracking } from "@flow";
 import { Radius, Interaction, Label, Glyph, Action, ActionGroup } from "@flow";
 import { Session, Transfer } from "state.slint";
@@ -98,16 +99,17 @@ export component TransferTile inherits Tile {
     row-id: self.item.id;
     checked: self.item.selected;
     selecting: Session.chosen > 0;
-    clicked => { Session.act("toggle", root.item.id); }
+    clicked => { Session.act(ActionId.toggle, root.item.id); }
 }
 
 // The row body, columns and filename all stop at the start of this group.
 // Spacing belongs to the layout so hovering an action never joins two circles.
 export component TransferActions inherits ActionGroup {
     in property <Transfer> item;
-    in property <bool> completed: item.state == "Completed";
-    private property <bool> paused: item.state == "Paused";
-    private property <bool> failed: item.state == "Failed";
+    in property <bool> completed: item.status == TransferStatus.completed;
+    private property <bool> paused: item.status == TransferStatus.paused;
+    private property <bool> failed: item.status == TransferStatus.failed;
+    private property <ActionId> command: completed ? ActionId.reveal : item.primary;
     width: self.preferred-width;
     height: paused || failed || (completed && Flow.phone) ? Size.touch : Size.action;
     placement: file;
@@ -120,15 +122,12 @@ export component TransferActions inherits ActionGroup {
     Action {
         height: root.height;
         icon-size: root.paused || root.failed ? IconSize.action : IconSize.normal;
-        icon: root.paused ? Icons.play : root.failed ? (root.item.expired ? Icons.link : Icons.retry) :
-            root.completed ? Icons.folder : Icons.pause;
+        icon: ActionStyle.icon(root.command);
         base: root.paused || root.failed ? Flow.t.chrome : root.completed ? Flow.fill : transparent;
         tint: root.paused || root.failed ? Flow.t.on-chrome : Flow.t.ink;
         hoverable: !root.paused && !root.failed;
         label: Session.ready ? self.tip : self.tip + " " + root.item.title + root.item.tail;
-        tip: root.paused ? "Resume" : root.failed ? (root.item.expired ? "Paste a fresh link" : "Retry") :
-            root.completed ? "Show in folder" : "Pause";
-        clicked => { Session.act(root.completed ? "reveal" : root.item.expired ? "fresh" :
-            root.paused || root.failed ? "resume" : "pause", root.item.id); }
+        tip: root.command == ActionId.fresh ? "Paste a fresh link" : ActionStyle.primary-label(root.command);
+        clicked => { Session.act(root.command, root.item.id); }
     }
 }

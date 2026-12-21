@@ -1,11 +1,14 @@
+import { PanelId, ActionStyle } from "actions.slint";
 import { Flow, Icons, Curves, Space, Size, IconSize, TypeScale, Weight, Paint } from "@flow";
 import { Radius, Interaction, Label, Glyph, SheetHandle, SheetLayer } from "@flow";
 import { Session } from "state.slint";
 
 export component Commands inherits SheetLayer {
     dismissed => { Session.dismiss(); }
-    showing: Session.opened && Session.panel == "Actions";
-    private property <bool> bulk: !Flow.phone && Session.chosen > 1 && Session.detail.selected;
+    showing: Session.opened && Session.panel == PanelId.actions;
+    // Use the scope at menu creation. A viewport change must never turn a
+    // single-file Delete into a request to remove the entire selection.
+    private property <bool> bulk: count > 0 && Session.commands[0].target == "";
     // Acting on a selection can clear it while the menu is still visible.
     private property <string> title: bulk ? Session.chosen + " selected" : Session.detail.title + Session.detail.tail;
     private property <string> displayed-title: title;
@@ -19,8 +22,9 @@ export component Commands inherits SheetLayer {
     sheet-height: menu.height; dragging: grab.pressed;
     function choose(i: int) {
         if (root.showing && i >= 0 && i < root.count) {
+            let command = Session.commands[i];
             Session.dismiss();
-            Session.act(Session.commands[i].key, root.bulk ? "" : Session.detail.id);
+            Session.act(command.key, command.target);
         }
     }
     keys := FocusScope {
@@ -35,7 +39,7 @@ export component Commands inherits SheetLayer {
                 // The final action below the separator requests confirmation.
                 // Use the same item or selection as a click on that action.
                 let last = root.count - 1;
-                if (last >= 0 && Session.commands[last].key == "delete") { root.choose(last); }
+                if (last >= 0 && ActionStyle.removal(Session.commands[last].key)) { root.choose(last); }
             }
             else if (e.text == Key.Return || e.text == " ") { root.choose(root.current); }
             else if (e.text == Key.DownArrow || e.text == Key.RightArrow || e.text == Key.Tab) {
@@ -91,7 +95,7 @@ export component Commands inherits SheetLayer {
             y: parent.height - 46px; height: Size.line; width: parent.width - 2 * Space.field; background: Flow.line;
         }
         for action[i] in Session.commands: Rectangle {
-            private property <bool> danger: action.key == "delete";
+            private property <bool> danger: ActionStyle.removal(action.key);
             width: Flow.phone ? (menu.width - 2 * menu.pad + 4px) / max(1,root.count) - 4px : menu.width - 12px;
             height: Flow.phone ? Size.phone-command : Size.segment;
             x: menu.pad + (Flow.phone ? (self.width + Space.xs) * i : 0px);
@@ -108,15 +112,9 @@ export component Commands inherits SheetLayer {
                 transform-scale: touch.pressed && !Flow.reduced ? 0.95 : 1;
                 animate transform-scale { duration: Flow.press; easing: Curves.ease-out; }
                 Glyph {
-                    colorize: action.key == "delete" ? Flow.t.danger-ink : Flow.t.ink;
+                    colorize: ActionStyle.removal(action.key) ? Flow.t.danger-ink : Flow.t.ink;
                     size: Flow.phone ? IconSize.action : IconSize.compact;
-                    source: action.key == "clear" ? Icons.cancel :
-                        action.key == "pause" || action.key == "pause-selected" ? Icons.pause :
-                        action.key == "resume" || action.key == "resume-selected" ? (action.label == "Retry" ? Icons.retry : Icons.play) :
-                        action.key == "fresh" ? Icons.link : action.key == "delete" ? Icons.trash :
-                        action.key == "front" ? Icons.to-front : action.key == "back" ? Icons.to-back :
-                        action.key == "details" ? Icons.info : action.key == "copy" ? Icons.copy :
-                        action.key == "open" ? Icons.open : action.key == "reveal" ? Icons.folder : Icons.circle-check;
+                    source: ActionStyle.icon(action.key);
                 }
             }
             Label {

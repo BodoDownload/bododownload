@@ -1,0 +1,36 @@
+import { ReviewAction } from "actions.slint";
+import { Flow, Size, Action, Pill, SheetContent, ListRow, ChoiceList, ChoiceRow } from "@flow";
+import { Session } from "state.slint";
+import { Summary } from "settings-controls.slint";
+
+component Confirm inherits Pill {
+    height: Size.confirm;
+    base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
+}
+
+export component Review inherits SheetContent {
+    in property <bool> duplicate;
+    if !duplicate: ChoiceList {
+        for item[i] in Session.candidates: ChoiceRow {
+            height: Size.row; selected: item.checked; divider: i > 0;
+            Action {
+                width: parent.width; height: parent.height; icon-size: 0px;
+                label: item.title; accessible-description: item.note;
+                accessible-checkable: true; accessible-checked: item.checked;
+                clicked => { Session.review(ReviewAction.toggle,i); }
+                Summary { width: parent.width - 65px; title: item.title; note: item.note; }
+            }
+        }
+    }
+    if duplicate && Session.candidates.length > 0: ChoiceList {
+        ListRow { height: Size.row; divider: false; Summary { title: Session.candidates[0].title; note: Session.candidates[0].note; width: parent.width - 30px; } }
+    }
+    if duplicate: Confirm { width: parent.width; caption: Session.duplicate-action; clicked => { Session.review(ReviewAction.existing,0); } }
+    if duplicate: Pill { width: parent.width; height: Size.touch; caption: "Download again"; clicked => { Session.review(ReviewAction.again,0); } }
+    if !duplicate: Confirm {
+        width: parent.width;
+        caption: Session.chosen-links == 0 ? "Select files" : Session.chosen-links == 1 ? "Download 1 file" : "Download " + Session.chosen-links + " files";
+        enabled: Session.chosen-links > 0;
+        clicked => { Session.review(ReviewAction.download,0); }
+    }
+}

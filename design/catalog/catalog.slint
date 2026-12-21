@@ -1,0 +1,138 @@
+// The catalog is a consumer of the public library. All state lives in this
+// preview window, so switching a theme or trying a button has no side effects.
+import { Flow, FlowWindow, Interaction, Icons, Outlines, Size, Space, TypeScale, Weight } from "@flow";
+import { ContentScroll, TooltipLayer, Label, Hint, FormLabel, FormCheckbox, SettingsGroup, NavigationRow } from "@flow";
+import { ActionGroup, Action, FormRow, Field, IconField, FieldAction, InlineRow, TimeInput } from "@flow";
+import { ChoiceList, Choice, DialogActions, Filename } from "@flow";
+
+component Examples inherits VerticalLayout {
+    spacing: Space.lg;
+    alignment: start;
+    private property <string> sample: "Continue downloading after the device reconnects to a Wi-Fi network";
+    private property <bool> selected;
+    private property <bool> disabled;
+    private property <string> feedback;
+    HorizontalLayout {
+        height: Size.touch;
+        Label {
+            text: "Flow"; font-size: TypeScale.title; font-weight: Weight.strong; horizontal-stretch: 1;
+        }
+        ActionGroup {
+            placement: compact;
+            Action {
+                height: Size.touch; label: "Previous theme"; icon: Icons.back; base: Flow.fill;
+                clicked => { root.change-theme(-1); }
+            }
+            Action {
+                height: Size.touch; label: "Next theme"; icon: Icons.chevron; base: Flow.fill;
+                clicked => { root.change-theme(1); }
+            }
+        }
+    }
+    function change-theme(step: int) {
+        let index = mod(Flow.index + step + Flow.themes.length, Flow.themes.length);
+        Flow.choice = index;
+        Flow.appearance = Flow.themes[index].dark ? "dark" : "light";
+    }
+    SettingsGroup {
+        heading: "PREVIEW";
+        NavigationRow {
+            divider: false; icon: Outlines.palette; title: "Theme"; value: Flow.theme.name;
+            clicked => { root.change-theme(1); }
+        }
+        NavigationRow {
+            icon: Outlines.desktop; title: "Reduce motion"; value: Flow.reduced ? "On" : "Off";
+            clicked => { Flow.reduced = !Flow.reduced; }
+        }
+    }
+
+    FormRow {
+        title: "Choice label";
+        copy := Field {
+            min-width: 0px; horizontal-stretch: 1; hint: "Enter a label"; value: root.sample;
+            submitted => { self.commit(); }
+        }
+        Action {
+            label: "Reset label"; icon: Icons.retry; height: Size.touch; base: Flow.fill;
+            enabled: copy.value != root.sample;
+            clicked => { copy.value = root.sample; }
+        }
+    }
+    ChoiceList {
+        Choice {
+            title: "Any time"; selected: !root.selected; divider: false;
+            picked => { root.selected = false; }
+        }
+        Choice {
+            title: copy.value == "" ? "Custom" : copy.value; multiline: true;
+            selected: root.selected; picked => { root.selected = true; }
+        }
+        InlineRow {
+            Label { text: "From"; horizontal-stretch: 0; }
+            TimeInput {
+                field-label: "Start time"; hint: "22:00"; submitted => { end.focus(); }
+            }
+            Label { text: "to"; horizontal-stretch: 0; }
+            end := TimeInput { field-label: "End time"; hint: "07:00"; submitted => { self.commit(); } }
+        }
+    }
+    Hint { text: "Edit the choice label and resize the window. Use Tab to check keyboard focus."; }
+
+    FormLabel { text: "Link and file name"; }
+    link := IconField {
+        hint: "Enter a sample link"; leading: Icons.link;
+        FieldAction {
+            label: "Clear link"; icon: Icons.close; enabled: link.has-text;
+            clicked => { link.value = ""; }
+        }
+        FieldAction {
+            label: "Preview link"; icon: Icons.down; primary: true; enabled: link.has-text;
+            clicked => { root.feedback = "Preview only"; }
+        }
+    }
+    Filename { stem: "Architecture_Portfolio_Spring_2026_Updated_Floor_Plans_Reviewed_"; tail: "FINAL_v08.pdf"; }
+
+    FormLabel { text: "Dialog actions"; }
+    FormCheckbox {
+        title: "Disable primary actions"; on: root.disabled;
+        change => { root.disabled = !root.disabled; }
+    }
+    DialogActions {
+        caption: "Download"; enabled: !root.disabled;
+        accepted => { root.feedback = "Download selected"; }
+        canceled => { root.feedback = "Canceled"; }
+    }
+    DialogActions {
+        compact: true; caption: "Start download"; enabled: !root.disabled;
+        accepted => { root.feedback = "Start selected"; }
+        canceled => { root.feedback = "Canceled"; }
+    }
+    DialogActions {
+        destructive: true; caption: "Delete files"; enabled: !root.disabled;
+        accepted => { root.feedback = "Delete selected"; }
+        canceled => { root.feedback = "Canceled"; }
+    }
+    Hint { text: root.feedback == "" ? "All actions are local to this preview." : root.feedback; }
+}
+
+export component FlowCatalog inherits FlowWindow {
+    title: "Flow · Components";
+    min-width: 300px; min-height: 320px;
+    preferred-width: 480px; preferred-height: 820px;
+    private property <bool> narrow: self.width < Size.phone-breakpoint;
+    init => { Flow.phone = root.narrow; Interaction.swapping = false; }
+    changed narrow => { Flow.phone = root.narrow; }
+
+    FocusScope {
+        key-pressed(event) => { Flow.keyboard = true; return reject; }
+        ContentScroll {
+            content-width: self.width;
+            content-height: max(self.height, examples.height + 2 * examples.y);
+            examples := Examples {
+                width: min(480px, parent.width - 2 * Space.lg);
+                height: self.preferred-height; x: (parent.width - self.width) / 2; y: Space.panel;
+            }
+        }
+    }
+    TooltipLayer { available-width: parent.width; available-height: parent.height; }
+}

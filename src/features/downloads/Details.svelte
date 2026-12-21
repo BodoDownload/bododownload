@@ -4,23 +4,20 @@
   import { IconCopy, IconFolder, IconLink, IconPause, IconPlay, IconRetry, IconSave, IconTrash } from '$lib/icons';
   import { KIND_LABEL, kindOf, secondsLeft, timeLeft } from '$lib/format/flow';
   import { coverage, progress, sourceHost, units, type Download, isPhone, type RuntimePlatform } from '$lib/api/downloads';
-  import { pausableStates, rateLabel, stateLabels } from '$lib/format/transfer';
+  import { cancellable, canReplace, primaryAction, type FileAction } from './actions';
+  import { rateLabel, stateLabels } from '$lib/format/transfer';
 
-  let { item, busy, platform, onCommand, onReveal, onCopy, onCancel, onFreshLink }: {
+  let { item, busy, platform, onAction }: {
     item: Download;
     busy: boolean;
     platform: RuntimePlatform | undefined;
-    onCommand: (command: 'pause' | 'resume', item: Download) => void;
-    onReveal: (item: Download) => void;
-    onCopy: (item: Download) => void;
-    onCancel: (item: Download) => void;
-    onFreshLink?: (item: Download) => void;
+    onAction: (action: FileAction, item: Download) => void;
   } = $props();
 
   let percent = $derived(progress(item));
   let cells = $derived(coverage(item));
   let left = $derived(timeLeft(secondsLeft(item)));
-  let cancellable = $derived(!['completed', 'canceled', 'pausing', 'finalizing'].includes(item.state));
+  let primary = $derived(primaryAction(item));
 </script>
 
 <div class="dfile">
@@ -34,23 +31,23 @@
 {#if item.error}<p class="form-error">{item.error}</p>{/if}
 
 <div class="daction">
-  {#if pausableStates.has(item.state)}
-    <Button disabled={busy} onclick={() => onCommand('pause', item)}><IconPause size={16} />Pause</Button>
-  {:else if item.state === 'paused'}
-    <Button variant="primary" disabled={busy} onclick={() => onCommand('resume', item)}><IconPlay size={16} />Resume</Button>
-  {:else if item.state === 'failed'}
-    <Button variant="primary" disabled={busy} onclick={() => onCommand('resume', item)}><IconRetry size={16} />Retry</Button>
-  {:else if item.state === 'completed'}
-    <Button variant="primary" disabled={busy} onclick={() => onReveal(item)}>
+  {#if primary === 'pause'}
+    <Button disabled={busy} onclick={() => onAction('pause', item)}><IconPause size={16} />Pause</Button>
+  {:else if primary === 'resume'}
+    <Button variant="primary" disabled={busy} onclick={() => onAction('resume', item)}><IconPlay size={16} />Resume</Button>
+  {:else if primary === 'retry'}
+    <Button variant="primary" disabled={busy} onclick={() => onAction('retry', item)}><IconRetry size={16} />Retry</Button>
+  {:else if primary === 'reveal'}
+    <Button variant="primary" disabled={busy} onclick={() => onAction('reveal', item)}>
       {#if isPhone(platform)}<IconSave size={16} />Save to Files…{:else}<IconFolder size={16} />Show in folder{/if}
     </Button>
   {/if}
-  {#if onFreshLink && (item.state === 'failed' || item.state === 'paused')}
-    <IconButton label="Use a fresh link" variant="soft" size="lg" disabled={busy} onclick={() => onFreshLink(item)}><IconLink size={18} /></IconButton>
+  {#if canReplace(item)}
+    <IconButton label="Use a fresh link" variant="soft" size="lg" disabled={busy} onclick={() => onAction('fresh', item)}><IconLink size={18} /></IconButton>
   {/if}
-  <IconButton label="Copy link" variant="soft" size="lg" onclick={() => onCopy(item)}><IconCopy size={18} /></IconButton>
-  {#if cancellable}
-    <IconButton label="Delete download" tip="Delete" variant="danger" size="lg" disabled={busy} onclick={() => onCancel(item)}><IconTrash size={18} /></IconButton>
+  <IconButton label="Copy link" variant="soft" size="lg" onclick={() => onAction('copy', item)}><IconCopy size={18} /></IconButton>
+  {#if cancellable(item)}
+    <IconButton label="Delete download" tip="Delete" variant="danger" size="lg" disabled={busy} onclick={() => onAction('delete', item)}><IconTrash size={18} /></IconButton>
   {/if}
 </div>
 

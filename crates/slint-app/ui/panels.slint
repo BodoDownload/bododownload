@@ -1,3 +1,4 @@
+import { PanelId, ActionId, TransferStatus, ActionStyle } from "actions.slint";
 import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
 import { Tracking, Paint, Face, Radius, Label, Action, ActionGroup, Pill, FormCheckbox, Field } from "@flow";
 import { FormLabel, FormRow, Filename, Motion, Reveal, ContentScroll, DialogActions } from "@flow";
@@ -58,7 +59,7 @@ component NewDownload inherits Rectangle {
     }
     if !refresh && Session.target == "" && !Session.mobile-storage: DestinationRow {
         y: root.destination-y;
-        browse => { Session.act("browse",""); }
+        browse => { Session.act(ActionId.browse,""); }
     }
     if !refresh && Session.target == "" && Session.mobile-storage: Rectangle {
         y: root.destination-y; height: 100px;
@@ -109,46 +110,42 @@ component Details inherits Rectangle {
     if Session.batch-count > 1: Pill {
         y: facts.y + facts.height + Space.md; height: Size.touch; width: parent.width;
         caption: "Select " + Session.batch-count + " files in this batch";
-        clicked => { Session.act("select-batch",Session.detail.id); }
+        clicked => { Session.act(ActionId.select-batch,Session.detail.id); }
     }
-    property <bool> completed: Session.detail.state == "Completed";
-    property <bool> stopped: Session.detail.state == "Paused" || Session.detail.state == "Failed";
+    property <bool> completed: Session.detail.status == TransferStatus.completed;
     Tile { x: 0; y: 0; item: Session.detail; checked: Session.detail.selected;
-        clicked => { Session.act("toggle", Session.detail.id); } }
+        clicked => { Session.act(ActionId.toggle, Session.detail.id); } }
     Label { x: 58px; y: 0; width: parent.width - 58px; text: Session.detail.title + Session.detail.tail; font-weight: Weight.strong; }
     Rectangle {
         x: 58px; y: Space.panel; height: 22px; width: status.preferred-width + 18px; border-radius: self.height / 2;
-        background: root.completed ? Flow.t.accent.with-alpha(0.4) : Session.detail.state == "Failed" ? Flow.t.tint : Flow.fill;
+        background: root.completed ? Flow.t.accent.with-alpha(0.4) : Session.detail.status == TransferStatus.failed ? Flow.t.tint : Flow.fill;
         status := Label { font-size: TypeScale.caption; font-weight: Weight.strong; text: Session.detail.state;
-            color: Session.detail.state == "Failed" ? Flow.t.danger-ink : Flow.t.ink; }
+            color: Session.detail.status == TransferStatus.failed ? Flow.t.danger-ink : Flow.t.ink; }
     }
-    if Session.detail.state == "Failed": Label { x: 0; y: 54px; height: 42px; width: parent.width;
+    if Session.detail.status == TransferStatus.failed: Label { x: 0; y: 54px; height: 42px; width: parent.width;
         color: Flow.t.danger-ink; text: Session.detail.error; wrap: word-wrap; }
     actions := Rectangle {
-        y: Session.detail.state == "Failed" ? 108px : 66px; height: Size.touch;
+        y: Session.detail.status == TransferStatus.failed ? 108px : 66px; height: Size.touch;
         Pill {
             x: 0; height: Size.touch;
             width: min(root.completed ? 144px : 166px,
                 max(0px, other-actions.x - (root.completed ? Space.compact : Space.xl)));
-            caption: root.completed ? "Open" :
-                Session.detail.expired ? "Use a fresh link" : Session.detail.state == "Failed" ? "Retry" :
-                root.stopped ? "Resume" : "Pause";
-            enabled: Session.detail.state != "Canceled" && Session.detail.state != "Finalizing" && Session.detail.state != "Pausing";
+            caption: ActionStyle.primary-label(Session.detail.primary);
+            enabled: Session.detail.primary != ActionId.none;
             base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
-            clicked => { Session.act(root.completed ? "open" : Session.detail.expired ? "fresh" :
-                root.stopped ? "resume" : "pause", Session.detail.id); }
+            clicked => { Session.act(Session.detail.primary, Session.detail.id); }
         }
         other-actions := ActionGroup {
             placement: secondary; x: parent.width - self.width; width: self.preferred-width; height: Size.action;
             if root.completed: Action { icon: Icons.folder; label: "Show in folder"; base: Flow.fill;
-                clicked => { Session.act("reveal",Session.detail.id); } }
+                clicked => { Session.act(ActionId.reveal,Session.detail.id); } }
             Action { icon: Icons.copy; label: "Copy link"; base: Flow.fill;
-                clicked => { Session.act("copy",Session.detail.id); } }
+                clicked => { Session.act(ActionId.copy,Session.detail.id); } }
             Action { icon: Icons.trash; label: "Delete"; tint: Flow.t.danger-ink; base: Flow.t.tint;
-                clicked => { Session.act("delete",Session.detail.id); } }
+                clicked => { Session.act(ActionId.delete,Session.detail.id); } }
         }
     }
-    private property <bool> can-continue: Session.detail.state == "Paused" && Session.detail.has-bytes && Session.targets.length > 0;
+    private property <bool> can-continue: Session.detail.status == TransferStatus.paused && Session.detail.has-bytes && Session.targets.length > 0;
     if can-continue: PickerRow {
         y: actions.y + 60px; kind: handoff; icon: Outlines.devices; value: "Paired device";
     }
@@ -166,7 +163,7 @@ component Details inherits Rectangle {
         if Session.coverage.length > 0: HorizontalLayout {
             x: 0; y: 94px; height: 18px; alignment: start; spacing: Space.md;
             for title[i] in ["Received","In progress","Remaining"]: Rectangle {
-                width: i == 1 && Session.detail.state != "Downloading" ? 0px : caption.preferred-width + 14px;
+                width: i == 1 && Session.detail.status != TransferStatus.downloading ? 0px : caption.preferred-width + 14px;
                 visible: self.width > 0px;
                 Rectangle { x: 0; width: 9px; height: 9px; border-radius: Radius.dot;
                     background: i == 0 ? Flow.t.ink : i == 1 ? Flow.t.accent : Flow.hover; }
@@ -182,15 +179,15 @@ component Details inherits Rectangle {
             if Session.detail.remaining != "": Fact { y: 102px; title: "Time left"; value: Session.detail.remaining; }
         }
         file := Rectangle {
-            y: transfer.y + transfer.height + Space.section-wide; height: saved.y + saved.height + (Session.detail.state == "Queued" ? Space.hero : Space.md);
+            y: transfer.y + transfer.height + Space.section-wide; height: saved.y + saved.height + (Session.detail.status == TransferStatus.queued ? Space.hero : Space.md);
             Heading { y: 0; text: "FILE"; }
             Fact { y: Space.panel; title: "Kind"; value: Session.detail.kind; }
             Fact { y: 50px; title: "From"; value: Session.detail.host; }
             saved := Fact { y: 76px; path: true; title: "Saved to"; value: Session.detail.location; }
-            if Session.detail.state == "Queued": Rectangle {
+            if Session.detail.status == TransferStatus.queued: Rectangle {
                 y: saved.y + saved.height + Space.panel; height: Size.compact;
-                Pill { x: 0; caption: "Move to front"; clicked => { Session.act("front",Session.detail.id); } }
-                Pill { x: parent.width - self.width; caption: "Move to back"; clicked => { Session.act("back",Session.detail.id); } }
+                Pill { x: 0; caption: "Move to front"; clicked => { Session.act(ActionId.front,Session.detail.id); } }
+                Pill { x: parent.width - self.width; caption: "Move to back"; clicked => { Session.act(ActionId.back,Session.detail.id); } }
             }
         }
     }
@@ -210,16 +207,31 @@ component Confirm inherits Rectangle {
         y: 112px; destructive: true;
         caption: !Session.delete-files ? "Remove" : Session.deleting == 1 ? "Delete file" : "Delete files";
         canceled => { Session.dismiss(); }
-        accepted => { Session.act("confirm", ""); }
+        accepted => { Session.act(ActionId.confirm, ""); }
     }
 }
 
 export component Panels inherits Rectangle {
-    private property <bool> settings: Session.panel == "Settings";
-    private property <bool> drawer: settings || Session.panel == "Details";
-    private property <bool> page: Flow.phone && Session.panel != "Delete downloads?";
+    pure function panel-title(id: PanelId) -> string {
+        if (id == PanelId.settings) { return "Settings"; }
+        if (id == PanelId.details) { return "Details"; }
+        if (id == PanelId.pair-device) { return "Pair a device"; }
+        if (id == PanelId.remove-device) { return "Remove device?"; }
+        if (id == PanelId.actions) { return "Actions"; }
+        if (id == PanelId.new-download) { return "New download"; }
+        if (id == PanelId.fresh-link) { return "Use a fresh link"; }
+        if (id == PanelId.confirm-removal) {
+            if (Session.delete-files) { return Session.deleting == 1 ? "Delete file?" : "Delete files?"; }
+            return Session.deleting == 1 ? "Remove download?" : "Remove downloads?";
+        }
+        return "";
+    }
+
+    private property <bool> settings: Session.panel == PanelId.settings;
+    private property <bool> drawer: settings || Session.panel == PanelId.details;
+    private property <bool> page: Flow.phone && Session.panel != PanelId.confirm-removal;
     private property <bool> sliding: page || drawer;
-    private property <bool> showing: Session.opened && Session.panel != "Actions";
+    private property <bool> showing: Session.opened && Session.panel != PanelId.actions;
     private property <float> progress: showing ? 1 : 0;
     animate progress {
         duration: Motion.duration(root.sliding ? Flow.drawer : Flow.modal);
@@ -233,7 +245,7 @@ export component Panels inherits Rectangle {
     private property <float> shade: root.showing && !root.page ? 1 : 0;
     animate shade { duration: Motion.duration(Flow.modal); easing: Curves.ease-out; }
     visible: shade > 0 || progress > 0 || showing;
-    private property <string> selected-panel: showing ? Session.panel : "";
+    private property <PanelId> selected-panel: showing ? Session.panel : PanelId.none;
     changed selected-panel => {
         if (root.showing) {
             scroll.content-y = 0px;
@@ -245,7 +257,7 @@ export component Panels inherits Rectangle {
         TouchArea { clicked => { Session.dismiss(); } } }
     panel := Rectangle {
         width: root.page ? parent.width : root.drawer ? min(parent.width, 420px) :
-            min(Session.panel == "New download" ? 520px : 460px, parent.width - 32px);
+            min(Session.panel == PanelId.new-download ? 520px : 460px, parent.width - 32px);
         height: root.sliding ? parent.height : min(parent.height - 2 * Space.panel, contents.height + 104px);
         x: root.sliding ? parent.width - self.width * (Flow.reduced ? 1 : root.progress) : (parent.width - self.width) / 2;
         opacity: Flow.reduced || !root.sliding ? root.progress : 1;
@@ -268,11 +280,9 @@ export component Panels inherits Rectangle {
             y: (root.page ? 34px : 36px) - self.height / 2;
             height: max(Size.tile, self.preferred-height);
             width: max(0px, (root.page ? parent.width - panel.pad : navigation.x - Space.sm) - self.x);
-            wrap: Session.panel == "Delete downloads?" ? word-wrap : no-wrap;
-            text: Session.panel != "Delete downloads?" ? Session.panel :
-                Session.delete-files ? (Session.deleting == 1 ? "Delete file?" : "Delete files?") :
-                Session.deleting == 1 ? "Remove download?" : "Remove downloads?";
-            font-size: !root.page && (root.drawer || (Session.panel == "Delete downloads?" && panel.width < Size.narrow)) ? TypeScale.panel : TypeScale.figure;
+            wrap: Session.panel == PanelId.confirm-removal ? word-wrap : no-wrap;
+            text: root.panel-title(Session.panel);
+            font-size: !root.page && (root.drawer || (Session.panel == PanelId.confirm-removal && panel.width < Size.narrow)) ? TypeScale.panel : TypeScale.figure;
             letter-spacing: -0.02 * self.font-size; font-weight: Weight.strong;
         }
         scroll := ContentScroll {
@@ -283,15 +293,15 @@ export component Panels inherits Rectangle {
             contents := VerticalLayout {
                 x: Space.xs; y: 0; width: scroll.width - 8px; height: self.preferred-height;
                 if root.settings: Settings {}
-                if Session.panel == "Pair a device": PairDevice {}
-                if Session.panel == "Remove device?": RemovePeer {}
-                if Session.panel == "Details": Details {}
-                if Session.panel == "Delete downloads?": Confirm {}
-                if Session.panel == "New download": NewDownload { link <=> Session.link; }
-                if Session.panel == "Use a fresh link": NewDownload { link <=> Session.replacement-link; refresh: true; }
+                if Session.panel == PanelId.pair-device: PairDevice {}
+                if Session.panel == PanelId.remove-device: RemovePeer {}
+                if Session.panel == PanelId.details: Details {}
+                if Session.panel == PanelId.confirm-removal: Confirm {}
+                if Session.panel == PanelId.new-download: NewDownload { link <=> Session.link; }
+                if Session.panel == PanelId.fresh-link: NewDownload { link <=> Session.replacement-link; refresh: true; }
             }
         }
-        if root.visible && (root.drawer || Session.panel == "New download"): SettingsSheet { inset: panel.pad; }
+        if root.visible && (root.drawer || Session.panel == PanelId.new-download): SettingsSheet { inset: panel.pad; }
         if !root.showing: TouchArea {}
     }
 }

@@ -1,4 +1,4 @@
-; Remove the browser connector the app registers at start (src-tauri/src/desktop/browsers.rs).
+; Remove the browser connector the app registers at start (crates/slint-app/src/desktop/browsers.rs).
 !macro NSIS_HOOK_POSTUNINSTALL
   DeleteRegKey HKCU "Software\Google\Chrome\NativeMessagingHosts\com.bybodo.bododownload"
   DeleteRegKey HKCU "Software\Chromium\NativeMessagingHosts\com.bybodo.bododownload"

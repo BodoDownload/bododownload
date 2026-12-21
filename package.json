@@ -7,12 +7,15 @@
   "packageManager": "pnpm@12.15.0",
   "scripts": {
     "dev": "vite",
+    "gallery:flow": "pnpm run gallery:slint -- --flow",
     "gallery:slint": "cargo run --manifest-path crates/slint-app/Cargo.toml --locked --features gallery --example gallery",
     "build": "pnpm run lint:flow && vite build",
     "lint:flow": "node scripts/design/tokens.mjs --check && node scripts/design/lint.mjs",
+    "lint:architecture": "node scripts/architecture/features.mjs check",
+    "test:feature": "node scripts/architecture/features.mjs test",
     "lint": "pnpm run lint:flow && pnpm run lint:web",
     "lint:web": "eslint --max-warnings=0 eslint.config.mjs vite.config.ts src browser scripts crates/slint-app/examples",
-    "check": "pnpm run lint && node --test scripts/design/*.test.mjs && svelte-check --fail-on-warnings --tsconfig ./tsconfig.json",
+    "check": "pnpm run lint && node --test scripts/design/*.test.mjs scripts/architecture/*.test.mjs src/features/**/*.test.mjs && svelte-check --fail-on-warnings --tsconfig ./tsconfig.json",
     "tokens": "node scripts/design/tokens.mjs",
     "tauri": "tauri"
   },

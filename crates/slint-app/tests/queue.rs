@@ -1,5 +1,7 @@
 //! Exercise the Slint callbacks, persisted engine and transfer worker together.
-use bododownload_slint::{create_app, Session, Setting};
+use bododownload_slint::{
+    create_app, ActionId, NetworkAction, PanelId, SelectionPhase, Session, Setting,
+};
 use slint::{ComponentHandle, Model, Timer, TimerMode};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -82,14 +84,14 @@ fn held_queue_to_ready_and_undo() {
     let app = create_app(root.path().join("state"), dir.clone()).unwrap();
     app.show().unwrap();
     let s = app.global::<Session>();
-    s.invoke_show("Settings".into());
+    s.invoke_show(PanelId::Settings);
     s.set_setting(Setting::Devices);
-    s.invoke_show("Pair a device".into());
+    s.invoke_show(PanelId::PairDevice);
     s.invoke_dismiss();
     assert_eq!(s.get_setting(), Setting::Devices);
     s.invoke_dismiss();
     assert!(s.get_opened());
-    assert_eq!(s.get_panel(), "Settings");
+    assert_eq!(s.get_panel(), PanelId::Settings);
     s.set_setting(Setting::Connections);
     s.set_setting_draft(6.);
     s.invoke_dismiss();
@@ -116,10 +118,10 @@ fn held_queue_to_ready_and_undo() {
     assert_eq!(s.get_speed_limit(), 2.5);
     s.invoke_dismiss();
     assert!(!s.get_opened());
-    s.invoke_act("speed".into(), "12,5".into());
+    s.invoke_act(ActionId::Speed, "12,5".into());
     assert_eq!(s.get_limit(), 2);
     assert_eq!(s.get_speed_limit(), 12.5);
-    s.invoke_act("hold".into(), "".into());
+    s.invoke_act(ActionId::Hold, "".into());
     assert!(s.get_held());
     s.set_link(url.as_str().into());
     s.invoke_quick_add();
@@ -169,7 +171,10 @@ fn held_queue_to_ready_and_undo() {
             assert_eq!(std::fs::read(remote_dir.join("flow.txt")).unwrap(), CONTENT);
             assert_eq!(s.get_total(), 1);
             assert_eq!(remote.list().len(), 1);
-            s.invoke_network("remove".into(), s.get_targets().row_data(0).unwrap().id);
+            s.invoke_network(
+                NetworkAction::Remove,
+                s.get_targets().row_data(0).unwrap().id,
+            );
             stage = 3;
             return;
         }
@@ -183,30 +188,36 @@ fn held_queue_to_ready_and_undo() {
         assert_eq!(row.extension, "TXT");
         if !started {
             assert_eq!(row.state, "Queued");
-            s.invoke_select_box("begin".into(), 0., 0., false, "".into());
-            s.invoke_select_box("move".into(), row.top, row.top + 5., false, "".into());
+            s.invoke_select_box(SelectionPhase::Begin, 0., 0., false, "".into());
+            s.invoke_select_box(
+                SelectionPhase::Move,
+                row.top,
+                row.top + 5.,
+                false,
+                "".into(),
+            );
             assert_eq!(s.get_chosen(), 1);
-            s.invoke_select_box("cancel".into(), 0., 0., false, "".into());
+            s.invoke_select_box(SelectionPhase::Cancel, 0., 0., false, "".into());
             assert_eq!(s.get_chosen(), 0);
-            s.invoke_select_box("begin".into(), 0., 0., true, row.id.clone());
-            s.invoke_select_box("move".into(), 0., 0., true, row.id.clone());
+            s.invoke_select_box(SelectionPhase::Begin, 0., 0., true, row.id.clone());
+            s.invoke_select_box(SelectionPhase::Move, 0., 0., true, row.id.clone());
             assert_eq!(s.get_chosen(), 1);
-            s.invoke_select_box("end".into(), 0., 0., true, "".into());
-            s.invoke_act("clear".into(), "".into());
-            s.invoke_act("menu".into(), row.id.clone());
-            assert_eq!(s.get_commands().row_data(0).unwrap().key, "pause");
+            s.invoke_select_box(SelectionPhase::End, 0., 0., true, "".into());
+            s.invoke_act(ActionId::Clear, "".into());
+            s.invoke_act(ActionId::Menu, row.id.clone());
+            assert_eq!(s.get_commands().row_data(0).unwrap().key, ActionId::Pause);
             s.invoke_dismiss();
-            s.invoke_act("pause".into(), row.id.clone());
+            s.invoke_act(ActionId::Pause, row.id.clone());
             assert_eq!(s.get_rows().row_data(0).unwrap().state, "Paused");
-            s.invoke_act("resume".into(), row.id.clone());
+            s.invoke_act(ActionId::Resume, row.id.clone());
             assert_eq!(s.get_rows().row_data(0).unwrap().state, "Queued");
-            s.invoke_act("pause-all".into(), "".into());
+            s.invoke_act(ActionId::PauseAll, "".into());
             assert!(s.get_resumable());
-            s.invoke_act("resume-paused".into(), "".into());
+            s.invoke_act(ActionId::ResumePaused, "".into());
             assert!(!s.get_resumable());
             assert_eq!(s.get_rows().row_data(0).unwrap().state, "Queued");
             started = true;
-            s.invoke_act("hold".into(), "".into());
+            s.invoke_act(ActionId::Hold, "".into());
             return;
         }
         assert_ne!(row.state, "Failed", "{}", row.error);
@@ -219,31 +230,31 @@ fn held_queue_to_ready_and_undo() {
         );
         s.invoke_tab(true);
         assert_eq!(s.get_rows().row_count(), 1);
-        s.invoke_act("kind".into(), "Video".into());
+        s.invoke_act(ActionId::Kind, "Video".into());
         assert!(s.get_filtered());
         assert_eq!(s.get_rows().row_count(), 0);
         s.set_query("flow".into());
-        s.invoke_act("all-kinds".into(), "".into());
+        s.invoke_act(ActionId::AllKinds, "".into());
         assert!(!s.get_filtered());
         assert_eq!(s.get_query(), "flow");
         assert_eq!(s.get_rows().row_count(), 1);
         s.set_query("not-present".into());
-        s.invoke_act("filter".into(), "".into());
+        s.invoke_act(ActionId::Filter, "".into());
         assert_eq!(s.get_rows().row_count(), 0);
-        s.invoke_act("clear-filter".into(), "".into());
-        s.invoke_act("delete".into(), row.id);
-        s.invoke_act("confirm".into(), "".into());
+        s.invoke_act(ActionId::ClearFilter, "".into());
+        s.invoke_act(ActionId::Delete, row.id);
+        s.invoke_act(ActionId::Confirm, "".into());
         assert!(s.get_undo());
         assert_eq!(s.get_message(), "Removed 1 download");
         assert_eq!(s.get_total(), 0);
-        s.invoke_act("undo".into(), "".into());
+        s.invoke_act(ActionId::Undo, "".into());
         assert_eq!(s.get_complete(), 1);
         assert_eq!(
             std::fs::read(dir.join("BodoDownload/Documents/flow.txt")).unwrap(),
             CONTENT
         );
         stage = 1;
-        s.invoke_network("pair".into(), code.as_str().into());
+        s.invoke_network(NetworkAction::Pair, code.as_str().into());
     });
     slint::run_event_loop().unwrap();
     timer.stop();

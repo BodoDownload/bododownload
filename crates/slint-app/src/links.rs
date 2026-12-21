@@ -1,5 +1,6 @@
 pub(crate) mod review;
-use crate::{platform, projection, App, Pending, Session};
+mod submit;
+use crate::{platform, projection, App, PanelId, Pending, Session};
 use bododownload_engine::{AddRequest, Engine};
 use slint::{ComponentHandle, Model};
 use std::{cell::RefCell, time::Duration};
@@ -178,7 +179,7 @@ fn enqueue(
                     })
                     .collect();
                 update_pending(&s, rows);
-                s.invoke_act("refresh".into(), "".into());
+                s.invoke_act(crate::ActionId::Refresh, "".into());
             });
         }
     });
@@ -188,6 +189,13 @@ pub fn connect(app: &App, engine: Engine) {
     projection::connect_folders(&s);
     let weak = app.as_weak();
     let worker = engine.clone();
+    s.on_submit(move || {
+        if let Some(app) = weak.upgrade() {
+            submit::submit(&app, worker.clone(), None);
+        }
+    });
+    let weak = app.as_weak();
+    let worker = engine.clone();
     s.on_several_links(|text| {
         text.trim().contains(char::is_whitespace)
             && review::parse(&text).is_ok_and(|links| links.len() > 1)
@@ -195,7 +203,7 @@ pub fn connect(app: &App, engine: Engine) {
     s.on_pending_action(move |cmd, id| {
         let Some(app) = weak.upgrade() else { return };
         let s = app.global::<Session>();
-        if cmd == "add" {
+        if cmd == crate::PendingAction::Add {
             if platform::MOBILE {
                 app.invoke_focus_queue();
             }
@@ -207,7 +215,7 @@ pub fn connect(app: &App, engine: Engine) {
             .iter()
             .find(|p| p.id == id && !p.error.is_empty())
         {
-            if cmd == "retry" {
+            if cmd == crate::PendingAction::Retry {
                 enqueue(
                     &app,
                     worker.clone(),
@@ -235,7 +243,7 @@ pub fn connect(app: &App, engine: Engine) {
         let link = s.get_link().trim().to_string();
         if composing
             || !s.get_opened()
-            || s.get_panel() != "New download"
+            || s.get_panel() != PanelId::NewDownload
             || !s.get_offer_id().is_empty()
             || !s.get_target().is_empty()
             || !valid(&link)
@@ -261,7 +269,7 @@ pub fn connect(app: &App, engine: Engine) {
             let _ = ui.upgrade_in_event_loop(move |app| {
                 let s = app.global::<Session>();
                 if !s.get_opened()
-                    || s.get_panel() != "New download"
+                    || s.get_panel() != PanelId::NewDownload
                     || s.get_link().trim() != link
                     || !s.get_target().is_empty()
                     || !s.get_offer_id().is_empty()

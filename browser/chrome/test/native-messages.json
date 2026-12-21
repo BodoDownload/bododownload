@@ -1,0 +1,65 @@
+{
+  "host": "com.bybodo.bododownload",
+  "nowMs": 1000,
+  "probe": {
+    "request": { "action": "probe" },
+    "reply": { "status": "ready" }
+  },
+  "offers": [
+    {
+      "request": {
+        "action": "offer", "url": "https://example.com/releases/file", "captured": true,
+        "untilDecided": true, "fileName": "release.zip", "totalBytes": 998171
+      },
+      "deadlineMs": null
+    },
+    {
+      "request": { "action": "offer", "url": "https://example.com/manual.zip", "untilDecided": true },
+      "deadlineMs": null
+    },
+    {
+      "request": { "action": "offer", "url": "https://example.com/older.zip", "captured": true },
+      "deadlineMs": 14000
+    },
+    {
+      "request": { "action": "offer", "url": "https://example.com/short.zip", "captured": true, "expiresAtMs": 3000 },
+      "deadlineMs": 3000
+    },
+    {
+      "request": { "action": "offer", "url": "https://example.com/older-link.zip" },
+      "deadlineMs": 601000
+    }
+  ],
+  "decisions": [
+    { "reply": { "status": "accepted" }, "discard": true },
+    { "reply": { "status": "cancelled" }, "discard": true },
+    { "reply": { "status": "declined" }, "discard": false },
+    { "reply": { "status": "unavailable" }, "discard": false }
+  ],
+  "rejected": [
+    {
+      "request": { "action": "offer", "url": "file:///example.zip" },
+      "reply": { "status": "declined" }
+    },
+    {
+      "request": { "action": "offer", "url": "https://user@example.com/file" },
+      "reply": { "status": "declined" }
+    },
+    {
+      "request": { "action": "offer", "url": "https://example.com/a\nb" },
+      "reply": { "status": "declined" }
+    },
+    {
+      "request": { "action": "offer", "url": "https://example.com/file", "totalBytes": -1 },
+      "reply": { "status": "unavailable" }
+    },
+    {
+      "request": { "action": "offer", "url": "https://example.com/file", "untilDecided": "yes" },
+      "reply": { "status": "unavailable" }
+    },
+    {
+      "request": { "action": "unexpected" },
+      "reply": { "status": "unavailable" }
+    }
+  ]
+}

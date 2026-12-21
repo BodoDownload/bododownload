@@ -1,3 +1,4 @@
+import { PendingAction, ActionId, TransferGroup, TransferStatus } from "actions.slint";
 import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
 import { Tracking, Paint, Face, Radius, Interaction, Label, Glyph, Action, ActionGroup, Pill } from "@flow";
 import { Filename, Reveal } from "@flow";
@@ -7,15 +8,15 @@ import { PickerRow } from "settings-controls.slint";
 
 component Group inherits Rectangle {
     in property <Section> section;
-    height: section.name == "Up next" || section.name == "Downloading" ? Size.action : Size.chip;
+    height: section.group == TransferGroup.queued || section.group == TransferGroup.active ? Size.action : Size.chip;
     Action {
         x: 0; height: Size.chip; width: 26px; icon-size: IconSize.inline;
         label: "Select " + root.section.name;
         icon: root.section.selected ? Icons.check :
-            root.section.name == "Downloading" ? Icons.down : root.section.name == "Needs you" ? Icons.alert :
-            root.section.name == "Paused" ? Icons.pause : root.section.name == "Up next" ? Icons.list : Icons.check;
+            root.section.group == TransferGroup.active ? Icons.down : root.section.group == TransferGroup.failed ? Icons.alert :
+            root.section.group == TransferGroup.paused ? Icons.pause : root.section.group == TransferGroup.queued ? Icons.list : Icons.check;
         tint: Flow.t.secondary;
-        clicked => { Session.act("group", root.section.name); }
+        clicked => { Session.select-group(root.section.group); }
     }
     name := Label {
         x: 29px; height: parent.height; font-size: TypeScale.label; letter-spacing: Tracking.label;
@@ -23,17 +24,17 @@ component Group inherits Rectangle {
     }
     Label { x: 36px + name.preferred-width; font-family: Face.tabular; text: root.section.count;
         font-size: TypeScale.label; height: parent.height; font-weight: Weight.strong; color: Flow.t.mute; }
-    if !Flow.phone && section.name == "Downloading": PickerRow {
+    if !Flow.phone && section.group == TransferGroup.active: PickerRow {
         x: parent.width - self.width; width: 248px; height: parent.height;
         kind: downloads; icon: Outlines.layers; value: Session.limit;
     }
-    if section.name == "Up next": Action {
+    if section.group == TransferGroup.queued: Action {
         x: parent.width - self.width; icon: Session.held ? Icons.play : Icons.hold;
         caption: Session.held ? "Held" : ""; width: Session.held ? 92px : Size.action;
         label: Session.held ? "Release the queue" : "Hold the queue"; base: Flow.fill;
-        clicked => { Session.act("hold", ""); }
+        clicked => { Session.act(ActionId.hold, ""); }
     }
-    if section.name == "Recently done" && section.count > 3: Action {
+    if section.group == TransferGroup.recent && section.count > 3: Action {
         x: parent.width - self.width; height: Size.chip; width: 104px;
         caption: "See all " + Session.complete + " ›"; tint: Flow.t.secondary; icon-size: 0px;
         clicked => { Session.tab(true); }
@@ -55,12 +56,12 @@ component Metric inherits HorizontalLayout {
 
 export component Row inherits Rectangle {
     in property <Transfer> item;
-    private property <bool> paused: item.state == "Paused";
-    private property <bool> failed: item.state == "Failed";
-    private property <bool> active: item.group == "Downloading";
-    private property <bool> done: item.state == "Completed";
+    private property <bool> paused: item.status == TransferStatus.paused;
+    private property <bool> failed: item.status == TransferStatus.failed;
+    private property <bool> active: item.group == TransferGroup.active;
+    private property <bool> done: item.status == TransferStatus.completed;
     private property <bool> fill: (active || paused || failed) && item.percent >= 0;
-    private property <bool> unavailable: item.state == "Pausing" || item.state == "Finalizing" || item.state == "Canceled";
+    private property <bool> unavailable: item.primary == ActionId.none;
     private property <color> kind: Session.kind-color(item.kind);
     private property <float> reveal: fill ? item.percent / 100 : 0;
     private property <length> shift: 0px;
@@ -81,7 +82,7 @@ export component Row inherits Rectangle {
     opacity: entry;
     transform-scale: Flow.reduced ? 1 : 0.98 + entry * 0.02;
     accessible-role: list-item; accessible-label: item.title + item.tail + ", " + item.state;
-    accessible-action-default => { Session.act(root.done ? "open" : "details",root.item.id); }
+    accessible-action-default => { Session.act(root.done ? ActionId.open : ActionId.details,root.item.id); }
     private property <duration> settle: Flow.row-move;
     private property <bool> under: Session.swiped == item.id;
     changed under => { if (!self.under) { self.shift = 0px; } }
@@ -109,7 +110,7 @@ export component Row inherits Rectangle {
         }
     }
     function swipe() {
-        Session.act(shift < 0px ? "delete" : done ? "reveal" : item.can-advance ? "front" : "copy", item.id);
+        Session.act(shift < 0px ? ActionId.delete : done ? ActionId.reveal : item.can-advance ? ActionId.front : ActionId.copy, item.id);
         shift = 0px; Session.swiped = "";
     }
     function damp(value: length) -> length {
@@ -159,10 +160,10 @@ export component Row inherits Rectangle {
         content := Rectangle {
             x: tile.x + tile.width + parent.gap;
             width: max(0px, pct.x - self.x - (pct.text != "" ? parent.gap : 0px));
-            private property <bool> multiline: root.failed && self.width < 350px && !root.item.expired;
+            private property <bool> multiline: root.failed && self.width < 350px && root.item.primary != ActionId.fresh;
             height: multiline ? 55px : 39px; clip: true;
             Filename { x: 0; y: 0; stem: root.item.title; tail: root.item.tail; }
-            if root.item.state == "Downloading": HorizontalLayout {
+            if root.item.status == TransferStatus.downloading: HorizontalLayout {
                 y: 23px; x: 0; height: 16px; alignment: start; spacing: Space.md;
                 if !Flow.phone: Meta { text: root.item.amount; }
                 if root.item.rate != "": Metric { icon: Icons.gauge; value: root.item.rate; }
@@ -182,14 +183,14 @@ export component Row inherits Rectangle {
                 letter-spacing: parent.multiline ? Tracking.warning : 0px;
                 font-weight: Weight.strong; color: Flow.t.danger-ink;
             }
-            if root.item.state != "Downloading" && !root.failed: Meta {
+            if root.item.status != TransferStatus.downloading && !root.failed: Meta {
                 x: 0; y: 23px; width: parent.width;
                 text: root.paused ? (root.item.percent >= 0 ? root.item.percent + "%" : "Paused") + "    " + root.item.amount :
-                    root.item.state == "Preparing" ? root.item.host + " · checking the link…" :
-                    root.item.state == "Pausing" ? "Pausing…" :
-                    root.item.state == "Finalizing" ? "Finalizing…    " + root.item.amount :
-                    root.item.state == "Queued" && Session.waiting != "" ? Session.waiting :
-                    (root.item.state == "Canceled" ? "Canceled" : root.item.size) + "    " + (root.done ? root.item.category : root.item.host);
+                    root.item.status == TransferStatus.preparing ? root.item.host + " · checking the link…" :
+                    root.item.status == TransferStatus.pausing ? "Pausing…" :
+                    root.item.status == TransferStatus.finalizing ? "Finalizing…    " + root.item.amount :
+                    root.item.status == TransferStatus.queued && Session.waiting != "" ? Session.waiting :
+                    (root.item.status == TransferStatus.canceled ? "Canceled" : root.item.size) + "    " + (root.done ? root.item.category : root.item.host);
                 color: root.failed ? Flow.t.danger-ink : Flow.t.secondary;
                 font-weight: root.failed ? Weight.strong : Weight.medium;
             }
@@ -212,12 +213,12 @@ export component Row inherits Rectangle {
             private property <length> last-x;
             property <length> finger: self.absolute-position.x + self.mouse-x;
             private property <bool> held;
-            private property <string> activate;
+            private property <ActionId> activate;
             private property <string> pressed-id;
             private property <bool> refocused;
             double-clicked => {
-                if (!self.sliding && self.refocused && self.activate == "focus-file" && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
-                    Session.act("open",root.item.id);
+                if (!self.sliding && self.refocused && self.activate == ActionId.focus-file && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
+                    Session.act(ActionId.open,root.item.id);
                 }
             }
             pointer-event(e) => {
@@ -265,7 +266,7 @@ export component Row inherits Rectangle {
         Timer {
             running: body.pressed && (Flow.phone || Session.mobile-storage) && !body.sliding && !body.held;
             interval: Curves.long-press-ms * 1ms;
-            triggered => { body.held = true; Session.act(root.done && Session.mobile-storage ? "toggle" : "menu", root.item.id); }
+            triggered => { body.held = true; Session.act(root.done && Session.mobile-storage ? ActionId.toggle : ActionId.menu, root.item.id); }
         }
         actions := TransferActions {
             visible: !root.unavailable; item: root.item;
@@ -313,8 +314,8 @@ export component Queue inherits Rectangle {
             recovery := ActionGroup {
                 placement: compact; height: Size.action;
                 visible: parent.failed; x: parent.width - self.width; width: self.visible ? self.preferred-width : 0px;
-                Pill { width: 62px; caption: "Retry"; clicked => { Session.pending-action("retry",link.id); } }
-                Action { icon: Icons.close; label: "Dismiss"; clicked => { Session.pending-action("dismiss",link.id); } }
+                Pill { width: 62px; caption: "Retry"; clicked => { Session.pending-action(PendingAction.retry,link.id); } }
+                Action { icon: Icons.close; label: "Dismiss"; clicked => { Session.pending-action(PendingAction.dismiss,link.id); } }
             }
         }
     }

@@ -1,0 +1,18 @@
+[package]
+name = "bododownload-update-policy"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[features]
+desktop-updater = []
+
+[dependencies]
+base64 = "0.22"
+minisign-verify = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+semver = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"

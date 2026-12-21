@@ -1,0 +1,171 @@
+//! Every queue entry point goes through the same action and target checks.
+use super::{actions, model, presentation, selection, Controller, Result};
+use crate::{platform, projection, ActionId, App, Flow, PanelId, Session};
+use bododownload_engine::{Engine, QueueEdge, QueueMove};
+use slint::{ComponentHandle, Model};
+
+impl Controller {
+    pub(super) fn dispatch(&mut self, app: &App, cmd: ActionId, id: &str) -> Result<()> {
+        let s = app.global::<Session>();
+        // An outgoing delegate or open menu can outlive the row. Do not
+        // act on a hidden transfer during the undo interval.
+        if !self.pending.ids.is_empty() && self.pending.ids.contains(id) && cmd != ActionId::Notify
+        {
+            return Ok(());
+        }
+        if matches!(
+            cmd,
+            ActionId::Tab | ActionId::ClearFilter | ActionId::Kind | ActionId::AllKinds
+        ) {
+            self.view.folder = None;
+            s.set_folder_view("".into());
+        }
+        match cmd {
+            ActionId::FocusFile => {
+                self.anchor = Some(id.to_owned());
+                s.set_focused_file(id.into());
+                app.invoke_focus_queue();
+            }
+            ActionId::Tick | ActionId::Refresh | ActionId::Filter => (),
+            ActionId::Tab | ActionId::Clear => {
+                s.set_focused_file("".into());
+                self.anchor = None;
+                self.view.selected.clear();
+            }
+            ActionId::AllKinds => self.view.kinds.clear(),
+            ActionId::Kind => selection::toggle(&mut self.view.kinds, vec![id.to_string()]),
+            ActionId::ClearFilter => {
+                self.view.kinds.clear();
+                s.set_query("".into());
+            }
+            ActionId::Toggle => {
+                self.anchor = Some(id.to_owned());
+                selection::toggle(&mut self.view.selected, vec![id.to_string()]);
+            }
+            ActionId::Range => self.select_range(id)?,
+            ActionId::SelectAll => self.toggle_rows(None),
+            ActionId::Menu => {
+                let rows: Vec<_> = self.rows.iter().collect();
+                let item = rows
+                    .iter()
+                    .find(|row| row.id == id)
+                    .ok_or("Download unavailable")?;
+                s.set_commands(model(presentation::actions(
+                    item,
+                    &rows,
+                    app.global::<Flow>().get_phone(),
+                    platform::MOBILE,
+                    self.engine.can_replace_link(id),
+                )));
+                s.set_detail(item.clone());
+                s.invoke_show(PanelId::Actions);
+            }
+            ActionId::SelectBatch => {
+                let members = self.engine.batch_members(id);
+                self.view.selected = self
+                    .rows
+                    .iter()
+                    .filter(|r| members.iter().any(|id| id == r.id.as_str()))
+                    .map(|r| r.id.to_string())
+                    .collect();
+                s.invoke_close_panel();
+            }
+            ActionId::Details | ActionId::Fresh => {
+                let members = self.engine.batch_members(id);
+                s.set_batch_count(if members.len() > 1 {
+                    self.rows
+                        .iter()
+                        .filter(|r| members.iter().any(|id| id == r.id.as_str()))
+                        .count() as i32
+                } else {
+                    0
+                });
+                let d = self.engine.download(id)?;
+                if cmd == ActionId::Fresh && !actions::accepts(cmd, actions::primary(&d)) {
+                    return Ok(());
+                }
+                s.set_detail(projection::transfer(&d, self.view.selected.contains(id)));
+                if cmd == ActionId::Fresh {
+                    s.set_replacement_link("".into());
+                    s.invoke_show(PanelId::FreshLink);
+                } else {
+                    s.invoke_show(PanelId::Details);
+                }
+            }
+            ActionId::Copy => {
+                app.invoke_copy_link(self.engine.download(id)?.url.into());
+                self.notify(app, "Link copied");
+            }
+            ActionId::Limit => {
+                self.engine.set_max_active(id.parse()?)?;
+            }
+            ActionId::Speed => {
+                let n: f64 = id.trim().replace(',', ".").parse()?;
+                if !n.is_finite() || n < 0. {
+                    return Err("Enter a speed limit in MB/s.".into());
+                }
+                let tenths = (n.min(100_000.) * 10.).round() as u64;
+                self.engine
+                    .set_speed_limit((tenths > 0).then_some(tenths * 100_000))?;
+            }
+            ActionId::Hold => {
+                self.engine
+                    .set_queue_held(!self.engine.settings().queue_held)?;
+            }
+            ActionId::Front | ActionId::Back => {
+                self.engine.move_download(
+                    id,
+                    QueueMove::Edge(if cmd == ActionId::Front {
+                        QueueEdge::Front
+                    } else {
+                        QueueEdge::Back
+                    }),
+                )?;
+            }
+            ActionId::Pause | ActionId::Resume | ActionId::Retry => {
+                let current = self.engine.download(id)?;
+                if actions::accepts(cmd, actions::primary(&current)) {
+                    execute(&self.engine, cmd, id)?;
+                }
+            }
+            ActionId::ResumePaused
+            | ActionId::PauseAll
+            | ActionId::PauseSelected
+            | ActionId::ResumeSelected
+            | ActionId::ToggleBulk => {
+                let items = self.engine.list();
+                for (action, target) in
+                    actions::targets(cmd, &items, &self.view.selected, &self.pending.ids)
+                {
+                    execute(&self.engine, action, target)?;
+                }
+                self.view.selected.clear();
+            }
+            ActionId::Delete => self.request_removal(app, Some(id))?,
+            ActionId::DeleteSelected => self.request_removal(app, None)?,
+            ActionId::Confirm => {
+                self.preferences.save(app)?;
+                self.remove_later(app)?;
+            }
+            ActionId::Commit => self.commit_removal(app)?,
+            ActionId::Undo => self.undo_removal(app),
+            ActionId::Open | ActionId::Reveal => self.open_file(app, cmd, id)?,
+            ActionId::Browse => {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                super::files::browse(&s)?;
+            }
+            ActionId::Notify => self.notify(app, id),
+            ActionId::None => (),
+        }
+        Ok(())
+    }
+}
+
+fn execute(engine: &Engine, action: ActionId, id: &str) -> Result<()> {
+    match action {
+        ActionId::Pause => engine.pause(id)?,
+        ActionId::Resume | ActionId::Retry => engine.resume(id)?,
+        _ => return Err("Invalid transfer operation.".into()),
+    };
+    Ok(())
+}

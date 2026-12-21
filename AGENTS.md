@@ -5,17 +5,18 @@ BodoDownload is ByBodo's download manager. Keep the visible workflow short: add 
 ## Where to work
 
 - `crates/engine` owns HTTP, transfer scheduling, destination files, local checkpoints, and the download lifecycle. Keep it usable without Tauri.
-- `src-tauri` owns the native window, folder display, and narrow command layer. Work in identifiers and metadata across that layer.
+- `crates/slint-app` owns the installed app, feature controllers, platform adapters and screens. Bind all entry points to typed actions. Keep eligibility in `src/queue/actions.rs` under that crate and recheck targets in dispatch. Display copy must never select an operation.
+- `crates/lan` owns the device protocol. `crates/update-policy` owns shared update policy and staging. `src-tauri/src` starts Slint and integrates the installer. The previous host lives under `src-tauri/tests/compatibility`.
 - `design/flow/index.slint` is the public [Flow UI library](design/README.md#native-flow) for all five installed apps. Import from `"@flow"`. Keep shared controls, layout rules, theme roles, focus and motion in the library. Pass data and callbacks from `crates/slint-app/ui`, where app state and navigation belong.
 - `src` owns the Svelte browser preview. Reuse the shared design tokens and state labels.
-- `docs/` describes the desktop and mobile contracts, target architecture, and interface. Check the alpha status before relying on a roadmap capability.
+- See the [feature map and dependency rules](docs/architecture.md#where-to-make-a-change). Run `pnpm lint:architecture` when changing packages or tests. Assign every new native integration test target to a feature in `scripts/architecture/features.mjs`. Use `pnpm test:feature queue` or substitute `links`, `schedule`, `settings` or `flow`.
 
 ## Interface changes
 
 - Reuse the component that owns the whole row or group. Let it measure children and set internal spacing. Do not compensate for a sizing bug with a screen-specific offset, duplicate a control or edit generated files. Change the shared component or a named token and exercise all callers.
 - Give actions accessible names, preserve focus and reduced motion, and check the narrowest phone and desktop layout. Add a regression case for the failing state, including hover, focus, or an intermediate animation frame when relevant.
 - Run `pnpm check` for Flow, ESLint, rule tests and Svelte diagnostics. Keep warnings at zero. Fix the cause of a violation and test new rules with both passing and failing examples.
-- Use `pnpm gallery:slint` for the live native controls. Run `cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked`. Review actual, expected and difference images before accepting an intentional change. Never refresh baselines just to pass CI.
+- Use `pnpm gallery:flow` for standalone native controls and `pnpm gallery:slint` for composed screens. Run `cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked`. Review actual, expected and difference images before accepting an intentional change. Never refresh baselines just to pass CI.
 
 ## Octopus artwork
 

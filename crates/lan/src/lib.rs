@@ -1,6 +1,13 @@
+//! Paired-device downloads. This crate owns the v1 request and response
+//! shapes. Client and host share the routes, while the engine owns queue
+//! admission, transfer state and the files themselves.
+//!
+//! Client-only builds omit the listener, its persistent peer store and
+//! outgoing range handoff. Keep common wire types independent of Axum.
 mod client;
 mod copies;
 mod discovery;
+mod routes;
 #[cfg(feature = "host")]
 const HANDOFF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 #[cfg(feature = "host")]

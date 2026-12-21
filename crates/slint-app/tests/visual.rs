@@ -2,7 +2,7 @@
 //! Review intentional changes locally with BODO_UPDATE_VISUALS=1 cargo test
 //! --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked --test visual.
 use bododownload_engine::{Download, DownloadState, Settings};
-use bododownload_slint::{projection, App, Flow, Session, Setting};
+use bododownload_slint::{projection, ActionId, App, Flow, PanelId, Session, Setting};
 use i_slint_backend_testing::{mock_elapsed_time, TestingBackend, TestingBackendOptions};
 use image::{Rgba, RgbaImage};
 use slint::{platform::WindowEvent, ComponentHandle, LogicalSize, Window};
@@ -230,7 +230,7 @@ fn flow_screens() {
         s.set_default_dir("Downloads".into());
         populate(&s, screen == "ready");
         match screen {
-            "pair" => s.invoke_show("Pair a device".into()),
+            "pair" => s.invoke_show(PanelId::PairDevice),
             "offer" => {
                 s.set_compact(true);
                 s.set_destination(s.get_default_dir());
@@ -243,7 +243,7 @@ fn flow_screens() {
                 s.set_filename("manual.zip".into());
             }
             "settings" | "schedule" | "schedule-focus" | "speed" | "update" => {
-                s.invoke_show("Settings".into());
+                s.invoke_show(PanelId::Settings);
                 if screen == "update" {
                     s.set_update_title("Update downloaded".into());
                     s.set_update_status("Restart now".into());
@@ -278,9 +278,9 @@ fn flow_screens() {
         gallery.show().unwrap();
         check("gallery-920-light", render(gallery.window(), 920, 820, 1.));
         let session = gallery.global::<Session>();
-        session.invoke_act("menu".into(), "sample".into());
+        session.invoke_act(ActionId::Menu, "sample".into());
         assert!(session.get_message().starts_with("More actions"));
-        session.invoke_act("reveal".into(), "sample".into());
+        session.invoke_act(ActionId::Reveal, "sample".into());
         assert!(session.get_message().starts_with("Show in folder"));
         session.invoke_announce("".into(), false);
         session.invoke_schedule("2130".into(), "0645".into(), true, false);

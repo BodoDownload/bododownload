@@ -1,0 +1,247 @@
+//! Project an engine snapshot into live models without replacing row identities.
+use super::{actions::Selection, model, Controller};
+use crate::{models, projection, ActionId, App, PanelId, Session, Transfer, TransferStatus};
+use bododownload_engine::DownloadState as State;
+use slint::{ComponentHandle, Model, ModelRc};
+use std::{collections::HashSet, time::Duration};
+
+impl Controller {
+    pub(super) fn notify(&self, app: &App, message: &str) {
+        let s = app.global::<Session>();
+        if s.get_undo() {
+            let action = self.pending.verb();
+            s.invoke_announce(
+                format!("{message} · {action} {}", self.pending.ids.len()).into(),
+                true,
+            );
+            return;
+        }
+        s.invoke_announce(message.into(), false);
+        let weak = app.as_weak();
+        self.toast.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_secs(5),
+            move || {
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Session>().invoke_clear_notice();
+                }
+            },
+        );
+    }
+
+    // Preserve the repeater instance of a row when its engine state changes.
+    // The top coordinates move independently of the order in the model.
+    fn update_rows(&self, app: &App, mut next: Vec<Transfer>, quiet: bool) {
+        let s = app.global::<Session>();
+        if self.view.ready || quiet {
+            s.set_quiet(true);
+            s.set_leaving(ModelRc::default());
+            models::reconcile(&self.rows, next, |a, b| a.id == b.id);
+            return;
+        }
+        let mut indices: std::collections::HashMap<_, _> = next
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (d.id.clone(), i))
+            .collect();
+        let mut retained = HashSet::new();
+        let mut removed = Vec::new();
+        let mut updates = Vec::new();
+        let mut moves = 0;
+        for (i, old) in self.rows.iter().enumerate() {
+            if let Some(index) = indices.remove(&old.id) {
+                let row = &mut next[index];
+                retained.insert(index);
+                moves += usize::from(row.group != old.group);
+                if row.status == TransferStatus::Completed
+                    && old.status != TransferStatus::Completed
+                {
+                    row.landed = true;
+                }
+                if *row != old {
+                    updates.push((i, row.clone()));
+                }
+            } else {
+                removed.push(i);
+            }
+        }
+        s.set_quiet(moves + removed.len() + indices.len() > 3);
+        if s.get_quiet() {
+            s.set_leaving(ModelRc::default());
+        } else if !removed.is_empty() {
+            s.set_leaving(model(
+                removed
+                    .iter()
+                    .filter_map(|&i| self.rows.row_data(i))
+                    .collect(),
+            ));
+        } else if !indices.is_empty() && s.get_leaving().iter().any(|r| indices.contains_key(&r.id))
+        {
+            s.set_leaving(ModelRc::default());
+        }
+        for (i, row) in updates {
+            self.rows.set_row_data(i, row);
+        }
+        for i in removed.into_iter().rev() {
+            self.rows.remove(i);
+        }
+        for (i, row) in next.into_iter().enumerate() {
+            if !retained.contains(&i) {
+                self.rows.push(row);
+            }
+        }
+    }
+
+    pub(super) fn sync(&mut self, app: &App, action: Option<ActionId>) {
+        let s = app.global::<Session>();
+        // Undo can run while an active transfer is flushing its checkpoint.
+        for id in std::mem::take(&mut self.restoring) {
+            if self.pending.ids.contains(&id) {
+                continue;
+            }
+            match self.engine.resume(&id) {
+                Err(bododownload_engine::Error::StillStopping) => self.restoring.push(id),
+                Err(bododownload_engine::Error::InvalidState(State::Completed)) => (),
+                Err(error) => self.notify(app, &error.to_string()),
+                Ok(_) => (),
+            }
+        }
+        let mut items = self.engine.list();
+        items.retain(|d| !self.pending.ids.contains(&d.id));
+        self.view.ready = s.get_ready();
+        self.view.query = s.get_query().to_string();
+        self.view.sort = s.get_sort().to_string();
+        self.view.descending = s.get_descending();
+        let settings = self.engine.settings();
+        let page = projection::project(&items, settings, &self.view);
+        #[cfg(target_os = "android")]
+        if (page.active > 0) != (s.get_active() > 0) || action.is_none() {
+            crate::android::dispatch(
+                "active",
+                if self.engine.has_running_transfers() {
+                    "yes"
+                } else {
+                    "no"
+                },
+            );
+        }
+        #[cfg(windows)]
+        crate::windows::refresh(&self.engine);
+        s.set_limit(settings.max_active as i32);
+        s.set_speed_limit(
+            settings.speed_limit_bytes_per_second.unwrap_or_default() as f32 / 1_000_000.,
+        );
+        s.set_held(settings.queue_held);
+        s.set_total(items.len() as i32);
+        s.set_active(page.active);
+        s.set_complete(page.complete);
+        if !self.view.selected.is_empty() {
+            let visible: HashSet<_> = page.rows.iter().map(|d| d.id.as_str()).collect();
+            self.view
+                .selected
+                .retain(|id| visible.contains(id.as_str()));
+        }
+        if !s.get_focused_file().is_empty()
+            && (!self.view.selected.is_empty()
+                || !page.rows.iter().any(|row| {
+                    row.id == s.get_focused_file() && row.status == TransferStatus::Completed
+                }))
+        {
+            s.set_focused_file("".into());
+        }
+        let selected = Selection::from_rows(&page.rows);
+        s.set_chosen(selected.count as i32);
+        s.set_selected_pause(selected.pause > 0);
+        s.set_selected_resume(selected.resume > 0);
+        s.set_pausable(page.can_pause);
+        s.set_resumable(page.can_resume);
+        s.set_headline(page.headline.into());
+        s.set_headline_em(page.em);
+        s.set_waiting(self.engine.waiting_reason().unwrap_or_default().into());
+        s.set_clock(page.clock.into());
+        s.set_rate(page.rate.into());
+        s.set_unit(page.unit.into());
+        s.set_left(page.left.into());
+        s.set_unfinished_left(page.unfinished_left.into());
+        s.set_ready_size(projection::units(page.ready_bytes).into());
+        models::update(
+            s.get_bars(),
+            page.bars,
+            |a, b| a.id == b.id,
+            |m| s.set_bars(m),
+        );
+        models::update(
+            s.get_groups(),
+            page.sections,
+            |a, b| a.group == b.group,
+            |m| s.set_groups(m),
+        );
+        s.set_filtered(self.view.folder.is_some() || !self.view.kinds.is_empty());
+        models::update(
+            s.get_filters(),
+            page.filters,
+            |a, b| a.category == b.category,
+            |m| s.set_filters(m),
+        );
+        s.set_list_height(page.height);
+        s.set_phone_height(page.phone_height);
+        self.update_rows(
+            app,
+            page.rows,
+            matches!(action, None | Some(ActionId::Tab | ActionId::Filter)),
+        );
+        app.invoke_reindex_rows(true);
+        if s.get_opened() && s.get_panel() == PanelId::Details {
+            if let Some(d) = items.iter().find(|d| d.id == s.get_detail().id.as_str()) {
+                s.set_detail(projection::transfer(d, self.view.selected.contains(&d.id)));
+                models::update(
+                    s.get_coverage(),
+                    projection::coverage(d),
+                    |_, _| true,
+                    |m| s.set_coverage(m),
+                );
+            } else {
+                s.invoke_dismiss();
+            }
+        }
+        if page.active == 0 {
+            self.history.clear();
+            if s.get_history().row_count() > 0 {
+                s.set_history(ModelRc::default());
+            }
+        } else if action == Some(ActionId::Tick) || action.is_none() {
+            self.history.push_back(page.speed);
+            if self.history.len() > 40 {
+                self.history.pop_front();
+            }
+            let lo = *self.history.iter().min().unwrap();
+            let hi = *self.history.iter().max().unwrap();
+            let points = if hi as f64 > lo as f64 * 1.05 && page.active > 0 {
+                self.history
+                    .iter()
+                    .map(|v| (v - lo) as f32 / (hi - lo) as f32)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            models::update(s.get_history(), points, |_, _| true, |m| s.set_history(m));
+        }
+        if page.active > 0 || self.engine.has_running_transfers() || !self.restoring.is_empty() {
+            if !self.tick.running() {
+                let weak = app.as_weak();
+                self.tick.start(
+                    slint::TimerMode::Repeated,
+                    Duration::from_secs(1),
+                    move || {
+                        if let Some(app) = weak.upgrade() {
+                            app.global::<Session>()
+                                .invoke_act(crate::ActionId::Tick, "".into());
+                        }
+                    },
+                );
+            }
+        } else {
+            self.tick.stop();
+        }
+    }
+}

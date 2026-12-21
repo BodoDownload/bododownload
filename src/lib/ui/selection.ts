@@ -1,0 +1,40 @@
+// Shared selection operations use visible display order for both pointer
+// painting and Shift-click. None mutates the caller's set.
+type Row = { id: string };
+
+export function rangeOf(order: readonly string[], from: string, to: string): string[] {
+  const a = order.indexOf(from), b = order.indexOf(to);
+  if (a < 0 || b < 0) return [];
+  return order.slice(Math.min(a, b), Math.max(a, b) + 1);
+}
+
+export function toggleRow(selected: ReadonlySet<string>, rows: readonly Row[], anchor: string, id: string, extend: boolean) {
+  const ids = new Set(selected);
+  if (extend && anchor) {
+    const range = rangeOf(rows.map(row => row.id), anchor, id);
+    if (range.length) {
+      for (const entry of range) ids.add(entry);
+      return { ids, anchor };
+    }
+  }
+  if (ids.has(id)) ids.delete(id); else ids.add(id);
+  return { ids, anchor: id };
+}
+
+export function groupState(rows: readonly Row[], selected: ReadonlySet<string>): boolean | 'mixed' {
+  if (rows.length && rows.every(row => selected.has(row.id))) return true;
+  return rows.some(row => selected.has(row.id)) ? 'mixed' : false;
+}
+
+export function toggleGroup(rows: readonly Row[], selected: ReadonlySet<string>) {
+  const all = groupState(rows, selected) === true;
+  const next = new Set(selected);
+  for (const row of rows) {
+    if (all) next.delete(row.id); else next.add(row.id);
+  }
+  return next;
+}
+
+export function selectAll(rows: readonly Row[], selected: ReadonlySet<string>) {
+  return groupState(rows, selected) === true ? new Set<string>() : new Set(rows.map(row => row.id));
+}

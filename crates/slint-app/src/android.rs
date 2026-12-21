@@ -422,12 +422,12 @@ pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event
                 }
                 "scanned" => crate::network::scanned(&app, text),
                 "keyboard-dismissed" => app.invoke_focus_queue(),
-                "timeout" => s.invoke_act("pause-all".into(), "".into()),
+                "timeout" => s.invoke_act(crate::ActionId::PauseAll, "".into()),
                 "back" if s.get_release_modal() => {}
                 "back" if s.get_opened() || s.get_setting() != crate::Setting::None => {
                     s.invoke_dismiss()
                 }
-                "back" if s.get_chosen() > 0 => s.invoke_act("clear".into(), "".into()),
+                "back" if s.get_chosen() > 0 => s.invoke_act(crate::ActionId::Clear, "".into()),
                 "back" if s.get_ready() => s.invoke_tab(false),
                 "back" => dispatch("background", ""),
                 _ => (),

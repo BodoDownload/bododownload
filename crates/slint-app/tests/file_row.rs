@@ -1,5 +1,5 @@
 //! Exercise Slint's native click counting, including on tablet-width windows.
-use bododownload_slint::{App, Session, Transfer};
+use bododownload_slint::{ActionId, App, Session, Transfer, TransferGroup, TransferStatus};
 use i_slint_backend_testing::{mock_elapsed_time, TestingBackend, TestingBackendOptions};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize};
@@ -24,9 +24,11 @@ fn completed_rows_follow_platform_input_on_both_tabs() {
         [Transfer {
             id: "one".into(),
             state: "Completed".into(),
+            status: TransferStatus::Completed,
+            primary: ActionId::Open,
             title: "Guide".into(),
             tail: ".pdf".into(),
-            group: "Recently done".into(),
+            group: TransferGroup::Recent,
             ..Default::default()
         }]
         .as_slice()
@@ -37,12 +39,12 @@ fn completed_rows_follow_platform_input_on_both_tabs() {
     let weak = app.as_weak();
     s.on_act(move |cmd, id| {
         assert_eq!(id, "one");
-        if cmd == "focus-file" {
+        if cmd == ActionId::FocusFile {
             let app = weak.unwrap();
             app.global::<Session>().set_focused_file(id);
             app.invoke_focus_queue();
         }
-        log.borrow_mut().push(cmd.to_string());
+        log.borrow_mut().push(cmd);
     });
     app.show().unwrap();
     let frame = |ms| {
@@ -77,26 +79,26 @@ fn completed_rows_follow_platform_input_on_both_tabs() {
             click();
             assert_eq!(
                 actions.take(),
-                ["focus-file"],
+                [ActionId::FocusFile],
                 "ready={ready}, width={width}"
             );
             click();
-            assert_eq!(actions.take(), ["focus-file", "open"]);
+            assert_eq!(actions.take(), [ActionId::FocusFile, ActionId::Open]);
             app.window().dispatch_event(WindowEvent::KeyPressed {
                 text: slint::platform::Key::Return.into(),
             });
             app.window().dispatch_event(WindowEvent::KeyReleased {
                 text: slint::platform::Key::Return.into(),
             });
-            assert_eq!(actions.take(), ["open"]);
+            assert_eq!(actions.take(), [ActionId::Open]);
             s.set_mobile_storage(true);
             frame(1000);
             click();
-            assert_eq!(actions.take(), ["open"]);
+            assert_eq!(actions.take(), [ActionId::Open]);
             s.set_chosen(1);
             frame(1000);
             click();
-            assert_eq!(actions.take(), ["toggle"]);
+            assert_eq!(actions.take(), [ActionId::Toggle]);
             s.set_chosen(0);
             #[cfg(debug_assertions)]
             {
@@ -126,11 +128,11 @@ fn completed_rows_follow_platform_input_on_both_tabs() {
                 tap(LogicalPosition::new(right.x - gap / 2., y));
                 assert!(actions.take().is_empty(), "gap triggered an action");
                 tap(LogicalPosition::new(left.x + more.size().width / 2., y));
-                assert_eq!(actions.take(), ["menu"]);
+                assert_eq!(actions.take(), [ActionId::Menu]);
                 assert_eq!(s.get_menu_x(), left.x);
                 assert_eq!(s.get_menu_anchor_width(), more.size().width);
                 tap(LogicalPosition::new(right.x + folder.size().width / 2., y));
-                assert_eq!(actions.take(), ["reveal"]);
+                assert_eq!(actions.take(), [ActionId::Reveal]);
             }
         }
     }

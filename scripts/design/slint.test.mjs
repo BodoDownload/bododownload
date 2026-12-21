@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { slintProblems } from './slint.mjs';
+import { slintProblems, slintGroupProblems } from './slint.mjs';
 
 test('Flow rejects local styling, including multiline and conditional values', () => {
   for (const binding of [
@@ -21,6 +21,14 @@ test('Flow permits token bindings, geometry, copy, comments and zero', () => {
     /* spacing: 7px; */
     spacing: Space.md;
   `), []);
+});
+
+test('changing copy cannot change behavior', () => {
+  assert.deepEqual(slintProblems('if row.label != "" && row.action == ActionId.retry: Label {}'), []);
+  assert.deepEqual(slintProblems('// if row.label == "Retry": Label {}'), []);
+  for (const condition of ['row.label == "Retry"', '"Paused" != root.item.state']) {
+    assert.match(slintProblems(condition)[0].message, /typed action/);
+  }
 });
 
 const app = { siblings: new Set(['state.slint', 'app.slint']) };
@@ -92,10 +100,10 @@ test('row padding and gaps belong to Flow even when a screen uses a valid token'
     'InputRow { spacing: Space.lg; }',
     'InlineRow { padding-left: SettingsStyle.inset; }',
     'FormRow { height: Size.action; }',
-    'DestinationRow { min-height: Size.touch; }',
+    'component DestinationRow inherits FormRow {} DestinationRow { min-height: Size.touch; }',
     'DialogActions { max-height: root.height; }',
     'import { DialogActions as Footer } from "@flow"; Footer { gap: Space.lg; }',
-    'TransferActions { padding: 0; }',
+    'component TransferActions inherits ActionGroup {} TransferActions { padding: 0; }',
     'component Menu inherits ActionGroup { padding_right: Space.md; }',
     'ActionGroup { Action { label: "Help"; } spacing <=> root.gap; }',
     'import { InputRow as Row } from "@flow"; component Form inherits Row {} Form { spacing: 0; }',
@@ -115,8 +123,8 @@ test('field insets remain in Flow across renamed imports, subclasses and two-way
   for (const source of [
     'Field { pad: Space.sm; }',
     'IconField { trailing: 0; }',
-    'Paste { trailing <=> root.margin; }',
-    'DestinationField { pad: parent.width / 2; }',
+    'component Paste inherits IconField {} Paste { trailing <=> root.margin; }',
+    'component DestinationField inherits Field {} DestinationField { pad: parent.width / 2; }',
     'import { IconField as Search } from "@flow"; Search { pad: Size.search-lead; }',
     'component Link inherits Field { trailing: Size.touch; }',
     'component Link inherits Field {} Link { trailing: Size.touch; }',
@@ -151,4 +159,69 @@ test('action labels belong to the button and fixed offsets cannot replace a meas
   ]) assert.match(slintProblems(source)[0].message, /label or caption/, source);
   assert.match(slintProblems('Action { x: parent.width - 76px; label: "More"; }')[0].message, /ActionGroup/);
   assert.deepEqual(slintProblems('Action { x: parent.width - self.width - Space.sm; label: "Dismiss"; }'), []);
+});
+
+test('the catalog imports only public Flow controls and only the gallery re-exports it', () => {
+  assert.deepEqual(slintProblems('import { IconField } from "@flow";', { catalog: true }), []);
+  for (const source of [
+    'import { Session } from "state.slint";',
+    'import { Field } from "../flow/controls.slint";',
+    'Label { text: Session.title; }',
+  ]) assert.ok(slintProblems(source, { catalog: true }).length, source);
+  const bridge = 'export { FlowCatalog } from "@catalog";';
+  const results = slintGroupProblems(new Map([['gallery.slint', bridge], ['app.slint', bridge]]));
+  assert.deepEqual(results.get('gallery.slint'), []);
+  assert.equal(results.get('app.slint').length, 1);
+  assert.ok(slintGroupProblems(new Map([['gallery.slint', 'import { FlowCatalog } from "@catalog";']])).get('gallery.slint').length);
+});
+
+function screenProblems(source) {
+  const wrappers = `
+    import { FormRow as Row, IconField, Action, ActionGroup } from "@flow";
+    export component LabeledInput inherits Row {}
+    export component Search inherits IconField {}
+    export component Cluster inherits ActionGroup {}
+    export component Confirm inherits Action { caption: "Confirm"; }
+    export component Cancel inherits Action { Label { text: "Not the action label"; } }
+    export component Tile inherits Rectangle { accessible-role: checkbox; }
+  `;
+  const modules = slintGroupProblems(new Map([
+    ['wrappers.slint', wrappers],
+    ['exports.slint', 'export { LabeledInput as Form, Search, Cluster, Confirm, Cancel, Tile } from "./wrappers.slint";'],
+    ['controls.slint', 'export * from "exports.slint";'],
+    ['screen.slint', `import { Form as FormBase, Cluster, Search, Confirm as Save, Cancel, Tile } from "controls.slint";
+      component MyForm inherits FormBase {}
+      ${source}`],
+  ]));
+  for (const [name, problems] of modules) {
+    if (name !== 'screen.slint') assert.deepEqual(problems, [], name);
+  }
+  return modules.get('screen.slint');
+}
+
+test('derived controls retain their contracts through imported aliases and re-exports', () => {
+  for (const source of [
+    'MyForm { height: Size.row; }',
+    'FormBase { padding: Space.lg; }',
+    'component Another inherits Search { trailing <=> root.margin; }',
+    'Cluster { spacing: Space.sm; }',
+  ]) assert.match(screenProblems(source)[0].message, /shared Flow layout/, source);
+  assert.match(screenProblems('Cancel {}')[0].message, /label or caption/);
+  assert.match(screenProblems('Save { label: ""; }')[0].message, /label or caption/);
+  assert.match(screenProblems('Save { x: parent.width - 50px; }')[0].message, /ActionGroup/);
+  assert.match(screenProblems('Tile { height: 42px; }')[0].message, /Use Size/);
+  assert.deepEqual(screenProblems(`
+    MyForm { Search { hint: "Search"; } }
+    Cluster { Save {} Cancel { label: "Cancel"; } }
+    component Confirm inherits Rectangle {}
+    Confirm { height: 42px; }
+  `), []);
+});
+
+test('module cycles do not turn the design check into infinite recursion', () => {
+  const modules = slintGroupProblems(new Map([
+    ['a.slint', 'export * from "b.slint";'],
+    ['b.slint', 'export * from "a.slint"; Field { trailing: 0; }'],
+  ]));
+  assert.match(modules.get('b.slint')[0].message, /shared Flow layout/);
 });

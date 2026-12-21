@@ -2,12 +2,12 @@
   import './shell.css';
   import { DURATION } from '$lib/design/tokens';
   import '$features/downloads/downloads.css';
-  import { ActionSheet, Button, Checkbox, IconButton, Menu, type MenuItem, Modal, ModalFooter, ModalText, Panel, SheetAction, Stat, Stepper, Switch, Toast } from '$lib/ui';
+  import { ActionSheet, Button, Checkbox, IconButton, Menu, Modal, ModalFooter, ModalText, Panel, SheetAction, Stat, Stepper, Switch, Toast } from '$lib/ui';
   import SelectionBar from '$features/downloads/SelectionBar.svelte';
   import { onMount, tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { crossfade } from 'svelte/transition';
-  import { collapse, easeInOut, fade, hush, instant, motionSettled, rise, row as rowMotion } from '$lib/ui/motion';
+  import { collapse, prefersReducedMotion, easeInOut, fade, hush, instant, motionSettled, rise, row as rowMotion } from '$lib/ui/motion';
   import { Dialog } from 'bits-ui';
   import { onBackButtonPress } from '@tauri-apps/api/app';
   import type { PluginListener } from '@tauri-apps/api/core';
@@ -26,18 +26,22 @@
   import { listDevices, loadSent, remoteDownload, saveSent, lanError, type Device, type Sent } from '$lib/api/lan';
   import SwipeRow from '$features/downloads/SwipeRow.svelte';
   import { dragSelect } from '$lib/ui/dragSelect';
+  import { groupState, selectAll as toggleAll, toggleGroup, toggleRow } from '$lib/ui/selection';
   import {
-    IconAlert, IconCheck, IconCircleCheck, IconClock, IconCopy, IconDots, IconDown, IconFolder,
-    IconGauge, IconInfo, IconLink, IconList, IconPause, IconPlay, IconRetry, IconSave,
-    IconSelectAll, IconSettings, IconStack, IconTrash, IconToFront, IconToBack, IconHold, IconLaptop,
+    actionTarget, bulkTargets, primaryAction, removable, type FileAction, type BulkCommand, type SelectionAction,
+  } from '$features/downloads/actions';
+  import { contextMenu, selectionMenu, actionSheet, swipeActions } from '$features/downloads/menus';
+  import {
+    IconAlert, IconCheck, IconClock, IconDots, IconDown, IconGauge, IconLink, IconList,
+    IconPause, IconPlay, IconSelectAll, IconSettings, IconStack, IconHold, IconLaptop,
   } from '$lib/icons';
   import {
     DEFAULT_REQUEST_LIMIT, addDownload, changeDownload, declineBrowserDownload, defaultDirectory, listDownloads, native, probeLink,
     getSettings, holdQueue, moveDownload, removeDownload, replaceDownloadLink, revealDownload, setMaxActive, setSpeedLimit, type EngineSettings, type QueueMove, runtimePlatform, runtimeSystem, saveDownloadCopy, MAX_ACTIVE, setSystemBars, takeIncomingDownload, units, waitForBrowserOfferEnd,
-    type Download, type DownloadCommand, type IncomingDownload, isPhone, type RuntimePlatform,
+    type Download, type IncomingDownload, isPhone, type RuntimePlatform,
   } from '$lib/api/downloads';
-  import { bigTime, finishClock, isActive, kindOf, linkExpired, prefersReducedMotion, sectionOf, totals, type Section } from '$lib/format/flow';
-  import { pausableStates, rateLabel, readError } from '$lib/format/transfer';
+  import { bigTime, finishClock, isActive, kindOf, sectionOf, totals, type Section } from '$lib/format/flow';
+  import { rateLabel, readError } from '$lib/format/transfer';
   import { listenForPanels, nativeQueuePreferences, returnToQueue, type NativePanel } from '$lib/api/nativeQueue';
   import { applyTheme, resolveTheme, type Appearance } from '$lib/design/theme';
 
@@ -63,6 +67,7 @@
   let mobile = $derived(width < 840);
   let tab = $state<Tab>('all');
   let readyQuery = $state('');
+  let readyTable = $state<ReturnType<typeof ReadyTable>>();
   let selectedIds = $state.raw<Set<string>>(new Set());
   let anchorId = '';
   let detailsId = $state('');
@@ -188,8 +193,7 @@
     ];
     return completed.length ? [{ icon: IconCheck, tip: 'Ready', text: String(completed.length) }] : [];
   });
-  let canPauseAll = $derived(bySection.active.length + bySection.queued.length > 0);
-  let canResumeAll = $derived(!canPauseAll && bySection.paused.length + bySection.attention.length > 0);
+  let allTargets = $derived(bulkTargets(downloads, 'all', commandIds));
   // Bars keep the order downloads were added, so pausing or finishing one never slides the others sideways.
   let phoneBar = $derived(downloads.filter(item => sectionOf(item.state) !== 'done').map(item => ({
     id: item.id,
@@ -209,13 +213,11 @@
     if (tab === 'all') list.push({ key: 'done', label: 'Recently done', icon: IconCheck, items: recentDone });
     return list.filter(section => section.items.length);
   });
-  let ordered = $derived(tab === 'ready' ? completed : shownSections.flatMap(section => section.items));
+  let ordered = $derived(tab === 'ready' ? readyTable?.visibleItems() ?? completed : shownSections.flatMap(section => section.items));
   let selection = $derived(downloads.filter(item => selectedIds.has(item.id)));
   let selecting = $derived(selectedIds.size > 0);
-  let canPauseSel = $derived(selection.some(item => pausableStates.has(item.state)));
-  let canResumeSel = $derived(selection.some(item => item.state === 'paused' || item.state === 'failed'));
-  let canCancelSel = $derived(selection.length > 0);
-  let allState = $derived<boolean | 'mixed'>(ordered.length && ordered.every(item => selectedIds.has(item.id)) ? true : selecting ? 'mixed' : false);
+  let selectedTargets = $derived(bulkTargets(selection, 'selected', commandIds));
+  let allState = $derived(groupState(ordered, selectedIds));
 
   // Width of each headline word at 1 em in Geist SemiBold (measured), so a long word can shrink to fit.
   const HEADLINE_EM: Record<string, number> = { 'Needs you': 4.63, 'All here': 3.28, 'Up next': 3.37, Paused: 3.28, Ready: 2.79, Held: 2.03 };
@@ -506,32 +508,28 @@
     if (!on) { toastLeft = Math.max(toastLeft, 1500); runToast(); }
   }
 
-  function cancellable(item: Download) {
-    return !['completed', 'canceled', 'pausing', 'finalizing'].includes(item.state);
-  }
-
   async function withBusy(id: string, work: () => Promise<void>) {
-    if (commandIds.has(id)) return;
+    if (commandIds.has(id)) return false;
     commandIds = new Set([...commandIds, id]);
-    try { await work(); }
-    catch (error) { notify(readError(error), 'error'); }
+    try { await work(); return true; }
+    catch (error) { notify(readError(error), 'error'); return false; }
     finally { const next = new Set(commandIds); next.delete(id); commandIds = next; }
   }
 
-  function runCommand(command: DownloadCommand, item: Download, quiet = false) {
+  function runCommand(command: BulkCommand, item: Download, quiet = false) {
     return withBusy(item.id, async () => {
       mergeDownload(await changeDownload(command, item.id));
-      if (!quiet) notify(command === 'cancel' ? 'Download canceled.' : command === 'pause' ? 'Paused.' : 'Resuming.');
+      if (!quiet) notify(command === 'pause' ? 'Paused.' : 'Resuming.');
     });
   }
 
-  async function bulk(command: DownloadCommand, items: Download[]) {
-    const eligible = items.filter(item => command === 'pause' ? pausableStates.has(item.state)
-      : command === 'resume' ? item.state === 'paused' || item.state === 'failed' : cancellable(item));
-    await Promise.all(eligible.map(item => runCommand(command, item, true)));
-    if (eligible.length) {
-      const noun = eligible.length === 1 ? 'download' : 'downloads';
-      notify(`${command === 'pause' ? 'Paused' : command === 'resume' ? 'Resumed' : 'Canceled'} ${eligible.length} ${noun}.`);
+  async function bulk(command: BulkCommand, scope: 'all' | 'selected') {
+    const targets = scope === 'all' ? allTargets[command] : selectedTargets[command];
+    const results = await Promise.all(targets.map(item => runCommand(command, item, true)));
+    // Keep the error toast if any target failed.
+    if (results.length && results.every(Boolean)) {
+      const noun = results.length === 1 ? 'download' : 'downloads';
+      notify(`${command === 'pause' ? 'Paused' : 'Resumed'} ${results.length} ${noun}.`);
     }
   }
 
@@ -553,18 +551,20 @@
 
   // Delete, like IDM: always ask, offer to delete the files too, then allow Undo for 10 s.
   function askCancel(items: Download[]) {
-    cancelTargets = items.filter(item => item.state !== 'pausing' && item.state !== 'finalizing');
+    cancelTargets = items.filter(removable);
     if (cancelTargets.length) cancelOpen = true;
   }
 
   async function confirmCancel() {
     cancelOpen = false;
     // Keep cancelTargets until the next askCancel: the dialog still shows them while it fades out.
-    const targets = cancelTargets;
+    const idsToRemove = new Set(cancelTargets.map(item => item.id));
+    const targets = downloads.filter(item => idsToRemove.has(item.id) && removable(item));
+    if (!targets.length) return;
     clearSelection();
     if (removal) await commitRemoval();
     try { localStorage.setItem('bododownload.deleteFiles', deleteFiles ? '1' : '0'); } catch { /* The choice still applies this time. */ }
-    const running = targets.filter(item => pausableStates.has(item.state));
+    const running = targets.filter(item => primaryAction(item) === 'pause');
     await Promise.all(running.map(item => runCommand('pause', item, true)));
     const ids = targets.map(item => item.id);
     hidden = new Set([...hidden, ...ids]);
@@ -693,30 +693,13 @@
   function clearSelection() { selectedIds = new Set(); anchorId = ''; }
 
   function toggle(item: Download, event?: MouseEvent) {
-    const next = new Set(selectedIds);
-    if (event?.shiftKey && anchorId) {
-      const from = ordered.findIndex(entry => entry.id === anchorId);
-      const to = ordered.findIndex(entry => entry.id === item.id);
-      if (from >= 0 && to >= 0) {
-        for (const entry of ordered.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(entry.id);
-        selectedIds = next;
-        return;
-      }
-    }
-    if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
-    anchorId = item.id;
-    selectedIds = next;
-  }
-
-  function toggleGroup(items: Download[]) {
-    const all = items.every(item => selectedIds.has(item.id));
-    const next = new Set(selectedIds);
-    for (const item of items) { if (all) next.delete(item.id); else next.add(item.id); }
-    selectedIds = next;
+    const next = toggleRow(selectedIds, ordered, anchorId, item.id, !!event?.shiftKey);
+    selectedIds = next.ids;
+    anchorId = next.anchor;
   }
 
   function selectAll() {
-    selectedIds = allState === true ? new Set() : new Set(ordered.map(item => item.id));
+    selectedIds = toggleAll(ordered, selectedIds);
   }
 
   function activate(item: Download, event: MouseEvent) {
@@ -724,37 +707,31 @@
     detailsId = item.id;
   }
 
-  // ───────── Menus
-  // Right-clicking one of several selected rows acts on the whole selection.
-  function bulkMenuItems(): MenuItem[] {
-    const items = selection;
-    const n = items.length;
-    const list: MenuItem[] = [];
-    if (canPauseSel) list.push({ label: `Pause ${n} downloads`, icon: IconPause, kbd: 'Space', run: () => bulk('pause', items) });
-    if (canResumeSel) list.push({ label: `Resume ${n} downloads`, icon: IconPlay, kbd: 'Space', run: () => bulk('resume', items) });
-    list.push({ label: 'Clear selection', icon: IconCircleCheck, kbd: 'Esc', run: clearSelection });
-    list.push('separator', { label: `Delete ${n} downloads…`, icon: IconTrash, danger: true, kbd: 'Del', run: () => askCancel(items) });
-    return list;
+  function dispatchSelection(action: SelectionAction) {
+    switch (action) {
+      case 'pause':
+      case 'resume': void bulk(action, 'selected'); break;
+      case 'delete': askCancel(selectedTargets.remove); break;
+      case 'clear': clearSelection(); break;
+    }
   }
 
-  function menuItems(item: Download): MenuItem[] {
-    const list: MenuItem[] = [];
-    if (pausableStates.has(item.state)) list.push({ label: 'Pause', icon: IconPause, kbd: 'Space', run: () => runCommand('pause', item) });
-    if (item.state === 'paused') list.push({ label: 'Resume', icon: IconPlay, kbd: 'Space', run: () => runCommand('resume', item) });
-    if (item.state === 'failed') list.push({ label: 'Retry', icon: IconRetry, run: () => runCommand('resume', item) });
-    if (item.state === 'failed' || item.state === 'paused') list.push({ label: 'Use a fresh link…', icon: IconLink, run: () => askFreshLink(item) });
-    if (item.state === 'completed') list.push(phoneStorage
-      ? { label: 'Save to Files…', icon: IconSave, run: () => reveal(item) }
-      : { label: 'Show in folder', icon: IconFolder, run: () => reveal(item) });
-    if (item.state === 'queued' && bySection.queued.length > 1) {
-      if (bySection.queued[0]?.id !== item.id) list.push({ label: 'Start next', icon: IconToFront, run: () => moveQueued(item, 'front') });
-      if (bySection.queued.at(-1)?.id !== item.id) list.push({ label: 'Send to back', icon: IconToBack, run: () => moveQueued(item, 'back') });
+  function dispatchFile(action: FileAction, original: Download) {
+    const item = actionTarget(action, original.id, downloads, bySection.queued);
+    if (!item) return;
+    switch (action) {
+      case 'pause': void runCommand('pause', item); break;
+      case 'resume':
+      case 'retry': void runCommand('resume', item); break;
+      case 'fresh': askFreshLink(item); break;
+      case 'reveal': void reveal(item); break;
+      case 'front':
+      case 'back': void moveQueued(item, action); break;
+      case 'copy': void copyLink(item); break;
+      case 'details': detailsId = item.id; break;
+      case 'toggle': toggle(item); break;
+      case 'delete': askCancel([item]); break;
     }
-    list.push({ label: 'Copy link', icon: IconCopy, run: () => copyLink(item) });
-    list.push({ label: 'Details', icon: IconInfo, run: () => { detailsId = item.id; } });
-    list.push({ label: selectedIds.has(item.id) ? 'Deselect' : 'Select', icon: IconCircleCheck, run: () => toggle(item) });
-    list.push('separator', { label: 'Delete…', icon: IconTrash, danger: true, kbd: 'Del', run: () => askCancel([item]) });
-    return list;
   }
 
   // ───────── Queue (engine-owned): order, hold, downloads at once, speed limit
@@ -773,12 +750,6 @@
     } catch (error) {
       notify(readError(error), 'error');
     }
-  }
-
-  function sheetDo(run: (target: Download) => unknown) {
-    const target = sheetItem;
-    sheetItem = undefined;
-    if (target) run(target);
   }
 
   function openMenu(item: Download, event: MouseEvent) {
@@ -814,10 +785,10 @@
     if (!selecting) return;
     if (event.key === ' ') {
       event.preventDefault();
-      if (canPauseSel) void bulk('pause', selection); else if (canResumeSel) void bulk('resume', selection);
+      if (selectedTargets.shortcut) dispatchSelection(selectedTargets.shortcut);
     } else if (event.key === 'Backspace' || event.key === 'Delete') {
       event.preventDefault();
-      askCancel(selection);
+      dispatchSelection('delete');
     }
   }
 
@@ -863,10 +834,10 @@
           {hero.value}{#if hero.unit}<small>{hero.unit}</small>{/if}
         </h1>
       </div>
-      {#if canPauseAll}
-        <IconButton label="Pause everything" tip={false} variant="chrome" size="lg" onclick={() => bulk('pause', bySection.active.concat(bySection.queued))}><IconPause size={20} /></IconButton>
-      {:else if canResumeAll}
-        <IconButton label="Resume everything" tip={false} variant="chrome" size="lg" onclick={() => bulk('resume', bySection.paused.concat(bySection.attention))}><IconPlay size={20} /></IconButton>
+      {#if allTargets.shortcut === 'pause'}
+        <IconButton label="Pause everything" tip={false} variant="chrome" size="lg" onclick={() => bulk('pause', 'all')}><IconPause size={20} /></IconButton>
+      {:else if allTargets.shortcut === 'resume'}
+        <IconButton label="Resume everything" tip={false} variant="chrome" size="lg" onclick={() => bulk('resume', 'all')}><IconPlay size={20} /></IconButton>
       {/if}
     </div>
     {#if phonePills.length}
@@ -896,14 +867,13 @@
 {/snippet}
 
 {#snippet sectionHead(section: { key: Section; label: string; icon: typeof IconDown; items: Download[] })}
-  {@const all = section.items.every(item => selectedIds.has(item.id))}
-  {@const some = section.items.some(item => selectedIds.has(item.id))}
+  {@const checked = groupState(section.items, selectedIds)}
   <div class="section-head" class:selecting>
     <h2 class="sh">
-      <button type="button" class="sh-icon" aria-label={(all ? 'Deselect ' : 'Select ') + section.label.toLowerCase()}
-        onclick={() => toggleGroup(section.items)}>
+      <button type="button" class="sh-icon" aria-label={(checked === true ? 'Deselect ' : 'Select ') + section.label.toLowerCase()}
+        onclick={() => (selectedIds = toggleGroup(section.items, selectedIds))}>
         <section.icon size={16} />
-        <span class="sh-check"><Checkbox checked={all ? true : some ? 'mixed' : false} /></span>
+        <span class="sh-check"><Checkbox {checked} /></span>
       </button>
       {section.label} <em>{section.key === 'done' ? completed.length : section.items.length}</em>
     </h2>
@@ -927,8 +897,7 @@
 
 {#snippet rowFor(item: Download)}
   <Row {item} {platform} compact={mobile} selected={selectedIds.has(item.id)} {selecting} busy={commandIds.has(item.id)}
-    landed={landed.has(item.id)} onToggle={toggle} onActivate={activate} onReveal={reveal} onMenu={openMenu} onFreshLink={askFreshLink}
-    onCommand={(command, target) => runCommand(command, target)} />
+    landed={landed.has(item.id)} onToggle={toggle} onActivate={activate} onMenu={openMenu} onAction={dispatchFile} />
 {/snippet}
 
 {#snippet list()}
@@ -960,14 +929,7 @@
         {#each section.items as item (item.id)}
           <div in:rowIn|global={{ key: item.id }} out:rowOut|global={{ key: item.id }} animate:flip={flipTiming()}>
             {#if mobile}
-              <SwipeRow
-                lead={item.state === 'completed' ? (phoneStorage
-                  ? { label: 'Save', icon: IconSave, run: () => reveal(item) }
-                  : { label: 'Folder', icon: IconFolder, run: () => reveal(item) })
-                  : item.state === 'queued' && bySection.queued[0]?.id !== item.id
-                    ? { label: 'Next', icon: IconToFront, run: () => moveQueued(item, 'front') }
-                    : { label: 'Link', icon: IconCopy, run: () => copyLink(item) }}
-                trail={{ label: 'Delete', icon: IconTrash, run: () => askCancel([item]) }}
+              <SwipeRow {...swipeActions(item, bySection.queued, phoneStorage, dispatchFile)}
                 onLongPress={() => (sheetItem = item)}>
                 {@render rowFor(item)}
               </SwipeRow>
@@ -992,9 +954,9 @@
 {#snippet selectionBar()}
   {#if selecting}
     <SelectionBar count={selectedIds.size} {allState} onClear={clearSelection} onSelectAll={selectAll}
-      onPause={canPauseSel ? () => bulk('pause', selection) : undefined}
-      onResume={canResumeSel ? () => bulk('resume', selection) : undefined}
-      onDelete={canCancelSel ? () => askCancel(selection) : undefined} />
+      onPause={selectedTargets.pause.length ? () => dispatchSelection('pause') : undefined}
+      onResume={selectedTargets.resume.length ? () => dispatchSelection('resume') : undefined}
+      onDelete={selectedTargets.remove.length ? () => dispatchSelection('delete') : undefined} />
   {/if}
 {/snippet}
 
@@ -1002,8 +964,8 @@
 {#if mobile}
   <main class="phone" use:dragSelect={{ selected: () => selectedIds, apply: (ids) => (selectedIds = ids), touch: true }}>
     {#if tab === 'ready'}
-      <ReadyTable items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
-        onToggle={toggle} onActivate={activate} onReveal={reveal} onMenu={openMenu} />
+      <ReadyTable bind:this={readyTable} items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
+        onToggle={toggle} onActivate={activate} onReveal={(item) => dispatchFile('reveal', item)} onMenu={openMenu} />
     {:else}
       {@render phoneHero()}
       {@render pasteField()}
@@ -1030,16 +992,16 @@
       </nav>
       <span class="spacer"></span>
       {#if !native}<span class="preview-tag">Preview · sample data</span>{/if}
-      {#if bySection.active.length}
-        <IconButton label="Pause all" variant="soft" onclick={() => bulk('pause', bySection.active.concat(bySection.queued))}><IconPause size={18} /></IconButton>
+      {#if bySection.active.length && allTargets.pause.length}
+        <IconButton label="Pause all" variant="soft" onclick={() => bulk('pause', 'all')}><IconPause size={18} /></IconButton>
       {/if}
       <IconButton label={allState === true ? 'Select none' : 'Select all'} tip="Select all (⌘A)" variant="soft" onclick={selectAll}><IconSelectAll size={18} /></IconButton>
       <IconButton label="Settings" variant="soft" onclick={() => (settingsOpen = true)}><IconSettings size={18} /></IconButton>
     </header>
     <main class="page" class:wide={tab === 'ready'}>
       {#if tab === 'ready'}
-        <ReadyTable items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
-          onToggle={toggle} onActivate={activate} onReveal={reveal} onMenu={openMenu} />
+        <ReadyTable bind:this={readyTable} items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
+          onToggle={toggle} onActivate={activate} onReveal={(item) => dispatchFile('reveal', item)} onMenu={openMenu} />
       {:else}
         {@render heroBlock(96)}
         {@render pasteField()}
@@ -1053,32 +1015,24 @@
 <!-- ───────── Overlays -->
 {#if menu}
   {@const several = selection.length > 1 && selectedIds.has(menu.item.id)}
-  <Menu title={several ? `${selection.length} selected` : menu.item.fileName} items={several ? bulkMenuItems() : menuItems(menu.item)} x={menu.x} y={menu.y} onClose={() => (menu = undefined)} />
+  <Menu title={several ? `${selection.length} selected` : menu.item.fileName} items={several
+    ? selectionMenu(selectedTargets, dispatchSelection)
+    : contextMenu(menu.item, bySection.queued, phoneStorage, selectedIds.has(menu.item.id), dispatchFile)} x={menu.x} y={menu.y} onClose={() => (menu = undefined)} />
 {/if}
 
 {#if sheetItem}
   {@const item = sheetItem}
   <ActionSheet title={item.fileName} onClose={() => (sheetItem = undefined)}>
-    <SheetAction label="Select" icon={IconCircleCheck} onclick={() => sheetDo((target) => toggle(target))} />
-    {#if pausableStates.has(item.state)}
-      <SheetAction label="Pause" icon={IconPause} onclick={() => sheetDo((target) => runCommand('pause', target))} />
-    {:else if linkExpired(item)}
-      <SheetAction label="Fresh link" icon={IconLink} onclick={() => sheetDo((target) => askFreshLink(target))} />
-    {:else if item.state === 'paused' || item.state === 'failed'}
-      <SheetAction label={item.state === 'failed' ? 'Retry' : 'Resume'} icon={item.state === 'failed' ? IconRetry : IconPlay} onclick={() => sheetDo((target) => runCommand('resume', target))} />
-    {:else if item.state === 'completed'}
-      <SheetAction label={phoneStorage ? 'Save' : 'Folder'} icon={phoneStorage ? IconSave : IconFolder} onclick={() => sheetDo((target) => reveal(target))} />
-    {/if}
-    <SheetAction label="Link" icon={IconCopy} onclick={() => sheetDo((target) => copyLink(target))} />
-    <SheetAction label="Details" icon={IconInfo} onclick={() => sheetDo((target) => { detailsId = target.id; })} />
-    <SheetAction label="Delete" icon={IconTrash} danger onclick={() => sheetDo((target) => askCancel([target]))} />
+    {#each actionSheet(item, phoneStorage, dispatchFile) as option (option.action)}
+      <SheetAction label={option.label} icon={option.icon} danger={option.danger}
+        onclick={() => { sheetItem = undefined; option.run(); }} />
+    {/each}
   </ActionSheet>
 {/if}
 
 {#if details}
   <Panel title="Details" page={mobile} onClose={() => (detailsId = '')}>
-    <Details item={details} busy={commandIds.has(details.id)} {platform} onCommand={(command, target) => runCommand(command, target)}
-      onReveal={reveal} onCopy={copyLink} onCancel={(target) => askCancel([target])} onFreshLink={askFreshLink} />
+    <Details item={details} busy={commandIds.has(details.id)} {platform} onAction={dispatchFile} />
   </Panel>
 {/if}
 

@@ -37,12 +37,6 @@ export function sectionOf(state: DownloadState): Section {
   return 'done';
 }
 
-/** A failure that a fresh link can fix: the server refused or forgot the old one. */
-export function linkExpired(item: { state: string; error: string | null; errorCode?: string | null }) {
-  if (item.state !== 'failed') return false;
-  return item.errorCode === 'link_refresh_required' || /HTTP (401|403|404|410)\b/.test(item.error ?? '');
-}
-
 /** "Today 14:02", "Yesterday 18:40", "Tue 21:10", then "28 Nov". */
 export function finishedText(ms: number | null | undefined, now = Date.now()): string {
   if (!ms) return '—';
@@ -106,8 +100,4 @@ export function middleTruncate(name: string, max = 46): string {
   const dot = name.lastIndexOf('.');
   const tail = Math.max(8, dot > 0 ? name.length - dot + 4 : 8);
   return name.slice(0, max - tail - 1).trimEnd() + '…' + name.slice(name.length - tail);
-}
-
-export function prefersReducedMotion() {
-  return matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

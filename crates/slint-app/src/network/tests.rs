@@ -1,5 +1,11 @@
 use super::*;
+use super::{
+    submission::{sent, Draft},
+    tracking::TrackingError,
+};
 use bododownload_engine::DownloadState;
+use bododownload_lan::{HostConfig, RemoteDownload};
+use slint::Model;
 
 fn pending() -> RemoteDownload {
     RemoteDownload {
@@ -138,7 +144,7 @@ async fn deleted_downloads_and_revoked_pairs_stop_polling_without_claiming_compl
             .track(&id, "Receiver".into(), pending())
             .await
             .unwrap();
-        network.action("poll", "", false, false).await.unwrap();
+        Request::Poll.run(&network).await.unwrap();
         show(&session, network.view().await.unwrap());
         assert!(!session.get_track_sent(), "{expected} should be terminal");
         let row = session.get_sent().row_data(0).unwrap();
@@ -159,7 +165,7 @@ async fn deleted_downloads_and_revoked_pairs_stop_polling_without_claiming_compl
 async fn late_send_response_cannot_restore_a_forgotten_device() {
     let dir = tempfile::tempdir().unwrap();
     let (network, host, id) = fixture(dir.path()).await;
-    network.action("remove", &id, false, false).await.unwrap();
+    Request::Remove(id.clone()).run(&network).await.unwrap();
     let _ = network.track(&id, "Receiver".into(), pending()).await;
     assert!(network.jobs.lock().await.is_empty());
     host.stop().await.unwrap();
@@ -174,7 +180,7 @@ async fn temporary_outage_keeps_jobs_pending_and_preserves_the_legacy_record_for
         .await
         .unwrap();
     host.stop().await.unwrap();
-    network.action("poll", "", false, false).await.unwrap();
+    Request::Poll.run(&network).await.unwrap();
     let jobs = network.jobs.lock().await;
     assert!(jobs[0].pending());
     let serialized = serde_json::to_value(&jobs[0]).unwrap();
@@ -241,7 +247,7 @@ async fn renewal_recovers_revoked_tracking_and_rejects_stale_poll_errors() {
         .track(&id, "Receiver".into(), pending())
         .await
         .unwrap();
-    network.action("poll", "", false, false).await.unwrap();
+    Request::Poll.run(&network).await.unwrap();
     network
         .track(&id, "Receiver".into(), receipt.clone())
         .await
@@ -291,5 +297,55 @@ async fn renewal_recovers_revoked_tracking_and_rejects_stale_poll_errors() {
         restored[1].tracking_error,
         Some(TrackingError::Removed)
     ));
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn status_updates_settings_and_handoff_targets_but_never_restores_a_forgotten_peer() {
+    i_slint_backend_testing::init_no_event_loop();
+    let app = App::new().unwrap();
+    let session = app.global::<Session>();
+    let dir = tempfile::tempdir().unwrap();
+    let (network, host, id) = fixture(dir.path()).await;
+    show(&session, network.view().await.unwrap());
+    let address = "127.0.0.1:47631".parse().unwrap();
+    for (available, problem) in [("2 GB", ""), ("", "Not reachable now")] {
+        view::apply_status(&session, &id, address, available, problem);
+        let peer = session.get_peers().row_data(0).unwrap();
+        let target = session.get_targets().row_data(0).unwrap();
+        assert_eq!(peer, target);
+        assert_eq!(target.address, "127.0.0.1:47631");
+        assert_eq!(target.available, available);
+        assert_eq!(target.problem, problem);
+    }
+    Request::Remove(id.clone()).run(&network).await.unwrap();
+    show(&session, network.view().await.unwrap());
+    view::apply_status(&session, &id, address, "2 GB", "");
+    assert_eq!(session.get_peers().row_count(), 0);
+    assert_eq!(session.get_targets().row_count(), 0);
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_unrelated_poll_reply_cannot_replace_the_tracked_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let (network, host, id) = fixture(dir.path()).await;
+    let peer = network.registry.paired(&id).unwrap();
+    let receipt = pending();
+    network
+        .track(&id, "Receiver".into(), receipt.clone())
+        .await
+        .unwrap();
+    let mut unrelated = pending();
+    unrelated.state = DownloadState::Completed;
+    network
+        .apply_poll(&id, &receipt.id, Some(&peer), Ok(unrelated))
+        .await
+        .unwrap();
+    {
+        let jobs = network.jobs.lock().await;
+        assert_eq!(jobs[0].last.id, receipt.id);
+        assert!(jobs[0].pending());
+    }
     host.stop().await.unwrap();
 }

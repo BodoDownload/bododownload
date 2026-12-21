@@ -10,10 +10,8 @@ use std::{
     sync::Arc,
 };
 
-#[path = "../../../src-tauri/src/desktop/browsers.rs"]
 mod browsers;
 mod extension;
-#[path = "../../../src-tauri/src/notification_batch.rs"]
 mod notification_batch;
 
 // A second native messaging process forwards only the manifest path. The owner
@@ -143,7 +141,7 @@ fn notifications(engine: Engine, inbox: Arc<Inbox>, app: &App) {
             if weak
                 .upgrade_in_event_loop(|app| {
                     app.global::<Session>()
-                        .invoke_act("refresh".into(), "".into())
+                        .invoke_act(crate::ActionId::Refresh, "".into())
                 })
                 .is_err()
             {
@@ -185,7 +183,8 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
             )
         }) {
             let _ = weak.upgrade_in_event_loop(|app| {
-                app.global::<Session>().invoke_browser("drain".into())
+                app.global::<Session>()
+                    .invoke_browser(crate::BrowserAction::Drain)
             });
         }
     })?;
@@ -198,15 +197,15 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
         let _keep = &watcher;
         let Some(app) = weak.upgrade() else { return };
         let s = app.global::<Session>();
-        match cmd.as_str() {
-            "register" => extension::refresh(&app, true),
-            "extension" | "extension-folder" => {
-                if let Err(e) = extension::open(cmd == "extension-folder") {
-                    s.invoke_act("error".into(), e.to_string().into());
+        match cmd {
+            crate::BrowserAction::Register => extension::refresh(&app, true),
+            crate::BrowserAction::Extension | crate::BrowserAction::ExtensionFolder => {
+                if let Err(e) = extension::open(cmd == crate::BrowserAction::ExtensionFolder) {
+                    s.invoke_act(crate::ActionId::Notify, e.to_string().into());
                 }
             }
-            "drain" | "poll" => {
-                if cmd == "drain" {
+            crate::BrowserAction::Drain | crate::BrowserAction::Poll => {
+                if cmd == crate::BrowserAction::Drain {
                     drain(&dir, &inbox, &app);
                 }
                 if !inbox.idle(false) && card.get().is_none() {
@@ -216,18 +215,18 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
                         }
                         Err(e) => {
                             inbox.close_window();
-                            s.invoke_act("error".into(), e.to_string().into());
+                            s.invoke_act(crate::ActionId::Notify, e.to_string().into());
                         }
                     }
                 }
                 if let Some(window) = card.get() {
                     offer::present(&app, window, &inbox);
                 }
-                if !s.get_browser_pending() && (cmd == "poll" || offer_only()) {
+                if !s.get_browser_pending() && (cmd == crate::BrowserAction::Poll || offer_only()) {
                     offers_done(&app, &engine, &inbox);
                 }
             }
-            "quit" => {
+            crate::BrowserAction::Quit => {
                 inbox.close_window();
                 s.invoke_stop_notifications();
             }
@@ -237,7 +236,8 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
     let weak = app.as_weak();
     slint::Timer::single_shot(std::time::Duration::ZERO, move || {
         if let Some(app) = weak.upgrade() {
-            app.global::<Session>().invoke_browser("drain".into());
+            app.global::<Session>()
+                .invoke_browser(crate::BrowserAction::Drain);
         }
     });
     Ok(())

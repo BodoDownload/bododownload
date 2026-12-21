@@ -2,7 +2,10 @@
 //! is invisible to tests that wait for the interface to settle.
 #![cfg(debug_assertions)]
 
-use bododownload_slint::{App, Command, Interaction, Section, Session, Transfer};
+use bododownload_slint::{
+    ActionId, App, Command, Interaction, PanelId, Section, Session, Transfer, TransferGroup,
+    TransferStatus,
+};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -93,13 +96,14 @@ fn mobile_bars_and_queue_keep_their_layout_during_changes() {
     settle();
     s.set_commands(
         [Command {
-            key: "copy".into(),
+            key: ActionId::Copy,
+            target: "sample".into(),
             label: "Copy link".into(),
             ..Default::default()
         }]
         .into(),
     );
-    s.invoke_show("Actions".into());
+    s.invoke_show(PanelId::Actions);
     settle();
     let actions = || {
         let pixels = app.window().take_snapshot().unwrap();
@@ -122,6 +126,11 @@ fn mobile_bars_and_queue_keep_their_layout_during_changes() {
         s.set_groups(
             [Section {
                 name: name.into(),
+                group: if name == "Paused" {
+                    TransferGroup::Paused
+                } else {
+                    TransferGroup::Active
+                },
                 count: 1,
                 ..Default::default()
             }]
@@ -133,8 +142,22 @@ fn mobile_bars_and_queue_keep_their_layout_during_changes() {
         id: "test".into(),
         title: "sample".into(),
         tail: ".mp4".into(),
-        group: state.into(),
+        group: if state == "Paused" {
+            TransferGroup::Paused
+        } else {
+            TransferGroup::Active
+        },
         state: state.into(),
+        status: if state == "Paused" {
+            TransferStatus::Paused
+        } else {
+            TransferStatus::Downloading
+        },
+        primary: if state == "Paused" {
+            ActionId::Resume
+        } else {
+            ActionId::Pause
+        },
         phone_top: top,
         ..Default::default()
     };

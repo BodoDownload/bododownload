@@ -52,12 +52,12 @@ fn candidate(url: &Url, existing: Option<&Download>, pending: bool) -> Candidate
     }
 }
 
-fn action(existing: Option<&Download>) -> (&'static str, &'static str) {
+fn action(existing: Option<&Download>) -> (&'static str, crate::ActionId) {
     match existing.map(|d| d.state) {
-        Some(DownloadState::Completed) => ("Open existing file", "open"),
-        Some(DownloadState::Paused) => ("Resume download", "resume"),
-        Some(_) => ("Show existing download", "details"),
-        None => ("Show downloads", "tab"),
+        Some(DownloadState::Completed) => ("Open existing file", crate::ActionId::Open),
+        Some(DownloadState::Paused) => ("Resume download", crate::ActionId::Resume),
+        Some(_) => ("Show existing download", crate::ActionId::Details),
+        None => ("Show downloads", crate::ActionId::Tab),
     }
 }
 
@@ -68,13 +68,13 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> Option<Url> {
     let urls = match parse(&s.get_link()) {
         Ok(urls) => urls,
         Err(e) => {
-            s.invoke_act("error".into(), e.into());
+            s.invoke_act(crate::ActionId::Notify, e.into());
             return None;
         }
     };
     if form && urls.len() > 1 && !s.get_filename().trim().is_empty() {
         s.invoke_act(
-            "error".into(),
+            crate::ActionId::Notify,
             "Clear the custom file name to add several links.".into(),
         );
         return None;
@@ -127,7 +127,7 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> Option<Url> {
         if s.get_setting() != kind || s.get_busy() {
             return;
         }
-        if event == "toggle" && !single {
+        if event == crate::ReviewAction::Toggle && !single {
             if let Some(mut row) = model.row_data(i as usize) {
                 row.checked = !row.checked;
                 s.set_chosen_links(s.get_chosen_links() + if row.checked { 1 } else { -1 });
@@ -139,7 +139,7 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> Option<Url> {
             s.invoke_cancel_setting();
             return;
         }
-        if event == "existing" && single {
+        if event == crate::ReviewAction::Existing && single {
             s.invoke_cancel_setting();
             if form {
                 s.invoke_close_panel();
@@ -147,12 +147,12 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> Option<Url> {
             s.set_link("".into());
             s.invoke_tab(false);
             if let Some(d) = existing.as_ref() {
-                s.invoke_act(cmd.into(), d.id.as_str().into());
+                s.invoke_act(cmd, d.id.as_str().into());
             }
-        } else if event == "again" && single {
+        } else if event == crate::ReviewAction::Again && single {
             s.invoke_cancel_setting();
             if form {
-                crate::controller::submit(&app, worker.clone(), Some(&urls[0]));
+                super::submit::submit(&app, worker.clone(), Some(&urls[0]));
             } else {
                 enqueue(
                     &app,
@@ -162,7 +162,7 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> Option<Url> {
                     None,
                 );
             }
-        } else if event == "download" && !single {
+        } else if event == crate::ReviewAction::Download && !single {
             let selection = urls
                 .iter()
                 .zip(model.iter())
@@ -209,13 +209,13 @@ pub(crate) fn browser(main: &App, card: &App, engine: &Engine) -> bool {
             return;
         }
         s.invoke_cancel_setting();
-        if event == "again" {
-            s.invoke_browser("copy".into());
-        } else if event == "existing" {
-            s.invoke_browser("cancel".into());
+        if event == crate::ReviewAction::Again {
+            s.invoke_browser(crate::BrowserAction::Copy);
+        } else if event == crate::ReviewAction::Existing {
+            s.invoke_browser(crate::BrowserAction::Cancel);
             let _ = app.show();
             app.global::<Session>()
-                .invoke_act(cmd.into(), d.id.as_str().into());
+                .invoke_act(cmd, d.id.as_str().into());
         }
     });
     s.set_setting(Setting::Duplicate);

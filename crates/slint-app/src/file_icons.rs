@@ -9,7 +9,7 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
-use crate::{App, Session, Transfer};
+use crate::{App, Session, Transfer, TransferStatus};
 use image::{imageops, RgbaImage};
 use slint::{ComponentHandle, Image, SharedPixelBuffer, VecModel};
 use std::{
@@ -35,7 +35,7 @@ impl Source {
         match item.extension.as_str() {
             "" => None,
             "EXE" | "APK" => {
-                if item.state != "Completed" {
+                if item.status != TransferStatus::Completed {
                     return None;
                 }
                 let name = format!("{}{}", item.title, item.tail);
@@ -185,11 +185,11 @@ mod tests {
             tail: ".EXE".into(),
             extension: "EXE".into(),
             id: "first".into(),
-            state: "Downloading".into(),
+            status: TransferStatus::Downloading,
             ..Default::default()
         };
         assert_eq!(Source::for_item(&item), None);
-        item.state = "Completed".into();
+        item.status = TransferStatus::Completed;
         let first = Source::for_item(&item).unwrap();
         assert!(
             matches!(first, Source::Installer { ref path, .. } if path == Path::new("setup.EXE"))

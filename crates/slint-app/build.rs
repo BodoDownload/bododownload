@@ -110,11 +110,15 @@ fn main() {
         "See crates/slint-app/README.md for resource prerequisites"
     );
     // Register a file so that @flow has a single public entry point.
-    let flow = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../design/flow/index.slint");
+    let design = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../design");
+    let mut libraries =
+        std::collections::HashMap::from([("flow".into(), design.join("flow/index.slint"))]);
+    if cfg!(feature = "gallery") {
+        libraries.insert("catalog".into(), design.join("catalog/catalog.slint"));
+    }
     let config = slint_build::CompilerConfiguration::new()
         .with_include_paths(vec![out])
-        .with_library_paths([("flow".into(), flow)].into());
+        .with_library_paths(libraries);
     // Let interaction tests find controls by their accessible labels.
     #[cfg(debug_assertions)]
     let config = config.with_debug_info(true);

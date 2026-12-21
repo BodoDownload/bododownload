@@ -1,3 +1,4 @@
+import { BrowserAction } from "actions.slint";
 import { Flow, Icons, Space, Size, TypeScale, Weight, Tracking, Label, Action } from "@flow";
 import { Field, FormRow, ContentScroll, DialogActions } from "@flow";
 import { Session } from "state.slint";
@@ -15,7 +16,7 @@ export component BrowserOffer inherits Rectangle {
     }
     Label { x: root.pad; y: 68px; text: "New download"; font-size: TypeScale.figure; font-weight: Weight.strong; letter-spacing: Tracking.sheet; }
     Action { x: parent.width - root.pad - self.width; y: 65px; icon: Icons.close; label: "Close"; base: Flow.fill;
-        enabled: !Session.busy; clicked => { Session.browser("cancel"); } }
+        enabled: !Session.busy; clicked => { Session.browser(BrowserAction.cancel); } }
     ContentScroll {
         x: root.pad - Space.hair; y: 112px; width: parent.width - 2 * self.x;
         height: parent.height - 194px; content-width: self.width;
@@ -38,7 +39,7 @@ export component BrowserOffer inherits Rectangle {
                 padding-top: Space.sm;
                 DestinationRow {
                     enabled: !Session.busy;
-                    browse => { Session.browser("browse"); }
+                    browse => { Session.browser(BrowserAction.browse); }
                 }
             }
             Rectangle {
@@ -46,7 +47,7 @@ export component BrowserOffer inherits Rectangle {
                 more := OptionsToggle {
                     x: -Space.tight; y: root.open ? Space.xs : Space.hair;
                     expanded: root.open; caption-size: TypeScale.label;
-                    clicked => { Session.browser("expand"); }
+                    clicked => { Session.browser(BrowserAction.expand); }
                 }
                 if !root.open: Label {
                     x: more.x + more.width; y: more.y; height: more.height; width: parent.width - self.x;
@@ -54,7 +55,7 @@ export component BrowserOffer inherits Rectangle {
                 }
             }
             if root.open: DownloadOptions {
-                submitted => { Session.browser("accept"); }
+                submitted => { Session.browser(BrowserAction.accept); }
             }
         }
     }
@@ -64,7 +65,7 @@ export component BrowserOffer inherits Rectangle {
         x: root.pad; y: parent.height - self.height - Space.section; width: parent.width - 2 * root.pad;
         compact: true; enabled: !Session.busy; cancel-enabled: !Session.busy;
         caption: Session.busy ? "Adding…" : "Start download";
-        canceled => { Session.browser("cancel"); }
-        accepted => { Session.browser("accept"); }
+        canceled => { Session.browser(BrowserAction.cancel); }
+        accepted => { Session.browser(BrowserAction.accept); }
     }
 }

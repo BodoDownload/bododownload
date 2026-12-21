@@ -1,6 +1,7 @@
 //! A separate Slint window keeps a browser request out of the main queue's
 //! navigation, selection and unsent URL. The main window owns it while open.
 use crate::{
+    browser_host::Delivery,
     incoming::desktop::{acknowledge_transfer, Inbox},
     projection, App, Flow, Session,
 };
@@ -19,7 +20,8 @@ pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slin
     let weak = card.as_weak();
     card.window().on_close_requested(move || {
         if let Some(card) = weak.upgrade() {
-            card.global::<Session>().invoke_browser("close".into());
+            card.global::<Session>()
+                .invoke_browser(crate::BrowserAction::Close);
         }
         CloseRequestResponse::KeepWindowShown
     });
@@ -33,27 +35,38 @@ pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slin
         if s.get_busy() {
             return;
         }
-        match cmd.as_str() {
-            "cancel" | "close" => {
-                if cmd == "close" {
+        match cmd {
+            crate::BrowserAction::Cancel | crate::BrowserAction::Close => {
+                if cmd == crate::BrowserAction::Close {
                     inbox.close_window();
                 } else if let Some(offer) = inbox.claim(&s.get_offer_id()) {
-                    let _ = offer.finish("cancelled");
+                    let _ = offer.finish(Delivery::Cancelled);
                 }
                 s.set_offer_id("".into());
-                main.global::<Session>().invoke_browser("poll".into());
+                main.global::<Session>()
+                    .invoke_browser(crate::BrowserAction::Poll);
             }
-            "accept" | "copy" if !s.get_offer_id().is_empty() => {
-                if cmd == "accept" && crate::links::review::browser(&main, &card, &engine) {
+            crate::BrowserAction::Accept | crate::BrowserAction::Copy
+                if !s.get_offer_id().is_empty() =>
+            {
+                if cmd == crate::BrowserAction::Accept
+                    && crate::links::review::browser(&main, &card, &engine)
+                {
                     return;
                 }
-                accept(&main, &card, engine.clone(), inbox.clone(), cmd == "copy")
+                accept(
+                    &main,
+                    &card,
+                    engine.clone(),
+                    inbox.clone(),
+                    cmd == crate::BrowserAction::Copy,
+                )
             }
-            "expand" => {
+            crate::BrowserAction::Expand => {
                 s.set_more_options(!s.get_more_options());
                 resize(&card);
             }
-            "browse" => {
+            crate::BrowserAction::Browse => {
                 s.set_busy(true);
                 if let Some(dir) = rfd::FileDialog::new()
                     .set_directory(s.get_destination().as_str())
@@ -203,7 +216,7 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
                 }
             }
             if !offer.is_live() {
-                let _ = offer.finish("declined");
+                let _ = offer.finish(Delivery::Declined);
                 Ok(false)
             } else {
                 match crate::links::import(&engine, req, exact, offer.total_bytes, None, allow_copy)
@@ -234,14 +247,14 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
                         let _ = main.show();
                         main.window().set_minimized(true);
                     }
-                    app.invoke_act("refresh".into(), "".into());
+                    app.invoke_act(crate::ActionId::Refresh, "".into());
                     if !taken {
                         app.invoke_act(
-                            "error".into(),
+                            crate::ActionId::Notify,
                             "The browser will continue the download.".into(),
                         );
                     }
-                    app.invoke_browser("poll".into());
+                    app.invoke_browser(crate::BrowserAction::Poll);
                 }
                 Err(e) => s.invoke_announce(e.to_string().into(), false),
             }

@@ -3,6 +3,7 @@ import js from '@eslint/js';
 import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
 import ts from 'typescript-eslint';
+import { layers } from './scripts/architecture/web.mjs';
 
 const popup = ['browser/chrome/popup.js', 'scripts/dev-extension-popup.mjs'];
 
@@ -35,7 +36,7 @@ export default defineConfig(
     languageOptions: { globals: { Image: 'readonly', document: 'readonly', FontFace: 'readonly' } },
   },
   {
-    files: ['eslint.config.mjs', 'scripts/**/*.mjs', 'browser/**/test/**/*.mjs', 'crates/slint-app/examples/*.mjs', 'vite.config.ts'],
+    files: ['eslint.config.mjs', 'scripts/**/*.mjs', 'browser/**/test/**/*.mjs', 'src/features/**/*.test.mjs', 'crates/slint-app/examples/*.mjs', 'vite.config.ts'],
     ignores: popup,
     languageOptions: { globals: globals.nodeBuiltin },
   },
@@ -44,7 +45,7 @@ export default defineConfig(
     languageOptions: { globals: { ...globals.browser, chrome: 'readonly' } },
   },
   {
-    files: ['browser/chrome/worker.js', 'browser/chrome/handoff.mjs'],
+    files: ['browser/chrome/worker.js', 'browser/chrome/*.mjs'],
     languageOptions: { globals: { ...globals.serviceworker, chrome: 'readonly' } },
   },
   {
@@ -69,6 +70,8 @@ export default defineConfig(
   },
   {
     files: ['src/**/*.{ts,svelte}'],
+    plugins: { bodo: { rules: { layers } } },
+    rules: { 'bodo/layers': 'error' },
     languageOptions: { globals: globals.browser },
   },
   {

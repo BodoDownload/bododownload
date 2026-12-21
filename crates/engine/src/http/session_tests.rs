@@ -1,6 +1,8 @@
 use super::*;
 use crate::AddRequest;
+use bytes::Bytes;
 use reqwest::Version;
+use tokio::io::AsyncReadExt;
 
 const MIB: u64 = 1024 * 1024;
 

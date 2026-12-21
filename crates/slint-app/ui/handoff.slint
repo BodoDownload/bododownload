@@ -1,0 +1,21 @@
+import { NetworkAction } from "actions.slint";
+import { Icons, Size, Action, Glyph, SheetContent, ListRow, ChoiceList, Hint } from "@flow";
+import { Session } from "state.slint";
+import { Summary } from "settings-controls.slint";
+
+export component Handoff inherits SheetContent {
+    Hint { text: "Keep both apps open. The link and saved data will be sent to the selected device. This copy stays paused."; }
+    ChoiceList {
+        for peer[i] in Session.targets: ListRow { height: Size.row;
+            divider: i > 0;
+            Action {
+                width: parent.width; height: parent.height; icon-size: 0px;
+                label: "Continue on " + peer.name; enabled: !Session.network-busy && !Session.busy;
+                clicked => { Session.network(NetworkAction.handoff,peer.id); }
+                Summary { width: parent.width - 65px; title: peer.name; note: peer.problem != "" ? peer.problem : peer.available != "" ? peer.available : peer.address; }
+                Glyph { x: parent.width - 35px; source: peer.phone ? Icons.devices : Icons.desktop; }
+            }
+        }
+    }
+    if Session.network-busy: Hint { text: "Preparing transfer…"; }
+}

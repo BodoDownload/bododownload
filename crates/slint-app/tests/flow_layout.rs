@@ -1,6 +1,6 @@
 //! Check the actual hit areas and editor, including widths between screenshot fixtures.
 #![cfg(debug_assertions)]
-use bododownload_slint::{App, Flow, Session};
+use bododownload_slint::{App, Flow, PanelId, Session};
 use i_slint_backend_testing::{
     mock_elapsed_time, AccessibleRole, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -93,7 +93,7 @@ fn inline_and_dialog_actions_keep_their_spacing() {
 
     session.set_deleting(2);
     session.set_delete_files(true);
-    session.invoke_show("Delete downloads?".into());
+    session.invoke_show(PanelId::ConfirmRemoval);
     for width in [300., 390., 1200.] {
         render(width, 690.);
         let cancel = button("Cancel");

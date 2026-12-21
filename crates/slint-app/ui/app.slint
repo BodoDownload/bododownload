@@ -1,3 +1,4 @@
+import { PanelId, PendingAction, NetworkAction, BrowserAction, ReviewAction, ActionId, SelectionPhase, TransferGroup, TransferStatus, ActionStyle } from "actions.slint";
 import { Flow, Icons, Curves, Space, Size, TypeScale, Weight, Paint, Face } from "@flow";
 import { Radius, Interaction, FlowWindow, TooltipLayer, Label, Glyph, Action, Pill, Motion } from "@flow";
 import { RisingBar, ContentScroll } from "@flow";
@@ -11,7 +12,7 @@ import { SettingsSheet } from "settings.slint";
 import { BrowserOffer } from "offer.slint";
 import { UpdatePrompt } from "update.slint";
 import { Commands } from "commands.slint";
-export { Flow, Interaction, Session, Setting, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command }
+export { Flow, Interaction, Session, Setting, PanelId, PendingAction, NetworkAction, BrowserAction, ReviewAction, ActionId, SelectionPhase, TransferGroup, TransferStatus, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command }
 
 struct SelectionState { count: int, pause: bool, resume: bool }
 
@@ -48,7 +49,7 @@ component NoticeBar inherits RisingBar {
         color: Flow.t.on-chrome; font-size: TypeScale.control; text: root.displayed.message; wrap: word-wrap; }
     if root.displayed.undo: Pill { x: parent.width - self.width - Space.sm; width: 68px; caption: "Undo"; tint: Flow.t.on-chrome;
         enabled: root.showing && Session.undo; opacity: 1;
-        clicked => { if (root.showing) { Session.act("undo",""); } } }
+        clicked => { if (root.showing) { Session.act(ActionId.undo,""); } } }
 }
 
 export component App inherits FlowWindow {
@@ -71,7 +72,7 @@ export component App inherits FlowWindow {
     changed viewport-top => { root.reindex-rows(false); }
     changed viewport-height => { root.reindex-rows(false); }
     init => { Flow.phone = root.phone; keys.focus(); }
-    Timer { running: Session.browser-pending; interval: 300ms; triggered => { Session.browser("poll"); } }
+    Timer { running: Session.browser-pending; interval: 300ms; triggered => { Session.browser(BrowserAction.poll); } }
     Timer { running: Session.shared-link != "" && !Session.opened && !Session.busy;
         interval: 100ms; triggered => { Session.open-shared(); } }
     private property <bool> panel-open: Session.opened;
@@ -103,8 +104,8 @@ export component App inherits FlowWindow {
                 if (event.text == Key.Escape) { Session.cancel-setting(); return accept; }
                 return reject;
             }
-            if (event.text == Key.Escape) { Session.browser("cancel"); return accept; }
-            if (event.text == Key.Return) { Session.browser("accept"); return accept; }
+            if (event.text == Key.Escape) { Session.browser(BrowserAction.cancel); return accept; }
+            if (event.text == Key.Return) { Session.browser(BrowserAction.accept); return accept; }
             return reject;
         }
         BrowserOffer {}
@@ -119,24 +120,24 @@ export component App inherits FlowWindow {
                 if (Session.tracking) { Session.end-drag(true); }
                 else if (Session.setting != Setting.none) { Session.cancel-setting(); }
                 else if (Session.opened) { Session.dismiss(); }
-                else { Session.act("clear",""); }
+                else { Session.act(ActionId.clear,""); }
                 return accept;
             }
             if (Session.opened || Session.setting != Setting.none) { return reject; }
             if (event.modifiers.control) {
-                if (event.text == "a") { Session.act("select-all",""); return accept; }
+                if (event.text == "a") { Session.act(ActionId.select-all,""); return accept; }
                 if (event.text == "n") { Session.options(); return accept; }
-                if (event.text == ",") { Session.show("Settings"); return accept; }
+                if (event.text == ",") { Session.show(PanelId.settings); return accept; }
                 if (event.text == "l") { Session.tab(false); paste.focus(); return accept; }
                 if (event.text == "f") { Session.tab(true); ready.search(); return accept; }
             }
             if (event.text == Key.Return && Session.focused-file != "" && Session.chosen == 0 && keys.has-focus) {
-                Session.act("open",Session.focused-file); return accept;
+                Session.act(ActionId.open,Session.focused-file); return accept;
             }
             if (Session.chosen > 0 && (event.text == Key.Delete || event.text == Key.Backspace)) {
-                Session.act("delete",""); return accept;
+                Session.act(ActionId.delete-selected,""); return accept;
             }
-            if (Session.chosen > 0 && event.text == " ") { Session.act("toggle-bulk",""); return accept; }
+            if (Session.chosen > 0 && event.text == " ") { Session.act(ActionId.toggle-bulk,""); return accept; }
             return reject;
         }
         Rectangle {
@@ -227,7 +228,7 @@ export component App inherits FlowWindow {
                     border-radius: self.height / 2; background: Flow.t.chrome;
                     drop-shadow-blur: 32px; drop-shadow-offset-y: 12px; drop-shadow-color: Paint.scrim;
                     clear := Action { x: parent.edge; tint: Flow.t.on-chrome; height: Size.touch; label: "Clear selection"; icon: Icons.close;
-                        clicked => { Session.act("clear",""); } }
+                        clicked => { Session.act(ActionId.clear,""); } }
                     Label {
                         x: clear.x + clear.width; width: all.x - self.x; height: Size.touch;
                         horizontal-alignment: center; wrap: word-wrap;
@@ -235,17 +236,17 @@ export component App inherits FlowWindow {
                         color: Flow.t.on-chrome; text: selection.displayed.count + " selected";
                     }
                     all := Action { x: pause.x - self.width; height: Size.touch; icon: Icons.select-all; tint: Flow.t.on-chrome;
-                        label: "Select all"; clicked => { Session.act("select-all",""); } }
+                        label: "Select all"; clicked => { Session.act(ActionId.select-all,""); } }
                     pause := SelectionAction {
                         x: resume.x - self.width; available: selection.displayed.pause; settled: selection.progress == 1;
-                        label: "Pause selected"; icon: Icons.pause;
-                        clicked => { Session.act("pause-selected",""); } }
+                        label: "Pause selected"; icon: ActionStyle.icon(ActionId.pause-selected);
+                        clicked => { Session.act(ActionId.pause-selected,""); } }
                     resume := SelectionAction {
                         x: remove.x - self.width; available: selection.displayed.resume; settled: selection.progress == 1;
-                        label: "Resume selected"; icon: Icons.play;
-                        clicked => { Session.act("resume-selected",""); } }
+                        label: "Resume selected"; icon: ActionStyle.icon(ActionId.resume-selected);
+                        clicked => { Session.act(ActionId.resume-selected,""); } }
                     remove := Action { x: parent.width - self.width - parent.edge; height: Size.touch; label: "Delete selected"; icon: Icons.trash;
-                        tint: Flow.t.on-chrome; clicked => { Session.act("delete",""); } }
+                        tint: Flow.t.on-chrome; clicked => { Session.act(ActionId.delete-selected,""); } }
                 }
                 Rectangle {
                     private property <float> active: Session.dragging && Session.paint-id == "" ? 1 : 0;

@@ -1,0 +1,397 @@
+//! Validate an incoming request, select a destination and commit it to the queue.
+
+use crate::model::{now_ms, Record, RemoteAdmission};
+use crate::{
+    file_folder, folders, handoff, http, parse_url, valid_file_name, AddRequest, Download,
+    DownloadState, Engine, Error, LinkProbe, Result, DEFAULT_CONNECTIONS, MAX_CONNECTIONS,
+    MAX_NAME_BYTES,
+};
+use reqwest::Url;
+use std::collections::HashMap;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+use tokio::runtime::Handle;
+use uuid::Uuid;
+
+struct Import<'a> {
+    batch: Option<&'a str>,
+    allow_copy: bool,
+    explicit_directory: bool,
+}
+
+impl Engine {
+    /// Inspect the response headers without starting a download or writing to disk.
+    pub async fn probe_size(&self, url: &str) -> Result<Option<u64>> {
+        let url = parse_url(url)?;
+        Handle::try_current().map_err(|_| Error::RuntimeUnavailable)?;
+        tokio::time::timeout(Duration::from_secs(10), http::probe_size(self, &url))
+            .await
+            .map_err(|_| Error::Timeout)?
+    }
+
+    /// Inspect an HTTP link without adding a transfer or writing to disk.
+    pub async fn probe_link(&self, url: &str) -> Result<LinkProbe> {
+        let url = parse_url(url)?;
+        Handle::try_current().map_err(|_| Error::RuntimeUnavailable)?;
+        tokio::time::timeout(Duration::from_secs(10), http::probe_link(self, &url))
+            .await
+            .map_err(|_| Error::Timeout)?
+    }
+
+    pub async fn add(&self, request: AddRequest) -> Result<Download> {
+        self.add_with_expected_length(request, None).await
+    }
+
+    pub async fn add_with_expected_length(
+        &self,
+        request: AddRequest,
+        expected_length: Option<u64>,
+    ) -> Result<Download> {
+        self.add_request(request, expected_length, None, None, None)
+            .await
+    }
+
+    /// User-initiated imports check again under the admission lock. A second
+    /// window or an overlapping paste can arrive after the UI's initial check.
+    pub async fn import(
+        &self,
+        request: AddRequest,
+        expected_length: Option<u64>,
+        batch: Option<&str>,
+        allow_copy: bool,
+    ) -> Result<Download> {
+        self.add_request(
+            request,
+            expected_length,
+            None,
+            None,
+            Some(Import {
+                batch,
+                allow_copy,
+                explicit_directory: false,
+            }),
+        )
+        .await
+    }
+
+    /// Preserve the desktop picker destination, even when it is the default
+    /// download root. Mobile containers must still use a managed category.
+    pub async fn import_to_directory(
+        &self,
+        request: AddRequest,
+        expected_length: Option<u64>,
+        batch: Option<&str>,
+        allow_copy: bool,
+    ) -> Result<Download> {
+        self.add_request(
+            request,
+            expected_length,
+            None,
+            None,
+            Some(Import {
+                batch,
+                allow_copy,
+                explicit_directory: true,
+            }),
+        )
+        .await
+    }
+
+    pub fn existing(&self, link: &str) -> Option<Download> {
+        let url = parse_url(link).ok()?;
+        let queue = self.queue();
+        queue
+            .records()
+            .iter()
+            .rev()
+            .find(|r| r.matches_link(url.as_str()))
+            .map(|r| r.download.clone())
+    }
+
+    /// Match one paste against one queue snapshot. Keep the latest copy of
+    /// each matching link, even when a previous download used a different name.
+    pub fn existing_links(&self, links: &[Url]) -> HashMap<String, Download> {
+        let wanted = links
+            .iter()
+            .map(Url::as_str)
+            .collect::<std::collections::HashSet<_>>();
+        let queue = self.queue();
+        let mut matches = HashMap::new();
+        for record in queue.records().iter().rev() {
+            let url = record.download.url.as_str();
+            if !record.removal_pending
+                && record.download.state != DownloadState::Canceled
+                && wanted.contains(url)
+            {
+                matches
+                    .entry(url.to_owned())
+                    .or_insert_with(|| record.download.clone());
+                if matches.len() == wanted.len() {
+                    break;
+                }
+            }
+        }
+        matches
+    }
+
+    pub fn batch_members(&self, id: &str) -> Vec<String> {
+        let queue = self.queue();
+        let Some(batch) = queue
+            .index(id)
+            .ok()
+            .and_then(|i| queue.records()[i].batch.as_ref())
+        else {
+            return Vec::new();
+        };
+        queue
+            .records()
+            .iter()
+            .filter(|r| r.batch.as_ref() == Some(batch) && !r.removal_pending)
+            .map(|r| r.download.id.clone())
+            .collect()
+    }
+
+    pub async fn add_remote(
+        &self,
+        request: AddRequest,
+        expected_length: u64,
+        reserve_bytes: u64,
+        peer_id: &str,
+        request_id: &str,
+    ) -> Result<Download> {
+        self.add_remote_seed(
+            request,
+            expected_length,
+            reserve_bytes,
+            peer_id,
+            request_id,
+            None,
+        )
+        .await
+    }
+
+    pub(super) async fn add_remote_seed(
+        &self,
+        request: AddRequest,
+        expected_length: u64,
+        reserve_bytes: u64,
+        peer_id: &str,
+        request_id: &str,
+        seed: Option<handoff::Seed>,
+    ) -> Result<Download> {
+        if expected_length == 0 || expected_length > i64::MAX as u64 {
+            return Err(Error::InvalidExpectedLength);
+        }
+        if [peer_id, request_id].iter().any(|value| {
+            value.is_empty()
+                || value.len() > 128
+                || !value.bytes().all(|byte| byte.is_ascii_graphic())
+        }) {
+            return Err(Error::InvalidRemoteIdentity);
+        }
+        let remote = RemoteAdmission {
+            peer_id: peer_id.to_owned(),
+            request_id: request_id.to_owned(),
+            organized: None,
+            file_name: request
+                .file_name
+                .as_deref()
+                .map(str::trim)
+                .map(str::to_owned),
+            reserve_bytes,
+        };
+        self.add_request(request, Some(expected_length), Some(remote), seed, None)
+            .await
+    }
+
+    async fn add_request(
+        &self,
+        request: AddRequest,
+        expected_length: Option<u64>,
+        mut remote: Option<RemoteAdmission>,
+        seed: Option<handoff::Seed>,
+        import: Option<Import<'_>>,
+    ) -> Result<Download> {
+        let runtime = Handle::try_current().map_err(|_| Error::RuntimeUnavailable)?;
+        let url = parse_url(&request.url)?;
+        if request.directory.trim().is_empty() {
+            return Err(Error::InvalidDirectory);
+        }
+        let directory = tokio::fs::canonicalize(request.directory)
+            .await
+            .map_err(|_| Error::InvalidDirectory)?;
+        if !tokio::fs::metadata(&directory).await?.is_dir() {
+            return Err(Error::InvalidDirectory);
+        }
+        let name = match request.file_name.as_deref().map(str::trim) {
+            Some(name) if valid_file_name(name) => name.to_owned(),
+            Some(_) => return Err(Error::InvalidFileName),
+            None => http::filename::from_url(&url),
+        };
+        let organized = self.inner.store.organized.as_ref() == Some(&directory)
+            && !import.as_ref().is_some_and(|i| i.explicit_directory);
+        if !organized && self.inner.store.private_stages.is_some() {
+            return Err(Error::InvalidDirectory);
+        }
+        if let Some(admission) = &mut remote {
+            admission.organized = Some(organized);
+        }
+        let requested_connections = request
+            .connections
+            .unwrap_or(DEFAULT_CONNECTIONS)
+            .clamp(1, MAX_CONNECTIONS);
+        let id = Uuid::new_v4().to_string();
+        let download = {
+            let mut queue = self.queue();
+            if import.as_ref().is_some_and(|i| !i.allow_copy)
+                && queue.records().iter().any(|r| r.matches_link(url.as_str()))
+            {
+                return Err(Error::Duplicate);
+            }
+            if let Some(remote) = &remote {
+                if let Some((record, existing)) = queue.records().iter().find_map(|record| {
+                    let existing = record.remote.as_ref()?;
+                    (existing.peer_id == remote.peer_id && existing.request_id == remote.request_id)
+                        .then_some((record, existing))
+                }) {
+                    // Replays never reclassify an existing file or create a
+                    // folder. Older journals stored the resolved path but no
+                    // routing flag, including custom and retired categories.
+                    let assigned = Path::new(&record.download.directory);
+                    let same_destination = match (existing.organized, organized) {
+                        (Some(true) | None, true) => {
+                            assigned.parent() == Some(directory.as_path())
+                                && assigned
+                                    .file_name()
+                                    .and_then(|s| s.to_str())
+                                    .is_some_and(folders::valid_folder)
+                        }
+                        (Some(false) | None, false) => assigned == directory,
+                        _ => false,
+                    };
+                    if record.download.url != url.as_str()
+                        || !same_destination
+                        || record.expected_length != expected_length
+                        || record.requested_connections != requested_connections
+                        || existing.file_name != remote.file_name
+                    {
+                        return Err(Error::RemoteRequestConflict);
+                    }
+                    return Ok(queue.snapshot(queue.index(&record.download.id)?));
+                }
+            }
+            let directory = if organized {
+                folders::child(&directory, file_folder(&name))?
+            } else {
+                directory
+            };
+            let directory_label = directory
+                .to_str()
+                .ok_or(Error::InvalidDirectory)?
+                .to_owned();
+            if let Some(remote) = &remote {
+                let available =
+                    self.remote_space(&queue, &directory, remote.reserve_bytes, None)?;
+                // Imported ranges are already allocated on this volume.
+                let required = expected_length
+                    .expect("remote downloads have a length")
+                    .saturating_sub(seed.as_ref().map_or(0, handoff::Seed::written));
+                if required > available {
+                    return Err(Error::InsufficientSpace {
+                        required,
+                        available,
+                    });
+                }
+            }
+            let file_name = available_name(&name, &directory, &directory_label, queue.records())?;
+            let download = Download {
+                id: id.clone(),
+                url: url.into(),
+                file_name,
+                directory: directory_label,
+                state: DownloadState::Queued,
+                bytes_written: 0,
+                total_bytes: if remote.is_some() {
+                    expected_length
+                } else {
+                    None
+                },
+                speed_bps: 0,
+                connections: 0,
+                error: None,
+                error_code: None,
+                added_at_ms: now_ms(),
+                completed_at_ms: None,
+                segments: Vec::new(),
+            };
+            let order = queue.next_queue_order();
+            let mut record = Record {
+                download,
+                stage_directory: self.inner.store.private_stages.clone(),
+                batch: import.and_then(|i| i.batch.map(String::from)),
+                queue_order: Some(order),
+                requested_connections,
+                expected_length,
+                remote,
+                validator: None,
+                digests: Default::default(),
+                sequential_source: None,
+                preserve_on_resume: false,
+                ready_to_publish: false,
+                publication_identity: None,
+                removal_pending: false,
+                resume_on_open: false,
+            };
+            let imported = seed.map(|seed| seed.install(&mut record)).transpose()?;
+            let download = record.download.clone();
+            if let Err(error) = queue.append(&self.inner.store, record) {
+                if let Some(path) = imported {
+                    let _ = std::fs::remove_file(path);
+                }
+                return Err(error);
+            }
+            download
+        };
+        self.dispatch(&runtime);
+        Ok(download)
+    }
+}
+
+fn available_name(
+    name: &str,
+    directory: &Path,
+    directory_label: &str,
+    records: &[Record],
+) -> Result<String> {
+    let (stem, extension) = folders::split_name(name);
+    for attempt in 0..10_000 {
+        let candidate = if attempt == 0 {
+            name.to_owned()
+        } else {
+            let suffix = format!(" ({attempt})");
+            let budget = MAX_NAME_BYTES - suffix.len();
+            let end = stem.floor_char_boundary(budget.saturating_sub(extension.len()));
+            if end == 0 {
+                // With an exceptionally long extension, keep the suffix
+                // visible and never slice through a UTF-8 character.
+                format!("{}{suffix}", &name[..name.floor_char_boundary(budget)])
+            } else {
+                format!("{}{suffix}{extension}", &stem[..end])
+            }
+        };
+        if records.iter().any(|record| {
+            record.download.directory == directory_label
+                && record.download.file_name.eq_ignore_ascii_case(&candidate)
+                && record.download.state != DownloadState::Canceled
+        }) {
+            continue;
+        }
+        match std::fs::symlink_metadata(directory.join(&candidate)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(candidate),
+            Err(error) => return Err(error.into()),
+            Ok(_) => continue,
+        }
+    }
+    Err(Error::NameCollision)
+}

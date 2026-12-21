@@ -1,7 +1,9 @@
 //! Run through the production sheet layer with a deterministic frame clock.
 //! Regressions here are also caught by the development verification workflow.
 #![cfg(debug_assertions)]
-use bododownload_slint::{App, Candidate, Flow, Peer, Session, Setting};
+use bododownload_slint::{
+    ActionId, App, Candidate, Flow, PanelId, Peer, Session, Setting, TransferStatus,
+};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -27,6 +29,8 @@ fn new_sheets_keep_content_and_move_continuously_until_dismissed() {
         tail: ".zip".into(),
         extension: "zip".into(),
         state: "Paused".into(),
+        status: TransferStatus::Paused,
+        primary: ActionId::Resume,
         kind: "Archive".into(),
         percent: 50,
         has_bytes: true,
@@ -84,14 +88,14 @@ fn new_sheets_keep_content_and_move_continuously_until_dismissed() {
         frame(0);
         frame(600);
         for (kind, caption, panel) in [
-            (Setting::Schedule, "Download hours", "Settings"),
-            (Setting::Handoff, "Continue on…", "Details"),
-            (Setting::Review, "Review links", ""),
-            (Setting::Duplicate, "Already added", "New download"),
+            (Setting::Schedule, "Download hours", PanelId::Settings),
+            (Setting::Handoff, "Continue on…", PanelId::Details),
+            (Setting::Review, "Review links", PanelId::None),
+            (Setting::Duplicate, "Already added", PanelId::NewDownload),
         ] {
             let close = format!("Close {caption}");
-            if !panel.is_empty() {
-                s.invoke_show(panel.into());
+            if panel != PanelId::None {
+                s.invoke_show(panel);
             }
             frame(0);
             frame(600);

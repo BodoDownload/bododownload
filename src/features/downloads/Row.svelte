@@ -3,12 +3,13 @@
   import KindTile from '$features/downloads/KindTile.svelte';
   import MidName from '$features/downloads/MidName.svelte';
   import { IconAlert, IconClock, IconFolder, IconGauge, IconLink, IconPause, IconPlay, IconRetry, IconSave } from '$lib/icons';
-  import { isActive, kindOf, linkExpired, secondsLeft, timeLeft } from '$lib/format/flow';
+  import { isActive, kindOf, secondsLeft, timeLeft } from '$lib/format/flow';
   import { progress, sourceHost, units, type Download, isPhone, type RuntimePlatform } from '$lib/api/downloads';
+  import { primaryAction, type FileAction } from './actions';
   import { rateLabel, stateLabels } from '$lib/format/transfer';
 
   let { item, platform, selected = false, selecting = false, busy = false, landed = false, compact = false,
-    onToggle, onActivate, onCommand, onReveal, onMenu, onFreshLink }: {
+    onToggle, onActivate, onAction, onMenu }: {
     item: Download;
     platform: RuntimePlatform | undefined;
     selected?: boolean;
@@ -18,12 +19,11 @@
     compact?: boolean;
     onToggle: (item: Download, event: MouseEvent) => void;
     onActivate: (item: Download, event: MouseEvent) => void;
-    onCommand: (command: 'pause' | 'resume', item: Download) => void;
-    onReveal: (item: Download) => void;
-    onFreshLink?: (item: Download) => void;
+    onAction: (action: FileAction, item: Download) => void;
     onMenu: (item: Download, event: MouseEvent) => void;
   } = $props();
 
+  let primary = $derived(primaryAction(item));
   let kind = $derived(kindOf(item.fileName));
   let percent = $derived(progress(item));
   let active = $derived(isActive(item.state));
@@ -65,7 +65,7 @@
         <span>{stateLabels[item.state]}…</span><span>{amount}</span>
       {:else if item.state === 'paused'}
         <span>{percent !== null ? percent + '%' : 'Paused'}</span><span>{amount}</span>
-      {:else if item.state === 'failed' && linkExpired(item)}
+      {:else if primary === 'fresh'}
         <span class="why"><IconAlert size={14} /><span>Link expired. Paste a fresh one.</span></span>
       {:else if item.state === 'failed'}
         <span class="why"><IconAlert size={14} /><span>{item.error ?? 'The download stopped.'}</span></span>
@@ -82,27 +82,25 @@
   {#if active && percent !== null}<span class="pct">{percent}%</span>{/if}
 
   <span class="actions">
-    {#if item.state === 'paused'}
+    {#if primary === 'resume'}
       <IconButton label={'Resume ' + item.fileName} tip="Resume" variant="chrome" size="lg" disabled={busy}
-        onclick={() => onCommand('resume', item)}><IconPlay size={20} /></IconButton>
-    {:else if item.state === 'failed' && linkExpired(item) && onFreshLink}
+        onclick={() => onAction('resume', item)}><IconPlay size={20} /></IconButton>
+    {:else if primary === 'fresh'}
       <IconButton label={'Paste a fresh link for ' + item.fileName} tip="Paste a fresh link" variant="chrome" size="lg" disabled={busy}
-        onclick={() => onFreshLink(item)}><IconLink size={20} /></IconButton>
-    {:else if item.state === 'failed'}
+        onclick={() => onAction('fresh', item)}><IconLink size={20} /></IconButton>
+    {:else if primary === 'retry'}
       <IconButton label={'Retry ' + item.fileName} tip="Retry" variant="chrome" size="lg" disabled={busy}
-        onclick={() => onCommand('resume', item)}><IconRetry size={20} /></IconButton>
-    {:else if active || item.state === 'queued'}
-      {#if item.state !== 'pausing' && item.state !== 'finalizing' && item.state !== 'verifying'}
-        <IconButton label={'Pause ' + item.fileName} tip="Pause" disabled={busy}
-          onclick={() => onCommand('pause', item)}><IconPause size={18} /></IconButton>
-      {/if}
-    {:else if item.state === 'completed'}
+        onclick={() => onAction('retry', item)}><IconRetry size={20} /></IconButton>
+    {:else if primary === 'pause'}
+      <IconButton label={'Pause ' + item.fileName} tip="Pause" disabled={busy}
+        onclick={() => onAction('pause', item)}><IconPause size={18} /></IconButton>
+    {:else if primary === 'reveal'}
       {#if isPhone(platform)}
         <IconButton label={'Save a copy of ' + item.fileName} tip="Save to Files" variant="soft" disabled={busy}
-          onclick={() => onReveal(item)}><IconSave size={18} /></IconButton>
+          onclick={() => onAction('reveal', item)}><IconSave size={18} /></IconButton>
       {:else}
         <IconButton label={'Show ' + item.fileName + ' in folder'} tip="Show in folder" variant="soft" disabled={busy}
-          onclick={() => onReveal(item)}><IconFolder size={18} /></IconButton>
+          onclick={() => onAction('reveal', item)}><IconFolder size={18} /></IconButton>
       {/if}
     {/if}
   </span>

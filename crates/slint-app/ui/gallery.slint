@@ -4,12 +4,13 @@ import { Session, Setting } from "state.slint";
 import { Tile } from "transfer-controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
 import { SettingsStyle } from "settings-controls.slint";
-import { Schedule } from "automation.slint";
+import { Schedule } from "schedule.slint";
 import { Row as TransferRow } from "queue.slint";
 import { DownloadOptions } from "download-form.slint";
 // Compiled as the entry point only with the gallery feature. Re-export the
 // app so both windows use precisely the same Slint components and globals.
 export * from "app.slint";
+export { FlowCatalog } from "@catalog";
 
 component Heading inherits Label {
     font-size: TypeScale.sheet;

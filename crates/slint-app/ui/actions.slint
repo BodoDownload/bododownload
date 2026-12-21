@@ -1,0 +1,64 @@
+import { Icons } from "@flow";
+
+// A stable action identity crosses the Slint/Rust boundary. Captions, shortcuts
+// and icons can vary by surface without changing what will be invoked.
+export enum ActionId {
+    none, pause, resume, retry, fresh, front, back, hold,
+    pause-all, resume-paused, pause-selected, resume-selected, toggle-bulk,
+    focus-file, open, reveal, copy, details, menu, delete, delete-selected, confirm, commit, undo,
+    toggle, range, select-all, select-batch, clear,
+    tab, filter, kind, all-kinds, clear-filter, limit, speed, browse,
+    refresh, tick, notify,
+}
+
+export enum NetworkAction { start, refresh, enable, disable, folder, pair, invite, remove, hide, poll, send, handoff, scan }
+
+export enum BrowserAction { register, extension, extension-folder, drain, poll, quit, cancel, close, accept, copy, expand, browse }
+
+export enum PendingAction { add, retry, dismiss }
+
+export enum ReviewAction { toggle, existing, again, download }
+
+export enum PanelId {
+    none, settings, details, pair-device, remove-device, actions, confirm-removal, new-download, fresh-link,
+}
+
+export enum SelectionPhase { begin, move, end, cancel }
+
+export enum TransferGroup { active, failed, paused, queued, recent }
+
+export enum TransferStatus {
+    unknown, queued, preparing, downloading, pausing, paused, finalizing, completed, failed, canceled,
+}
+
+export global ActionStyle {
+    public pure function removal(id: ActionId) -> bool {
+        return id == ActionId.delete || id == ActionId.delete-selected;
+    }
+
+    public pure function icon(id: ActionId) -> image {
+        if (id == ActionId.clear) { return Icons.cancel; }
+        if (id == ActionId.pause || id == ActionId.pause-selected || id == ActionId.pause-all) { return Icons.pause; }
+        if (id == ActionId.resume || id == ActionId.resume-selected || id == ActionId.resume-paused) { return Icons.play; }
+        if (id == ActionId.retry) { return Icons.retry; }
+        if (id == ActionId.fresh) { return Icons.link; }
+        if (root.removal(id)) { return Icons.trash; }
+        if (id == ActionId.front) { return Icons.to-front; }
+        if (id == ActionId.back) { return Icons.to-back; }
+        if (id == ActionId.details) { return Icons.info; }
+        if (id == ActionId.copy) { return Icons.copy; }
+        if (id == ActionId.open) { return Icons.open; }
+        if (id == ActionId.reveal) { return Icons.folder; }
+        return Icons.circle-check;
+    }
+
+    public pure function primary-label(id: ActionId) -> string {
+        if (id == ActionId.open) { return "Open"; }
+        if (id == ActionId.reveal) { return "Show in folder"; }
+        if (id == ActionId.fresh) { return "Use a fresh link"; }
+        if (id == ActionId.retry) { return "Retry"; }
+        if (id == ActionId.resume) { return "Resume"; }
+        // Details keeps a disabled Pause control while the transfer stops.
+        return "Pause";
+    }
+}

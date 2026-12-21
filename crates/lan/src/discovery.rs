@@ -65,6 +65,17 @@ pub(super) fn answer<'a>(
     Some(answer)
 }
 
+async fn prepare_probe(mut socket: UdpSocket, receiver_port: u16) -> io::Result<UdpSocket> {
+    // A receiver may still be retrying its UDP bind. A probe assigned its
+    // port can block every retry and loop back to itself. Keep the first
+    // socket bound until the OS chooses a different ephemeral port.
+    if socket.local_addr()?.port() == receiver_port {
+        socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
+    }
+    socket.set_broadcast(true)?;
+    Ok(socket)
+}
+
 impl PairedDevice {
     /// Find this exact receiver. A valid datagram only supplies a candidate
     /// address; authenticate with the original TLS pin before trusting it.
@@ -75,7 +86,8 @@ impl PairedDevice {
             Ipv4Addr::BROADCAST
         };
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
-        socket.set_broadcast(true)?;
+        let port = self.address.port();
+        let socket = prepare_probe(socket, port).await?;
         let key = key(digest::digest(&digest::SHA256, self.token.as_bytes()).as_ref());
         let mut question = [0; SIZE];
         question[..8].copy_from_slice(QUERY);
@@ -83,7 +95,6 @@ impl PairedDevice {
             .fill(&mut question[8..PREFIX])
             .map_err(|_| LanError::Unavailable)?;
         sign(&mut question, &key);
-        let port = self.address.port();
         let locate = async {
             let mut request = tokio::time::interval(Duration::from_millis(500));
             let mut buffer = packet_buffer();
@@ -122,6 +133,20 @@ impl PairedDevice {
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn discovery_cannot_occupy_the_receivers_port_while_it_retries_binding() {
+        // Force the OS's ephemeral client port to coincide with the receiver's
+        // temporarily free UDP port. The receiver must bind during probing.
+        let ephemeral = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+        let port = ephemeral.local_addr().unwrap().port();
+        let probe = prepare_probe(ephemeral, port).await.unwrap();
+        let receiver = UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+        assert_ne!(
+            probe.local_addr().unwrap().port(),
+            receiver.local_addr().unwrap().port()
+        );
+    }
 
     #[test]
     fn unavailable_udp_port_loses_one_probe_but_other_socket_errors_propagate() {

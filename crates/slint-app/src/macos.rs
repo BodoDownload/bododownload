@@ -1,4 +1,4 @@
-use crate::{App, Session};
+use crate::{queue::actions::pausable, App, Session};
 use bododownload_engine::{DownloadState, Engine};
 use slint::ComponentHandle;
 use std::{
@@ -85,7 +85,8 @@ unsafe extern "C" fn bodo_action(command: *const c_char, argument: *const c_char
             "quit" => {
                 s.invoke_request_quit();
             }
-            "pause" | "pause-all" => s.invoke_act(cmd.into(), arg.into()),
+            "pause" => s.invoke_act(crate::ActionId::Pause, arg.into()),
+            "pause-all" => s.invoke_act(crate::ActionId::PauseAll, arg.into()),
             _ => (),
         }
     });
@@ -121,7 +122,6 @@ extern "C" fn bodo_fill_menu() {
         let left = row.total_bytes?.saturating_sub(row.bytes_written);
         (row.speed_bps > 0).then(|| longest.max(left.div_ceil(row.speed_bps)))
     });
-    let can_pause = |state| !matches!(state, DownloadState::Pausing | DownloadState::Finalizing);
     let rate = CString::new(if rows.is_empty() {
         "No active downloads".to_owned()
     } else {
@@ -139,10 +139,11 @@ extern "C" fn bodo_fill_menu() {
             rate.as_ptr(),
             remaining.as_ptr(),
             !rows.is_empty(),
-            rows.iter().any(|d| can_pause(d.state)),
+            rows.iter().any(pausable),
         );
     }
     for item in rows {
+        let enabled = pausable(&item);
         let action = match item.state {
             DownloadState::Pausing => "Pausing",
             DownloadState::Finalizing => "Finishing",
@@ -153,7 +154,7 @@ extern "C" fn bodo_fill_menu() {
             CString::new(item.id),
         ) {
             unsafe {
-                bodo_tray_row(title.as_ptr(), id.as_ptr(), can_pause(item.state));
+                bodo_tray_row(title.as_ptr(), id.as_ptr(), enabled);
             }
         }
     }

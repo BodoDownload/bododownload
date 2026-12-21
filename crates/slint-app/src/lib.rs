@@ -1,16 +1,14 @@
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[path = "../../../src-tauri/src/browser_host.rs"]
 mod browser_host;
-pub mod commands;
+mod queue;
+pub use queue::presentation as commands;
 mod conditions;
-mod controller;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop;
 mod file_icons;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-#[path = "../../../src-tauri/src/incoming.rs"]
 mod incoming;
 #[cfg(target_os = "ios")]
 mod ios;
@@ -18,7 +16,6 @@ mod links;
 #[cfg(feature = "production")]
 mod migration;
 #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
-#[path = "../../../src-tauri/src/store_folders.rs"]
 mod store_folders;
 #[cfg(feature = "production")]
 mod updates;
@@ -39,60 +36,18 @@ pub mod projection;
 mod windows;
 slint::include_modules!();
 
-use bododownload_engine::{DownloadState, Engine};
-use slint::{CloseRequestResponse, ComponentHandle};
-use std::{path::PathBuf, time::Duration};
+use bododownload_engine::Engine;
+use slint::ComponentHandle;
+use std::path::PathBuf;
+#[cfg(target_os = "ios")]
+use std::time::Duration;
 
-/// Run production controls against in-memory settings without opening a queue.
 #[cfg(feature = "gallery")]
-pub fn create_gallery() -> Result<Gallery, slint::PlatformError> {
-    let gallery = Gallery::new()?;
-    let session = gallery.global::<Session>();
-    session.set_sample(true);
-    session.set_limit(3);
-    session.set_streams(session.get_connections());
-    session.set_preview_name("Field recordings.zip".into());
-    session.set_detail(Transfer {
-        id: "sample".into(),
-        state: "Completed".into(),
-        title: "Field guide".into(),
-        tail: ".pdf".into(),
-        extension: "PDF".into(),
-        category: "Documents".into(),
-        kind: "Document".into(),
-        size: "8 MB".into(),
-        ..Default::default()
-    });
-    let weak = gallery.as_weak();
-    conditions::connect_editor(&session, move |policy| {
-        if let Some(gallery) = weak.upgrade() {
-            conditions::show_policy(&gallery.global::<Session>(), policy);
-        }
-    });
-    let weak = gallery.as_weak();
-    session.on_act(move |key, value| {
-        if let Some(gallery) = weak.upgrade() {
-            let session = gallery.global::<Session>();
-            match key.as_str() {
-                "menu" => session.invoke_announce("More actions for Field guide.pdf".into(), false),
-                "reveal" => session.invoke_announce("Show in folder · Documents".into(), false),
-                "focus-file" => session.set_focused_file(value),
-                "open" => session.invoke_announce("Open Field guide.pdf".into(), false),
-                "toggle" => {
-                    let mut item = session.get_detail();
-                    item.selected = !item.selected;
-                    session.set_detail(item);
-                }
-                "limit" => session.set_limit(value.parse().unwrap_or(session.get_limit())),
-                "speed" => {
-                    session.set_speed_limit(value.parse().unwrap_or(session.get_speed_limit()))
-                }
-                _ => (),
-            }
-        }
-    });
-    Ok(gallery)
-}
+mod gallery;
+mod lifecycle;
+mod schedule;
+#[cfg(feature = "gallery")]
+pub use gallery::create_gallery;
 
 pub fn create_app(state: PathBuf, downloads: PathBuf) -> Result<App, Box<dyn std::error::Error>> {
     Ok(create_window(state, downloads, false)?.0)
@@ -145,11 +100,11 @@ fn create_window(
     if native && !cfg!(debug_assertions) {
         updates::connect(&app, engine.clone(), &state);
     }
-    conditions::connect(&app, engine.clone(), native);
+    schedule::connect(&app, engine.clone(), native);
     if !native {
         engine.start_queued()?;
     }
-    controller::connect(
+    queue::connect(
         &app,
         engine.clone(),
         downloads.clone(),
@@ -170,104 +125,8 @@ fn create_window(
             eprintln!("Could not create the notification icon: {error}");
         }
     }
-    let weak = app.as_weak();
-    let closing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let quit_engine = engine.clone();
-    app.global::<Session>().on_request_quit(move || {
-        if let Some(app) = weak.upgrade() {
-            let s = app.global::<Session>();
-            if s.get_busy() || s.get_accepting() {
-                return false;
-            }
-            // Quit ends the undo window. Commit confirmed removals before
-            // checkpointing, or the deleted rows would return at next launch.
-            if s.get_undo() && !s.invoke_finish_removal() {
-                return false;
-            }
-        }
-        if closing.swap(true, std::sync::atomic::Ordering::AcqRel) {
-            return false;
-        }
-        // Freeze dispatch before the idle check so a queued transfer cannot
-        // start between the user's Quit and the final installer handoff.
-        quit_engine.suspend_dispatch();
-        if !quit_engine.has_running_transfers() {
-            if slint::quit_event_loop().is_ok() {
-                return true;
-            }
-            closing.store(false, std::sync::atomic::Ordering::Release);
-            quit_engine.resume_dispatch();
-            return false;
-        }
-        let closing = closing.clone();
-        let workers = quit_engine.clone();
-        let weak = weak.clone();
-        tokio::spawn(async move {
-            let result = checkpoint(&workers).await;
-            let _ = weak.upgrade_in_event_loop(move |app| {
-                if !result || slint::quit_event_loop().is_err() {
-                    #[cfg(all(
-                        dev_updater,
-                        feature = "production",
-                        any(windows, target_os = "macos")
-                    ))]
-                    updates::dev::cancel_restart(&app);
-                    closing.store(false, std::sync::atomic::Ordering::Release);
-                    workers.resume_dispatch();
-                    let _ = app.show();
-                    app.global::<Session>().invoke_act(
-                        "error".into(),
-                        "Could not safely stop all downloads. Try closing again.".into(),
-                    );
-                }
-            });
-        });
-        true
-    });
-    let weak = app.as_weak();
-    app.window().on_close_requested(move || {
-        let Some(app) = weak.upgrade() else {
-            return CloseRequestResponse::HideWindow;
-        };
-        let s = app.global::<Session>();
-        #[cfg(target_os = "macos")]
-        if native {
-            return CloseRequestResponse::HideWindow;
-        }
-        #[cfg(windows)]
-        if native && windows::installed() {
-            return CloseRequestResponse::HideWindow;
-        }
-        s.invoke_request_quit();
-        CloseRequestResponse::KeepWindowShown
-    });
+    lifecycle::connect(&app, &engine, native);
     Ok((app, engine))
-}
-
-async fn checkpoint(engine: &Engine) -> bool {
-    let Ok(ids) = engine.checkpoint_before_exit() else {
-        return false;
-    };
-    let wait = async {
-        while engine.has_running_transfers() {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(15), wait)
-        .await
-        .is_ok()
-        && ids.iter().all(|id| match engine.download(id) {
-            Ok(d) => {
-                matches!(
-                    d.state,
-                    DownloadState::Paused | DownloadState::Completed | DownloadState::Canceled
-                ) && d.error.is_none()
-            }
-            Err(bododownload_engine::Error::NotFound | bododownload_engine::Error::Removing) => {
-                true
-            }
-            _ => false,
-        })
 }
 
 #[cfg(all(target_os = "ios", feature = "production"))]
@@ -355,7 +214,8 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
         android::disconnect();
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    app.global::<Session>().invoke_browser("quit".into());
+    app.global::<Session>()
+        .invoke_browser(crate::BrowserAction::Quit);
     #[cfg(all(dev_updater, feature = "production", any(windows, target_os = "macos")))]
     {
         // Merely hiding to the tray never leaves the event loop. Only an

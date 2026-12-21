@@ -6,7 +6,10 @@
 // keyboard actions are never animated. Lists still move, so you can see where a row went.
 import type { TransitionConfig } from 'svelte/transition';
 import { DURATION, EASE } from '$lib/design/tokens';
-import { prefersReducedMotion } from '$lib/format/flow';
+
+export function prefersReducedMotion() {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 /** CSS cubic-bezier as an easing function, solved by Newton's method with a bisection fallback. */
 export function bezier([x1, y1, x2, y2]: readonly [number, number, number, number]): (t: number) => number {

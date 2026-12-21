@@ -1,6 +1,9 @@
 //! Drive the actual drawer and phone pages using the controls' accessible labels.
 #![cfg(debug_assertions)]
-use bododownload_slint::{App, Flow, Interaction, Peer, Section, Session, Setting, Transfer};
+use bododownload_slint::{
+    ActionId, App, Flow, Interaction, NetworkAction, PanelId, Peer, Section, Session, Setting,
+    Transfer, TransferGroup, TransferStatus,
+};
 use i_slint_backend_testing::{
     mock_elapsed_time, AccessibleRole, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -26,18 +29,37 @@ fn settings_controls_and_back_navigation() {
     s.on_act(move |cmd, value| {
         let app = weak.unwrap();
         let s = app.global::<Session>();
-        match cmd.as_str() {
-            "limit" => s.set_limit(value.parse().unwrap()),
-            "speed" => s.set_speed_limit(value.parse().unwrap()),
-            "filter" | "pause-all" | "resume-paused" => (),
-            _ => panic!("Unexpected action {cmd}"),
-        }
-        log.borrow_mut().push((cmd.to_string(), value.to_string()));
+        let action = match cmd {
+            ActionId::Limit => {
+                s.set_limit(value.parse().unwrap());
+                "limit"
+            }
+            ActionId::Speed => {
+                s.set_speed_limit(value.parse().unwrap());
+                "speed"
+            }
+            ActionId::Filter => "filter",
+            ActionId::PauseAll => "pause-all",
+            ActionId::ResumePaused => "resume-paused",
+            _ => panic!("Unexpected action {cmd:?}"),
+        };
+        log.borrow_mut()
+            .push((action.to_owned(), value.to_string()));
     });
+    let network = Rc::new(std::cell::Cell::new(None));
+    let last = network.clone();
+    s.on_network(move |cmd, _| last.set(Some(cmd)));
     let log = actions.clone();
-    s.on_network(move |cmd, _| log.borrow_mut().push(("network".into(), cmd.to_string())));
-    let log = actions.clone();
-    s.on_browser(move |cmd| log.borrow_mut().push(("browser".into(), cmd.to_string())));
+    s.on_browser(move |cmd| {
+        use bododownload_slint::BrowserAction;
+        let action = match cmd {
+            BrowserAction::Extension => "extension",
+            BrowserAction::ExtensionFolder => "extension-folder",
+            BrowserAction::Register => "register",
+            _ => panic!("unexpected browser command {cmd:?}"),
+        };
+        log.borrow_mut().push(("browser".into(), action.to_owned()));
+    });
     app.show().unwrap();
     let frame = |ms| {
         mock_elapsed_time(Duration::from_millis(ms));
@@ -50,7 +72,7 @@ fn settings_controls_and_back_navigation() {
     let center = |label: &str| {
         let control = ElementHandle::find_by_accessible_label(&app, label)
             .next()
-            .unwrap_or_else(|| panic!("Missing {label} on {}", s.get_panel()));
+            .unwrap_or_else(|| panic!("Missing {label} on {:?}", s.get_panel()));
         let origin = control.absolute_position();
         let size = control.size();
         LogicalPosition::new(origin.x + size.width / 2., origin.y + size.height / 2.)
@@ -107,7 +129,7 @@ fn settings_controls_and_back_navigation() {
                 .is_some()
         };
         assert!(queue_visible());
-        s.invoke_show("Settings".into());
+        s.invoke_show(PanelId::Settings);
         frame(0);
         frame(64);
         assert!(queue_visible(), "the queue is exposed during entry");
@@ -123,7 +145,7 @@ fn settings_controls_and_back_navigation() {
         actions.borrow_mut().clear();
         let overview = || {
             assert!(s.get_opened());
-            assert_eq!(s.get_panel(), "Settings");
+            assert_eq!(s.get_panel(), PanelId::Settings);
             assert_eq!(s.get_setting(), Setting::None);
         };
         // The updater is an action inside Settings. A click must neither
@@ -352,13 +374,13 @@ fn settings_controls_and_back_navigation() {
             assert_eq!(actions.borrow().last().unwrap().1, "extension-folder");
             key(Key::Escape.into());
             settle();
-            assert_eq!(s.get_panel(), "Settings");
+            assert_eq!(s.get_panel(), PanelId::Settings);
         }
         click("Devices");
         click("Send and receive");
-        assert_eq!(actions.borrow().last().unwrap().1, "enable");
+        assert_eq!(network.take(), Some(NetworkAction::Enable));
         click("Pair a device");
-        assert_eq!(s.get_panel(), "Pair a device");
+        assert_eq!(s.get_panel(), PanelId::PairDevice);
         s.set_code("example".into());
         s.invoke_dismiss();
         settle();
@@ -379,6 +401,7 @@ fn settings_controls_and_back_navigation() {
     s.set_groups(
         [Section {
             name: "Downloading".into(),
+            group: TransferGroup::Active,
             count: 2,
             ..Default::default()
         }]
@@ -484,16 +507,18 @@ fn settings_controls_and_back_navigation() {
     }
     s.set_detail(Transfer {
         state: "Failed".into(),
+        status: TransferStatus::Failed,
+        primary: ActionId::Retry,
         ..Default::default()
     });
-    s.invoke_show("Details".into());
+    s.invoke_show(PanelId::Details);
     settle();
     center("Retry");
     for (width, mobile) in [(1200., false), (320., true)] {
         s.set_mobile_storage(mobile);
         app.window().set_size(LogicalSize::new(width, 690.));
         s.set_deleting(1);
-        s.invoke_show("Delete downloads?".into());
+        s.invoke_show(PanelId::ConfirmRemoval);
         settle();
         center("Remove");
         let title = "Also delete the files";

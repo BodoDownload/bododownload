@@ -1,3 +1,4 @@
+import { PanelId, NetworkAction } from "actions.slint";
 import { Flow, Icons, Curves, Space, Size, IconSize, TypeScale, Weight, Tracking } from "@flow";
 import { Paint, Radius, Label, Glyph, Action, Pill, Checkable, InputRow, Field } from "@flow";
 import { SheetContent, ChoiceList, Choice, Hint, Reveal, DialogActions } from "@flow";
@@ -42,14 +43,14 @@ export component Devices inherits SheetContent {
             text: !peer.outgoing ? peer.address : peer.problem != "" ? peer.problem : peer.available == "" ?
                 "Checking…" : (peer.mutual ? "Paired both ways" : "Download there") + " · " + peer.available + " free"; }
         Action { x: parent.width - self.width - Space.sm; height: Session.mobile-storage ? Size.touch : Size.action; icon: Icons.trash; label: "Remove " + peer.name; base: Flow.fill;
-            clicked => { Session.removing-peer = peer; Session.show("Remove device?"); } }
+            clicked => { Session.removing-peer = peer; Session.show(PanelId.remove-device); } }
     }
     Action {
         width: parent.width; height: Size.touch; icon: Session.mobile-storage ? Icons.scan : Icons.plus;
         base: Flow.fill; caption: "Pair a device";
         clicked => {
             Session.show-code = false; Session.both-ways = false; Session.allow-copy = false;
-            Session.code = ""; Session.invite = ""; Session.show("Pair a device");
+            Session.code = ""; Session.invite = ""; Session.show(PanelId.pair-device);
         }
     }
     ChoiceList {
@@ -58,7 +59,7 @@ export component Devices inherits SheetContent {
             selected: Session.receiving == receive; divider: i > 0;
             enabled: !Session.network-busy;
             picked => {
-                if (!self.selected) { Session.network(receive ? "enable" : "disable", ""); }
+                if (!self.selected) { Session.network(receive ? NetworkAction.enable : NetworkAction.disable, ""); }
             }
         }
     }
@@ -72,7 +73,7 @@ export component Devices inherits SheetContent {
         Label { x: 28px; y: Space.xs; text: Session.receive-folder == Session.default-dir ? "Save received files by type" : "Save received files to"; font-weight: Weight.strong; width: parent.width - 76px; }
         Label { x: 28px; y: 26px; text: Session.receive-folder; width: parent.width - 76px; font-size: TypeScale.label; color: Flow.t.mute; }
         Action { x: parent.width - self.width - Space.xs; base: Flow.fill; icon: Icons.folder; label: "Choose folder";
-            clicked => { Session.network("folder",""); } }
+            clicked => { Session.network(NetworkAction.folder,""); } }
     }
 }
 
@@ -83,7 +84,7 @@ export component RemovePeer inherits Rectangle {
     actions := DialogActions {
         y: 72px; compact: true; destructive: true; caption: "Remove";
         canceled => { Session.dismiss(); }
-        accepted => { Session.network("remove",Session.removing-peer.id); Session.dismiss(); }
+        accepted => { Session.network(NetworkAction.remove,Session.removing-peer.id); Session.dismiss(); }
     }
 }
 
@@ -100,7 +101,7 @@ export component PairDevice inherits VerticalLayout {
             enabled: !Session.network-busy;
             clicked => {
                 Session.show-code = mode;
-                if (mode) {Session.network("invite","");} else {Session.invite = "";}
+                if (mode) {Session.network(NetworkAction.invite,"");} else {Session.invite = "";}
             }
         }
     }
@@ -119,38 +120,38 @@ export component PairDevice inherits VerticalLayout {
             y: both.height; height: root.scan-height;
             Action { y: 0; width: parent.width; height: Size.large; border-radius: self.height / 2;
                 icon: Icons.scan; caption: "Scan the code"; base: Flow.t.chrome; tint: Flow.t.on-chrome;
-                enabled: !Session.network-busy; clicked => { Session.network("scan",""); } }
+                enabled: !Session.network-busy; clicked => { Session.network(NetworkAction.scan,""); } }
             Label { y: 54px; height: 26px; text: "or paste it"; font-size: TypeScale.label; color: Flow.t.mute; }
         }
         code := InputRow {
             y: both.height + root.scan-height;
             field := Field { min-width: 0px; horizontal-stretch: 1; hint: "BODO1 …"; value <=> Session.code;
-                submitted => { if (!Session.network-busy) { field.commit(); Session.network("pair",Session.code); } } }
+                submitted => { if (!Session.network-busy) { field.commit(); Session.network(NetworkAction.pair,Session.code); } } }
             Action { height: Size.touch; icon: Icons.clipboard; label: "Paste code";
                 base: Flow.fill; clicked => { field.paste-link(); } }
         }
         submit := Pill { y: code.y + code.height + Space.field; width: parent.width; height: Size.touch; base: Flow.t.chrome; tint: Flow.t.on-chrome;
             hoverable: false; caption: Session.network-busy ? "Pairing…" : "Pair device";
             enabled: Session.code != "" && !Session.network-busy;
-            clicked => { field.commit(); Session.network("pair",Session.code); } }
+            clicked => { field.commit(); Session.network(NetworkAction.pair,Session.code); } }
     }
     if Session.show-code: Rectangle {
         height: reuse.y + reuse.height + Space.xs;
         Rectangle { y: 0; width: 238px; height: 238px; background: Paint.qr-paper; border-radius: Radius.dialog;
             if Session.invite != "": Image { width: 224px; height: 224px; source: Session.qr; image-rendering: pixelated; }
             if Session.invite == "": Pill { caption: Session.network-busy ? "Preparing…" : "Try again";
-                enabled: !Session.network-busy; clicked => { Session.network("invite",""); } }
+                enabled: !Session.network-busy; clicked => { Session.network(NetworkAction.invite,""); } }
         }
         Label { y: 243px; x: parent.width / 2 - 108px; height: Size.tile; text: "Expires in " + Session.expires + " s"; font-size: TypeScale.label; }
         Action { y: 243px; x: parent.width / 2 + 68px; icon: Icons.copy; label: "Copy code"; base: Flow.fill;
             enabled: Session.invite != ""; clicked => { Session.copy(Session.invite); } }
         reuse := Toggle { y: 288px; title: "Let it reuse files already here"; on: Session.allow-copy;
             note: "Share matching completed downloads.";
-            change => { Session.allow-copy = !Session.allow-copy; Session.invite = ""; Session.network("invite",""); } }
+            change => { Session.allow-copy = !Session.allow-copy; Session.invite = ""; Session.network(NetworkAction.invite,""); } }
         Timer { running: Session.opened && Session.invite != ""; interval: 1000ms;
             triggered => {
                 Session.expires -= 1;
-                if (Session.expires <= 0) { Session.invite = ""; Session.network("invite",""); }
+                if (Session.expires <= 0) { Session.invite = ""; Session.network(NetworkAction.invite,""); }
             }
         }
     }
@@ -168,7 +169,7 @@ export component SentJobs inherits Reveal {
         Glyph { x: Space.lg; source: Icons.laptop; }
         Label { x: 52px; y: 13px; text: item.title; width: parent.width - 104px; font-weight: Weight.strong; }
         Label { x: 52px; y: 36px; text: item.note; width: parent.width - 104px; font-size: TypeScale.caption; color: Flow.t.secondary; }
-        Action { x: parent.width - self.width - Space.compact; label: "Dismiss"; icon: Icons.close; clicked => { Session.network("hide",item.id); } }
+        Action { x: parent.width - self.width - Space.compact; label: "Dismiss"; icon: Icons.close; clicked => { Session.network(NetworkAction.hide,item.id); } }
     }
-    Timer { running: Session.track-sent && !Session.polling; interval: 2000ms; triggered => { Session.network("poll",""); } }
+    Timer { running: Session.track-sent && !Session.polling; interval: 2000ms; triggered => { Session.network(NetworkAction.poll,""); } }
 }

@@ -1,6 +1,6 @@
 # BodoDownload product and engineering architecture
 
-BodoDownload is a local-first download manager for large files and busy queues. The alpha pairs a Rust transfer engine with Tauri 2, Svelte 5 and TypeScript across desktop, Android and iOS. Bits UI is the production component choice for accessible interactive primitives. The production engine adds parallel HTTP requests when they improve throughput, keeps application-owned transport buffers bounded and reopens a partial file only when it can validate the remote representation. Windows, macOS and Linux are the desktop release targets. Android and iOS share the phone layout and dock. The [iOS build](ios.md) supports background transfers for eligible HTTPS files. The repository alpha is the first implementation slice. The production contracts, budgets and release criteria below define the work that follows it.
+BodoDownload is a local-first download manager for Windows, macOS, Linux, Android and iOS. The installed apps share the Rust engine, Slint screens and [Flow controls](../design/flow/README.md). The engine owns the transfer lifecycle and recovery. Platform adapters handle the filesystem, app lifecycle and native services, including [iOS background transfers](ios.md). See [where to make a change](#where-to-make-a-change) for current code ownership. The release milestones and budgets below describe goals.
 
 ## Product decisions from IDM and ByBodo
 
@@ -8,7 +8,7 @@ Use the familiar IDM workflow: add a URL, see it in a queue, pause or resume it,
 
 BodoVPN and BodoBazi carry their own visual identities within ByBodo. Carry forward the company’s working conventions for BodoDownload: shared UI primitives instead of view-specific controls, one set of product behaviors across platforms, short app copy, pnpm for frontend work, and rendered checks at phone, desktop, and large desktop widths. Build in localization and bidirectional layout support before desktop beta. Keep the prototype English and prepare both English and Persian strings during localization work. The app owns an original visual system for transfer management.
 
-One queue and the actions it needs are the product. Browser handoff is opt-in: the extension offers each download, and the user confirms it in the app. Leave schedulers, custom category trees, multiple queues, media capture, and account sync outside the release plan. A later feature needs a measured user problem before it gets space in the UI.
+The queue stays central. Browser handoff is opt-in and uses a [shared message contract](browser-handoff.md). Download hours, Wi-Fi and power conditions apply to queue scheduling. Paired devices can exchange jobs over the local network.
 
 ## Release sequence
 
@@ -19,25 +19,35 @@ One queue and the actions it needs are the product. Browser handoff is opt-in: t
 | Desktop 1.0 | Stable download and update channels, translated strings infrastructure, accessibility pass, documented OS support, release runbook. | Signed artifact and downgrade-recovery rehearsal, public support matrix with evidence. |
 | Mobile beta | Add from the share sheet, manage the queue, use native background transfer and storage permissions, export completed files. | Signed-device lifecycle and storage tests, with honest capability labels for each OS. |
 
-Release 1.0 centers on direct file URLs and same-origin redirects that pass policy. Media extraction, DRM, torrents, automatic website scraping, third-party account sync and multi-device queues are separate product decisions. Users can use the core with no account or hosted service. The only planned BodoDownload network traffic apart from selected transfers is checking the signed update channel. Crash reporting is opt-in if added. The working product identity is **ByBodo Inc.**, with the app/display name **BodoDownload**. The alpha sets `com.bododownload.client` as its bundle ID. Confirm its availability in the distributor accounts before the first signed release.
+Users can use the core without an account or hosted service. Transfers, optional browser and device handoff, and update channels have separate entry points. See the [release runbook](release.md) for distribution and review policy.
 
-## What the alpha exposes
+## Where to make a change
 
-The repository organizes the download engine in `crates/engine`, the desktop host in `src-tauri` and the interface in `src`. Tauri opens a single primary window and exposes seven commands. The native dialog plugin separately provides access to the platform folder picker.
+| Responsibility | Start here | Check |
+|---|---|---|
+| Queue actions, shortcuts, selection and undo | [Action IDs](../crates/slint-app/ui/actions.slint) and [queue](../crates/slint-app/src/queue) | `pnpm test:feature queue` |
+| Add, review and browser offers | [Link submission](../crates/slint-app/src/links), [native host](../crates/slint-app/src/browser_host.rs) and [extension](../browser/chrome) | `pnpm test:feature links` and `node --test browser/chrome/test/handoff.test.mjs` |
+| Download hours and device conditions | [Editor](../crates/slint-app/ui/schedule.slint), [bindings](../crates/slint-app/src/schedule.rs) and [OS sampling](../crates/slint-app/src/conditions.rs) | `pnpm test:feature schedule` |
+| Settings, appearance and motion | [App screens](../crates/slint-app/ui) and [Flow](../design/flow) | `pnpm test:feature settings` and `pnpm test:feature flow` |
+| HTTP, checkpoints, transfer state and file publication | [Engine](../crates/engine/src) | `cargo test -p bododownload-engine` |
+| Pairing, handoff and progress on other devices | [App integration](../crates/slint-app/src/network) and [LAN protocol](../crates/lan/src) | `cargo test -p bododownload-lan` and Slint library tests |
+| Update eligibility and staging | [Update policy](../crates/update-policy/src), [app updates](../crates/slint-app/src/updates) and [installer](../src-tauri/src/installer.rs) | `cargo test --workspace --locked` |
+| Browser preview with simulated transfers | [Svelte features](../src/features), [shared components](../src/lib/ui) | `pnpm check` and `pnpm build` |
 
-| Alpha command | Contract |
-|---|---|
-| `list_downloads()` | Return the current queue snapshot with status, progress and segment summaries. |
-| `add_download(request)` | Accept `url`, `directory`, optionally `fileName` and `connections`, and return the accepted download. |
-| `pause_download(id)` | Ask the engine to pause the selected transfer. |
-| `resume_download(id)` | Ask the engine to resume the selected transfer. |
-| `cancel_download(id)` | Cancel the selected transfer. |
-| `default_download_directory()` | Resolve the platform Downloads folder. |
-| `show_download(id)` | Ask the platform file manager to reveal a completed file that still exists. |
+### How an action reaches a download
 
-The Rust state enum serializes as `queued`, `preparing`, `downloading`, `pausing`, `paused`, `finalizing`, `completed`, `failed` and `canceled`. The current contract returns human-readable command errors. The history store uses a locked, versioned `queue.json` published through a synced temporary file. SQLite, adaptive policy, packaged update automation and the proposed event contract are later work. Alpha state contains full source URLs, so use public test links until sensitive URL redaction and secure persistence land. The static design preview and browser development mode use simulated downloads.
+1. Bind the row, shortcut or menu to the same `ActionId`. Keep the label and icon in the presentation layer. Use a stable download ID across view changes.
+2. Define eligibility in [queue/actions.rs](../crates/slint-app/src/queue/actions.rs). Presentation and selection counts use this policy. A paused transfer can resume. An expired link needs replacement and cannot join a bulk retry.
+3. [Dispatch](../crates/slint-app/src/queue/dispatch.rs) checks current targets at invocation. An open menu may predate a filter, state change or pending removal. The engine validates the actual transition.
+4. Test each entry point, including mixed selections and stale events. Register new integration targets in [the feature map](../scripts/architecture/features.mjs).
 
-### Android alpha
+### Dependency rules
+
+Run `pnpm lint:architecture` for Cargo boundaries and test coverage by feature. The check includes optional and target-specific dependencies. Engine and update policy are independent of rendering. LAN can use the engine. The Slint app composes those services. The bundle depends on the app and update policy. Keep cross-package Rust imports behind Cargo dependencies. The previous shell lives in [compatibility tests](../src-tauri/tests/compatibility) and runs only in the test suite.
+
+Run `pnpm check` for Flow imports, token usage, accessible controls, typed actions, preview dependency rules, rule tests and Svelte diagnostics. Use `pnpm gallery:flow` to inspect standalone controls and `pnpm gallery:slint` for composed screens. Run `cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked` for the full installed UI suite. Investigate visual diffs before touching baselines.
+
+### Android storage
 
 The Slint ARM64 APK uses the shared Rust engine and stages files privately. On Android 10 and later it reserves a pending MediaStore item in `Download/BodoDownload/<type>`, syncs and checks the copied bytes, then publishes it. Earlier Android versions require storage permission and use exclusive file creation. The app journals the content URI by download ID so a retry can reuse an existing reservation. The private stage is removed after the queue records completion. The viewer receives temporary read access to one file.
 
@@ -50,7 +60,7 @@ pnpm tauri dev
 
 Use `pnpm dev` for the browser UI and mock transport. `cargo test -p bododownload-engine`, `pnpm check`, and `pnpm build` check the current engine and frontend. `pnpm tauri build` builds the platform bundle. Signed production distribution, Linux packaging, and production performance targets require additional verification.
 
-### Local verification
+### Historical alpha measurements
 
 On Apple Silicon macOS, the debug application bundle loaded its embedded UI. A real 48 MiB transfer used four simultaneous HTTP requests. The native folder picker selected a test destination. The app paused at 22 MiB with no final file, was quit and relaunched, recovered the checkpoint, resumed, and displayed 100% completion. The fixture’s SHA-256 matched the finished file and Finder selected it. Four Rust integration tests cover parallel data and duplicate names, pause and resume across a reopened queue, a changed validator, and sequential fallback.
 
@@ -75,7 +85,7 @@ The competitive check uses an optimized BodoDownload probe and the official Mist
 
 ```mermaid
 flowchart LR
-    UI["Svelte view and Bits UI"] --> Host["Tauri command host"]
+    UI["Slint screens and Flow"] --> Host["Typed actions and feature controllers"]
     Host --> Service["Rust queue and scheduler"]
     Service --> HTTP["HTTP transport pool"]
     Service --> Storage["Staging file and finalizer"]
@@ -85,7 +95,7 @@ flowchart LR
     Mobile["Swift or Kotlin lifecycle adapter"] --> Service
 ```
 
-The Rust workspace keeps engine logic in `crates/engine`, the native bridge and window lifecycle in `src-tauri`, and the view in `src`. Feature growth can split the engine into `model`, `http`, `schedule`, `storage` and `journal` modules within the crate. A second binary or crate earns its place when its privilege boundary or release cadence requires it. Tokio owns asynchronous network and scheduling work. A long-lived reqwest client reuses connection pools. A bounded writer performs positioned file operations and checkpoint syncs outside async worker threads. Blocking work uses an explicit bounded worker budget because Tokio’s default blocking pool is intentionally large. Desktop background presentation is a product setting planned for later. A full quit should checkpoint and stop tasks. A separate background process is a later decision. [reqwest client pooling](https://docs.rs/reqwest/latest/reqwest/struct.Client.html), [Tokio blocking work](https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html)
+[Admission](../crates/engine/src/admission.rs) validates new work. [Lifecycle](../crates/engine/src/lifecycle.rs) handles state transitions. [Transfer execution](../crates/engine/src/transfer.rs) coordinates [HTTP](../crates/engine/src/http) and [publication](../crates/engine/src/publication.rs). Keep the writer, validator and resume logic together under HTTP. A transfer becomes available to open only after its contents have been published.
 
 ### HTTP correctness and multi-connection policy
 
@@ -133,11 +143,7 @@ Version the control contract from the Rust host to the UI. Commands need a durab
 
 ## One interface across platforms, with native behavior where it matters
 
-| UI choice | Why it fits | What would change the decision |
-|---|---|---|
-| **Tauri 2 + Svelte 5 + Bits UI** | Rust keeps the engine and app boundary in one toolchain. Familiar HTML controls and Bits UI's headless focus, menu and dialog primitives support an original visual system. System-provided WebViews avoid bundling a browser engine. | A blocking accessibility, smoothness or memory problem across WebView2, WKWebView or WebKitGTK that remains after profiling a representative queue. [WebView matrix](https://v2.tauri.app/reference/webview-versions/), [Bits UI documentation](https://bits-ui.com/docs/introduction) |
-| Flutter + Rust bridge | A strong alternative when a single rendering engine and mobile UI coverage outweigh desktop shell simplicity. Flutter covers the five target systems, and the bridge supports asynchronous Dart/Rust calls. | Compare against the same Mac, Windows and Linux fixtures. Measure startup and process-tree footprint with Rust engine linked. Factor in extra runtime, Dart and generated binding maintenance. [Flutter platforms](https://docs.flutter.dev/reference/supported-platforms), [Flutter architecture](https://docs.flutter.dev/resources/architectural-overview), [Rust bridge](https://cjycode.com/flutter_rust_bridge/) |
-| Slint + Rust | An all-Rust-first alternative with `.slint` UI, desktop and documented mobile targets. | Evaluate screen readers, keyboard navigation, accessible queue/table behavior, native services and real distribution. For proprietary builds choose an appropriate license and plan its attribution or paid terms. [Slint docs](https://docs.slint.dev/latest/docs/slint/guide/getting-started/), [license terms](https://slint.dev/terms-and-conditions) |
+[The native entry point](../src-tauri/src/slint.rs) starts Slint and handles staged desktop installation. The app owns desktop and phone composition, focus, navigation and platform adapters. Flow supplies controls, measurements, color roles, type and motion through `@flow`. Its [catalog](../design/catalog) renders without app state. The browser preview uses Svelte and the same generated design tokens.
 
 Product consistency comes from shared status vocabulary, spacing, color roles, typography, action hierarchy and recovery patterns. Keep native window controls, file pickers, notification permission, accessibility scaling and platform shortcuts. Bundle assets locally. Use a single theme contract with System, Light and Dark settings, a strong focus ring, visible status labels and an optional compact density. Use one UI typeface with tabular numerals for file size, time and speed. The primary accent points to Add download, selected items and active progress. Success, warnings and errors pair color with text and icons. Speed and stream charts are secondary to the task list and have accessible summaries. A finished file remains understandable with reduced motion or forced colors.
 

@@ -3,6 +3,10 @@ description: Check the frontend and Rust workspace before packaging on the same 
 runs:
   using: composite
   steps:
+    - name: Check Cargo layers and native test coverage by feature
+      shell: bash
+      run: pnpm run lint:architecture
+
     - name: Check Flow, ESLint, design rule tests and Svelte types
       if: runner.os == 'Linux'
       shell: bash

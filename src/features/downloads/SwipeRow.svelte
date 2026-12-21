@@ -9,7 +9,7 @@
   // Partial swipe opens to 84 px; past 55 % of the width, or a flick > 0.6 px/ms past 30 %, runs it.
   // Long-press (500 ms) opens the action sheet. Vertical drags scroll. A row can be caught mid-settle.
   import type { Snippet } from 'svelte';
-  import { prefersReducedMotion } from '$lib/format/flow';
+  import { prefersReducedMotion } from '$lib/ui/motion';
   import { DURATION, GESTURE } from '$lib/design/tokens';
   import { swallowNextClick } from '$lib/ui/dragSelect';
 

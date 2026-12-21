@@ -1,6 +1,6 @@
 //! Deterministic integration through the actual input and review callbacks.
 //! Policy is closed throughout this test. No probes or transfers can reach a server.
-use bododownload_slint::{create_app, Session, Setting};
+use bododownload_slint::{create_app, ActionId, PanelId, Session, Setting};
 use slint::{ComponentHandle, Model, Timer, TimerMode};
 use std::time::{Duration, Instant};
 
@@ -87,9 +87,9 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
                 assert_eq!(s.get_setting(), Setting::Review);
                 assert_eq!(s.get_chosen_links(), 20);
                 assert_eq!(s.get_total(), 0);
-                s.invoke_review("toggle".into(), 19);
+                s.invoke_review(bododownload_slint::ReviewAction::Toggle, 19);
                 assert_eq!(s.get_chosen_links(), 19);
-                s.invoke_review("download".into(), 0);
+                s.invoke_review(bododownload_slint::ReviewAction::Download, 0);
                 stage = 1;
             }
             1 if s.get_pending().row_count() == 0 && s.get_total() == 19 => {
@@ -97,10 +97,10 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
                 s.set_link(format!("{first}#fragment").into());
                 s.invoke_quick_add();
                 assert_eq!(s.get_setting(), Setting::Duplicate);
-                s.invoke_review("existing".into(), 0);
-                assert_eq!(s.get_panel(), "Details");
+                s.invoke_review(bododownload_slint::ReviewAction::Existing, 0);
+                assert_eq!(s.get_panel(), PanelId::Details);
                 assert_eq!(s.get_batch_count(), 19);
-                s.invoke_act("select-batch".into(), s.get_detail().id);
+                s.invoke_act(ActionId::SelectBatch, s.get_detail().id);
                 assert_eq!(s.get_chosen(), 19);
                 s.invoke_tab(false);
                 s.set_link(format!("{first}\nhttps://example.invalid/new.pdf").into());
@@ -112,7 +112,7 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
                 s.set_link(first.into());
                 s.invoke_submit();
                 assert_eq!(s.get_setting(), Setting::Duplicate);
-                s.invoke_review("again".into(), 0);
+                s.invoke_review(bododownload_slint::ReviewAction::Again, 0);
                 stage = 2;
             }
             2 if !s.get_busy() && s.get_total() == 20 => {
@@ -135,13 +135,13 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
             4 if !s.get_busy() && s.get_total() == 22 => {
                 let draft = "https://example.invalid/next.pdf";
                 let id = s.get_rows().row_data(0).unwrap().id;
-                s.invoke_act("pause".into(), id.clone());
+                s.invoke_act(ActionId::Pause, id.clone());
                 s.set_link(draft.into());
-                s.invoke_act("fresh".into(), id.clone());
+                s.invoke_act(ActionId::Fresh, id.clone());
                 s.set_replacement_link("https://example.invalid/cancel.pdf".into());
                 s.invoke_dismiss();
                 assert_eq!(s.get_link(), draft);
-                s.invoke_act("fresh".into(), id);
+                s.invoke_act(ActionId::Fresh, id);
                 assert!(s.get_replacement_link().is_empty());
                 s.set_replacement_link("https://example.invalid/replaced.pdf".into());
                 s.invoke_submit();
@@ -155,8 +155,8 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
                 assert_eq!(s.get_link(), "https://example.invalid/next.pdf");
                 let renewed = s.get_detail().id;
                 let id = s.get_rows().iter().find(|d| d.id != renewed).unwrap().id;
-                s.invoke_act("delete".into(), id);
-                s.invoke_act("confirm".into(), "".into());
+                s.invoke_act(ActionId::Delete, id);
+                s.invoke_act(ActionId::Confirm, "".into());
                 assert!(s.get_undo());
                 assert_eq!(s.get_total(), 21);
                 s.set_busy(true);

@@ -1,7 +1,10 @@
+import { BrowserAction } from "actions.slint";
 import { Flow, Icons, Outlines, Space, Size, IconSize, TypeScale, Weight, Tracking } from "@flow";
 import { Paint, Radius, Label, Action, Pill, SheetHandle, SettingsInput, SheetContent, ChoiceList } from "@flow";
 import { SettingsGroup, ChoiceRow, Choice, Hint, SheetLayer, ContentScroll } from "@flow";
-import { Schedule, Handoff, Review } from "automation.slint";
+import { Schedule } from "schedule.slint";
+import { Handoff } from "handoff.slint";
+import { Review } from "review.slint";
 import { Session, Setting } from "state.slint";
 import { ThemePicker } from "themes.slint";
 import { Devices } from "devices.slint";
@@ -172,7 +175,7 @@ component BrowserExtension inherits SheetContent {
         caption: !root.registered ? "Connect" : root.folder ? "Show folder" : Session.extension-store ? "Open Chrome Web Store" : "Get extension";
         trailing-icon: !root.folder; icon: root.folder ? Icons.folder : Icons.external;
         icon-size: root.registered ? IconSize.compact : 0px;
-        clicked => { Session.browser(!root.registered ? "register" : root.folder ? "extension-folder" : "extension"); }
+        clicked => { Session.browser(!root.registered ? BrowserAction.register : root.folder ? BrowserAction.extension-folder : BrowserAction.extension); }
     }
     if root.folder: TextInput { read-only: true; wrap: word-wrap; font-size: TypeScale.label;
         accessible-label: "Extension folder"; color: Flow.t.secondary; text: Session.extension-folder;

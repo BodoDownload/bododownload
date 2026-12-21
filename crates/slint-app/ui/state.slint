@@ -1,20 +1,22 @@
+import { PanelId, PendingAction, NetworkAction, BrowserAction, ReviewAction, ActionId, SelectionPhase, TransferGroup, TransferStatus } from "actions.slint";
 import { Flow, Icons, Interaction } from "@flow";
 
 export struct Transfer {
-    id: string, title: string, tail: string, extension: string, group: string, kind: string, state: string,
+    status: TransferStatus, primary: ActionId,
+    id: string, title: string, tail: string, extension: string, group: TransferGroup, kind: string, state: string,
     received: string, request-mode: string, percent: int, amount: string, size: string, host: string, rate: string,
-    remaining: string, short-remaining: string, error: string, expired: bool, selected: bool,
+    remaining: string, short-remaining: string, error: string, selected: bool,
     finished: string, location: string, category: string, folder: string, url: string, connections: int,
     top: float, phone-top: float, landed: bool, can-advance: bool, has-bytes: bool, scrolled-in: bool,
 }
 
-export struct ProgressSegment { id: string, kind: string, state: string, weight: float, fraction: float }
+export struct ProgressSegment { id: string, kind: string, status: TransferStatus, weight: float, fraction: float }
 
 export struct Section {
-    name: string, count: int, top: float, phone-top: float, selected: bool,
+    group: TransferGroup, name: string, count: int, top: float, phone-top: float, selected: bool,
 }
 export struct Filter { category: string, kind: string, count: int, selected: bool }
-export struct Command { key: string, label: string, shortcut: string }
+export struct Command { key: ActionId, target: string, label: string, shortcut: string }
 export struct Candidate { title: string, note: string, checked: bool }
 export struct Pending {id: string, url: string, host: string, error: string, directory: string, exact: bool, streams: int, batch: string, allow-copy: bool}
 export struct Peer { id: string, name: string, address: string, outgoing: bool, phone: bool, mutual: bool, available: string, problem: string }
@@ -41,12 +43,12 @@ export global Session {
     in-out property <string> preview-kind;
     in-out property <string> preview-note;
     in-out property <string> probed-link;
-    callback pending-action(string,string);
+    callback pending-action(PendingAction,string);
     callback check-link(bool);
     // True when shutdown was accepted and checkpointing can proceed.
     callback request-quit() -> bool;
     callback finish-removal() -> bool;
-    callback browser(string);
+    callback browser(BrowserAction);
     in-out property <bool> compact;
     in-out property <bool> more-options;
     pure callback category-for(string, string) -> string;
@@ -105,7 +107,7 @@ export global Session {
     in-out property <string> target;
     in-out property <string> target-name;
     in-out property <string> request-id;
-    callback network(string,string);
+    callback network(NetworkAction,string);
     callback new-id() -> string;
     callback copy(string);
     in-out property <[Command]> commands;
@@ -116,7 +118,7 @@ export global Session {
         root.menu-anchor-width = anchor-width;
         root.menu-x = x;
         root.menu-y = y;
-        root.act("menu", id);
+        root.act(ActionId.menu, id);
     }
     in-out property <[Transfer]> rows;
     in-out property <[ProgressSegment]> bars;
@@ -133,18 +135,18 @@ export global Session {
     in-out property <int> chosen;
     in-out property <string> focused-file;
     in-out property <string> folder-view;
-    public pure function row-action(e: PointerEvent, item: Transfer) -> string {
-        if (e.modifiers.shift) { return "range"; }
-        if (e.modifiers.control || e.modifiers.meta || root.chosen > 0) { return "toggle"; }
-        if (item.state != "Completed") { return "details"; }
-        return root.mobile-storage ? "open" : "focus-file";
+    public pure function row-action(e: PointerEvent, item: Transfer) -> ActionId {
+        if (e.modifiers.shift) { return ActionId.range; }
+        if (e.modifiers.control || e.modifiers.meta || root.chosen > 0) { return ActionId.toggle; }
+        if (item.status != TransferStatus.completed) { return ActionId.details; }
+        return root.mobile-storage ? ActionId.open : ActionId.focus-file;
     }
     in-out property <bool> selected-pause;
     in-out property <bool> selected-resume;
     in-out property <bool> pausable;
     in-out property <bool> resumable;
-    out property <string> bulk-action: root.pausable ? "pause-all" : root.resumable ? "resume-paused" : "";
-    out property <bool> has-bulk-action: root.bulk-action != "";
+    out property <ActionId> bulk-action: root.pausable ? ActionId.pause-all : root.resumable ? ActionId.resume-paused : ActionId.none;
+    out property <bool> has-bulk-action: root.bulk-action != ActionId.none;
     // A removed button receives no hover-exit event. Clear its old tooltip
     // when the queue switches actions or finishes.
     changed bulk-action => { Interaction.tooltip = ""; }
@@ -187,7 +189,7 @@ export global Session {
     public function clear-notice() {
         root.notice = { id: root.notice.id, message: "", undo: false, in-panel: false };
     }
-    in-out property <string> panel;
+    in-out property <PanelId> panel;
     in-out property <Setting> setting;
     // Only stage a complete, valid number. Escape and presets discard the draft.
     in-out property <float> setting-draft: -1;
@@ -199,8 +201,8 @@ export global Session {
     public function choose-number(n: float) {
         let kind = root.setting;
         root.cancel-setting();
-        if (kind == Setting.downloads && n != root.limit) { root.act("limit", n); }
-        if (kind == Setting.speed && n != root.speed-limit) { root.act("speed", n); }
+        if (kind == Setting.downloads && n != root.limit) { root.act(ActionId.limit, n); }
+        if (kind == Setting.speed && n != root.speed-limit) { root.act(ActionId.speed, n); }
         if (kind == Setting.file-connections) { root.streams = round(n); }
         if (kind == Setting.connections && n != root.connections) {
             root.connections = round(n);
@@ -224,7 +226,8 @@ export global Session {
     in-out property <bool> additive;
     in-out property <string> paint-id;
     in-out property <string> swiped;
-    callback select-box(string,float,float,bool,string);
+    callback select-group(TransferGroup);
+    callback select-box(SelectionPhase,float,float,bool,string);
     public function start-drag(x: length, y: length, add: bool, id: string) {
         root.start-x = x;
         root.start-y = y - root.row-origin;
@@ -235,7 +238,7 @@ export global Session {
         root.tracking = true;
         root.dragging = id != "";
         Interaction.tooltip = "";
-        root.select-box("begin", 0, 0, add, id);
+        root.select-box(SelectionPhase.begin, 0, 0, add, id);
         if (root.dragging) { root.drag-to(x,y); }
     }
     public function drag-to(x: length, y: length) {
@@ -247,14 +250,14 @@ export global Session {
         }
         if (root.dragging) {
             if (root.paint-id == "" && (min(x, root.start-x) >= root.row-right || max(x, root.start-x) <= root.row-left)) {
-                root.select-box("move", -1, -1, root.additive, "");
+                root.select-box(SelectionPhase.move, -1, -1, root.additive, "");
             } else {
-                root.select-box("move", root.start-y / 1px, (y - root.row-origin) / 1px, root.additive, root.paint-id);
+                root.select-box(SelectionPhase.move, root.start-y / 1px, (y - root.row-origin) / 1px, root.additive, root.paint-id);
             }
         }
     }
     public function end-drag(cancel: bool) {
-        if (root.tracking) { root.select-box(cancel ? "cancel" : "end",0,0,false,""); }
+        if (root.tracking) { root.select-box(cancel ? SelectionPhase.cancel : SelectionPhase.end,0,0,false,""); }
         root.tracking = false;
         root.dragging = false;
     }
@@ -268,7 +271,7 @@ export global Session {
             root.end-drag(e.kind == PointerEventKind.cancel);
         }
     }
-    callback act(string, string);
+    callback act(ActionId, string);
     callback submit();
     callback settings-changed();
     in-out property <string> hours-start;
@@ -282,12 +285,12 @@ export global Session {
     in-out property <int> batch-count;
     in-out property <int> chosen-links;
     in-out property <string> duplicate-action;
-    callback review(string,int);
-    public function show(view: string) {
+    callback review(ReviewAction,int);
+    public function show(view: PanelId) {
         root.cancel-setting();
-        if (view == "Settings" && !root.sample) {
-            if (root.auto-register) { root.browser("register"); }
-            root.network("refresh","");
+        if (view == PanelId.settings && !root.sample) {
+            if (root.auto-register) { root.browser(BrowserAction.register); }
+            root.network(NetworkAction.refresh,"");
         }
         root.panel = view;
         root.opened = true;
@@ -299,9 +302,9 @@ export global Session {
             return;
         }
         if (root.busy) { return; }
-        if (root.panel == "Pair a device" || root.panel == "Remove device?") {
+        if (root.panel == PanelId.pair-device || root.panel == PanelId.remove-device) {
             root.invite = ""; root.show-code = false; root.code = "";
-            root.panel = "Settings";
+            root.panel = PanelId.settings;
             root.setting = Setting.devices;
             Interaction.tooltip = "";
             return;
@@ -316,7 +319,7 @@ export global Session {
     }
     public function tab(ready: bool) {
         root.ready = ready;
-        root.act("tab", "");
+        root.act(ActionId.tab, "");
     }
     public function options() {
         root.target = "";
@@ -326,16 +329,16 @@ export global Session {
         root.destination = root.default-dir;
         root.streams = root.connections;
         root.filename = "";
-        root.show("New download");
+        root.show(PanelId.new-download);
         root.check-link(false);
     }
     public function quick-add() {
-        root.pending-action("add","");
+        root.pending-action(PendingAction.add,"");
     }
     public function order(field: string) {
         root.descending = field == root.sort ? !root.descending : false;
         root.sort = field;
-        root.act("filter", "");
+        root.act(ActionId.filter, "");
     }
     public pure function kind-color(kind: string) -> color {
         return kind == "Video" ? Flow.t.k-video : (kind == "Disk image" || kind == "App") ? Flow.t.k-disk :

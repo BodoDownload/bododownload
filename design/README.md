@@ -11,7 +11,14 @@ BodoDownload ships one Slint interface on macOS, Windows, Linux, Android and iOS
 
 [Flow](flow/index.slint) is a Slint component library. The [build script](../crates/slint-app/build.rs) registers one public entry point using [Slint library paths](https://docs.rs/slint-build/1.19.1/slint_build/struct.CompilerConfiguration.html#method.with_library_paths). Import controls and design tokens from `"@flow"`. Screens supply content, state and callbacks. The library has no dependency on the download engine or `Session`.
 
-After [setting up the native build](../crates/slint-app/README.md#run-locally), run `pnpm gallery:slint` from the repository root. The gallery uses the shipping Slint controls and in-memory settings. Resize through the phone breakpoint, edit a time, try the completed file’s buttons, open a setting and change themes. Downloads and device networking stay disconnected. The gallery is a separate Cargo feature.
+After [setting up the native build](../crates/slint-app/README.md#run-locally), choose a preview from the repository root. Both use the shipping controls and run without downloads or device networking. The `gallery` Cargo feature keeps both windows out of packaged builds.
+
+| Command | What to inspect |
+| --- | --- |
+| `pnpm gallery:flow` | [Flow component catalog](catalog/catalog.slint). Edit a long label, tab through the time fields, disable primary actions, cycle through themes and resize to phone width. The catalog imports only `@flow` and keeps all state in the window. |
+| `pnpm gallery:slint` | [Application gallery](../crates/slint-app/ui/gallery.slint). Try a completed file's actions, download options and real settings sheets with in-memory settings. |
+
+[Flow usage examples](flow/README.md) show where to put layout rules and how to check a new variant.
 
 | Where | Responsibility |
 | --- | --- |
@@ -58,7 +65,7 @@ Use `Space` for gaps and padding, `Size` for hit areas, `IconSize` for glyphs, `
 
 ### Reviewing changes
 
-Run `pnpm lint` for the full source checks. `pnpm lint:flow` checks [native layout and import rules](../scripts/design/slint.mjs), design literals, generated assets and [theme contrast](../scripts/design/themes.mjs). For normal text the threshold is [4.5 to 1](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html). The test covers ink, muted and error text on the base wall, gradient stops, surfaces and sheets, plus text on accent fills. It composites transparent surfaces over each tested backdrop. Check artwork and animated or overlapping layers visually.
+Run `pnpm lint` for the full source checks. `pnpm lint:flow` checks [native layout and import rules](../scripts/design/slint.mjs), design literals, generated assets and [theme contrast](../scripts/design/themes.mjs). The [Slint source check](../scripts/design/slint-symbols.mjs) follows component inheritance through sibling imports, aliases and re-exports. A derived field still belongs to the same layout contract. For normal text the threshold is [4.5 to 1](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html). The test covers ink, muted and error text on the base wall, gradient stops, surfaces and sheets, plus text on accent fills. It composites transparent surfaces over each tested backdrop. Check artwork and animated or overlapping layers visually.
 
 `pnpm lint:web` runs [ESLint](../eslint.config.mjs) on the preview, browser extension, Vite configuration, build scripts and native examples written in JavaScript. It checks shared imports, typed promises, browser and Node globals, and Svelte controls. The marketing site is a separate workspace.
 

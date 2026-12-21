@@ -1,5 +1,5 @@
 use crate::{projection, App, Session};
-use bododownload_engine::{DownloadState, Engine};
+use bododownload_engine::Engine;
 use slint::ComponentHandle;
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
@@ -60,10 +60,10 @@ pub fn connect(app: &App, engine: &Engine) -> Result<(), Box<dyn std::error::Err
                         app.invoke_paste_link();
                     }
                 }
-                "pause-all" => s.invoke_act("pause-all".into(), "".into()),
+                "pause-all" => s.invoke_act(crate::ActionId::PauseAll, "".into()),
                 _ => {
                     if let Some(job) = id.strip_prefix("pause:") {
-                        s.invoke_act("pause".into(), job.into())
+                        s.invoke_act(crate::ActionId::Pause, job.into())
                     }
                 }
             }
@@ -112,7 +112,7 @@ pub fn refresh(engine: &Engine) {
                 (
                     d.id.clone(),
                     d.file_name.clone(),
-                    !matches!(d.state, DownloadState::Pausing | DownloadState::Finalizing),
+                    crate::queue::actions::pausable(d),
                 )
             })
             .collect();

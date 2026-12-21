@@ -1,6 +1,8 @@
 //! Desktop context menus must leave the opening pointer outside every action.
 #![cfg(debug_assertions)]
-use bododownload_slint::{commands, App, Flow, Session, Transfer};
+use bododownload_slint::{
+    commands, ActionId, App, Flow, PanelId, Session, Transfer, TransferGroup, TransferStatus,
+};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -10,7 +12,7 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 fn check_menu(app: &App, pointer: LogicalPosition, viewport: LogicalSize) -> LogicalPosition {
     let s = app.global::<Session>();
-    assert!(s.get_opened() && s.get_panel() == "Actions");
+    assert!(s.get_opened() && s.get_panel() == PanelId::Actions);
     let menu = ElementHandle::find_by_element_id(app, "Commands::menu")
         .next()
         .expect("visible popover");
@@ -46,7 +48,7 @@ fn check_menu(app: &App, pointer: LogicalPosition, viewport: LogicalSize) -> Log
             "{} outside the menu at {pointer:?}",
             command.label
         );
-        if command.key == "delete" {
+        if matches!(command.key, ActionId::Delete | ActionId::DeleteSelected) {
             delete = Some(LogicalPosition::new(
                 p.x + b.width / 2.,
                 p.y + b.height / 2.,
@@ -74,7 +76,7 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
     let log = actions.clone();
     let weak = app.as_weak();
     s.on_act(move |key, id| {
-        if key == "menu" {
+        if key == ActionId::Menu {
             let app = weak.unwrap();
             let s = app.global::<Session>();
             let rows: Vec<_> = s.get_rows().iter().collect();
@@ -91,9 +93,9 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
                 .into(),
             );
             s.set_detail(item.clone());
-            s.invoke_show("Actions".into());
+            s.invoke_show(PanelId::Actions);
         } else {
-            log.borrow_mut().push((key.to_string(), id.to_string()));
+            log.borrow_mut().push((key, id.to_string()));
         }
     });
     app.show().unwrap();
@@ -123,7 +125,9 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
             title: name.into(),
             tail: ".pdf".into(),
             state: "Completed".into(),
-            group: "Recently done".into(),
+            status: TransferStatus::Completed,
+            primary: ActionId::Open,
+            group: TransferGroup::Recent,
             selected: bulk,
             top: if name == "Guide" { 0. } else { 80. },
             ..Default::default()
@@ -142,8 +146,12 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
             assert!(actions.borrow().is_empty());
             // A deliberate click requests the existing confirmation.
             click(delete, PointerEventButton::Left);
-            let target = if bulk { "" } else { "Guide" };
-            assert_eq!(actions.take(), [("delete".to_owned(), target.to_owned())]);
+            let (delete, target) = if bulk {
+                (ActionId::DeleteSelected, "")
+            } else {
+                (ActionId::Delete, "Guide")
+            };
+            assert_eq!(actions.take(), [(delete, target.to_owned())]);
             assert!(!s.get_opened());
         }
         // The shortcut should request the same confirmation as a click, even
@@ -171,8 +179,12 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
             settle();
             assert!(actions.borrow().is_empty() && s.get_opened());
             press(key);
-            let target = if bulk { "" } else { "Map" };
-            assert_eq!(actions.take(), [("delete".to_owned(), target.to_owned())]);
+            let (delete, target) = if bulk {
+                (ActionId::DeleteSelected, "")
+            } else {
+                (ActionId::Delete, "Map")
+            };
+            assert_eq!(actions.take(), [(delete, target.to_owned())]);
             assert!(!s.get_opened());
             settle();
         }
@@ -214,6 +226,17 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
     assert!(!s.get_opened() && actions.borrow().is_empty());
     settle();
 
+    // The phone menu targets one file even when both files are selected.
+    // Expanding the window must not broaden the keyboard shortcut's scope.
+    assert_eq!(s.get_chosen(), 2);
+    s.invoke_menu("Guide".into(), 150., 300., 0.);
+    settle();
+    app.window().set_size(LogicalSize::new(1100., 780.));
+    settle();
+    press(Key::Delete);
+    assert_eq!(actions.take(), [(ActionId::Delete, "Guide".to_owned())]);
+    settle();
+
     // Check an actual row after scrolling at 150% desktop display scaling.
     let desktop = LogicalSize::new(1000., 720.);
     app.window()
@@ -232,7 +255,9 @@ fn right_click_keeps_delete_away_from_pointer_even_when_menu_flips() {
             title: format!("Document {i}").into(),
             tail: ".pdf".into(),
             state: "Completed".into(),
-            group: "Recently done".into(),
+            status: TransferStatus::Completed,
+            primary: ActionId::Open,
+            group: TransferGroup::Recent,
             top: i as f32 * 64.,
             ..Default::default()
         })

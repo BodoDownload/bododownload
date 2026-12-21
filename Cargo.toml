@@ -1,5 +1,5 @@
 [workspace]
 exclude = ["crates/slint-app"]
-members = ["crates/engine", "crates/lan", "crates/windows-native", "src-tauri"]
+members = ["crates/engine", "crates/lan", "crates/update-policy", "crates/windows-native", "src-tauri"]
 resolver = "2"
 default-members = ["crates/engine"]

@@ -196,15 +196,7 @@ pub async fn save_peer_copy(
         check_space(&directory, reserve_bytes, batch.len() as u64)?;
         output.write_all(&batch).await?;
     }
-    output.sync_all().await?;
-    drop(output);
-    staging.persist_noclobber(&destination).map_err(|error| {
-        if error.error.kind() == io::ErrorKind::AlreadyExists {
-            LanError::Engine(EngineError::NameCollision)
-        } else {
-            LanError::Io(error.error)
-        }
-    })?;
+    publish_copy(staging, output, &destination).await?;
     #[cfg(unix)]
     tokio::fs::File::open(&directory).await?.sync_all().await?;
 
@@ -213,6 +205,26 @@ pub async fn save_peer_copy(
         size_bytes: copy.size_bytes,
         sha256: expected,
     })
+}
+
+async fn publish_copy(
+    staging: tempfile::TempPath,
+    mut output: File,
+    destination: &Path,
+) -> Result<(), LanError> {
+    // Tokio can defer the final write error until flush. A successful fsync
+    // alone does not establish that the last batch reached the file.
+    output.flush().await?;
+    output.sync_all().await?;
+    drop(output);
+    staging.persist_noclobber(destination).map_err(|error| {
+        if error.error.kind() == io::ErrorKind::AlreadyExists {
+            LanError::Engine(EngineError::NameCollision)
+        } else {
+            LanError::Io(error.error)
+        }
+    })?;
+    Ok(())
 }
 
 fn verified_digest(digest: &str) -> Result<String, LanError> {
@@ -244,4 +256,26 @@ fn check_space(directory: &Path, reserve: u64, required: u64) -> Result<(), LanE
         .into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_deferred_write_error_never_publishes_a_peer_copy() {
+        let directory = tempfile::tempdir().unwrap();
+        let staging = tempfile::NamedTempFile::new_in(directory.path())
+            .unwrap()
+            .into_temp_path();
+        let destination = directory.path().join("copy.zip");
+        // Queue the last batch on a read-only descriptor. Tokio accepts the
+        // bytes into its buffer before the OS reports the failed write.
+        let mut output = File::open(&staging).await.unwrap();
+        output.write_all(b"last batch").await.unwrap();
+        let result = publish_copy(staging, output, &destination).await;
+        assert!(matches!(result, Err(LanError::Io(_))));
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
 }

@@ -1,7 +1,5 @@
-use crate::{Filter, ProgressSegment, Section, Transfer};
-use bododownload_engine::{
-    file_category, Download, DownloadErrorCode, DownloadState as State, Settings,
-};
+use crate::{queue::actions, ActionId, Filter, ProgressSegment, Section, Transfer, TransferGroup};
+use bododownload_engine::{file_category, Download, DownloadState as State, Settings};
 use chrono::{DateTime, Local};
 use std::collections::{BTreeMap, HashSet};
 
@@ -9,21 +7,15 @@ pub(crate) mod metrics {
     include!(concat!(env!("OUT_DIR"), "/list_metrics.rs"));
 }
 
-pub const GROUPS: [&str; 5] = [
-    "Downloading",
-    "Needs you",
-    "Paused",
-    "Up next",
-    "Recently done",
-];
-
-pub fn group(state: State) -> usize {
+pub fn group(state: State) -> TransferGroup {
     match state {
-        State::Failed => 1,
-        State::Paused => 2,
-        State::Queued => 3,
-        State::Completed | State::Canceled => 4,
-        _ => 0,
+        State::Failed => TransferGroup::Failed,
+        State::Paused => TransferGroup::Paused,
+        State::Queued => TransferGroup::Queued,
+        State::Completed | State::Canceled => TransferGroup::Recent,
+        State::Preparing | State::Downloading | State::Pausing | State::Finalizing => {
+            TransferGroup::Active
+        }
     }
 }
 
@@ -125,10 +117,6 @@ fn host(d: &Download) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn needs_fresh_link(d: &Download) -> bool {
-    d.state == State::Failed && d.error_code == Some(DownloadErrorCode::LinkRefreshRequired)
-}
-
 pub fn transfer(d: &Download, selected: bool) -> Transfer {
     transfer_at(
         d,
@@ -169,7 +157,7 @@ fn transfer_at(
         })
     };
     let error = d.error.as_deref().unwrap_or("The download stopped.");
-    let expired = needs_fresh_link(d);
+    let primary = actions::primary(d);
     let remaining = if d.speed_bps > 0 && d.total_bytes.is_some() {
         eta(left(d) as f64 / d.speed_bps as f64)
     } else {
@@ -218,9 +206,10 @@ fn transfer_at(
         tail: tail.into(),
         extension: extension(&d.file_name).to_ascii_uppercase().into(),
         state: format!("{:?}", d.state).into(),
-        group: GROUPS[group(d.state)].into(),
-        expired,
-        error: if expired {
+        group: group(d.state),
+        status: d.state.into(),
+        primary,
+        error: if primary == ActionId::Fresh {
             "Link expired. Paste a fresh one."
         } else {
             error
@@ -329,36 +318,47 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
     let today = Local::now().date_naive();
     let mut page = Page::default();
     let mut recent_count = 0;
-    let mut groups: [Vec<&Download>; 5] = Default::default();
+    let mut active = Vec::new();
+    let mut failed = Vec::new();
+    let mut paused = Vec::new();
+    let mut queued = Vec::new();
+    let mut recent: Vec<&Download> = Vec::new();
     let mut counts = BTreeMap::new();
     let (mut pending, mut unfinished) = (0u64, 0u64);
     for d in items {
-        let index = group(d.state);
-        if index == 4 && !view.ready {
-            // Only three entries appear under Recently done. Keep those three
-            // in stable chronological order without sorting the whole history.
-            recent_count += 1;
-            let recent = &mut groups[4];
-            let rank = recent.partition_point(|row| row.completed_at_ms >= d.completed_at_ms);
-            if rank < 3 {
-                recent.insert(rank, d);
-                recent.truncate(3);
+        let section = group(d.state);
+        let action = actions::primary(d);
+        page.can_pause |= actions::accepts(ActionId::PauseAll, action);
+        page.can_resume |= actions::accepts(ActionId::ResumePaused, action);
+        match section {
+            TransferGroup::Active => active.push(d),
+            TransferGroup::Failed => failed.push(d),
+            TransferGroup::Paused => paused.push(d),
+            TransferGroup::Queued => queued.push(d),
+            TransferGroup::Recent if view.ready => recent.push(d),
+            TransferGroup::Recent => {
+                // Only three entries appear under Recently done. Keep those three
+                // in stable chronological order without sorting the whole history.
+                recent_count += 1;
+                let rank = recent.partition_point(|row| row.completed_at_ms >= d.completed_at_ms);
+                if rank < 3 {
+                    recent.insert(rank, d);
+                    recent.truncate(3);
+                }
             }
-        } else {
-            groups[index].push(d);
         }
-        if index == 0 {
+        if section == TransferGroup::Active {
             page.speed = page.speed.saturating_add(d.speed_bps);
         }
-        if index == 0 || index == 3 {
+        if matches!(section, TransferGroup::Active | TransferGroup::Queued) {
             pending = pending.saturating_add(left(d));
         }
-        if index != 4 {
+        if section != TransferGroup::Recent {
             unfinished = unfinished.saturating_add(left(d));
             page.bars.push(ProgressSegment {
                 id: d.id.as_str().into(),
                 kind: kind(&d.file_name).into(),
-                state: format!("{:?}", d.state).into(),
+                status: d.state.into(),
                 weight: (d.total_bytes.unwrap_or_default() as f32 / 1e8).max(8.),
                 fraction: d
                     .total_bytes
@@ -373,9 +373,10 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
                 .saturating_add(d.total_bytes.unwrap_or(d.bytes_written));
         }
     }
-    page.active = groups[0].len() as i32;
-    page.can_pause = page.active > 0 || !groups[3].is_empty();
-    page.can_resume = !groups[2].is_empty();
+    page.active = active.len() as i32;
+    // Preserve the toolbar slot while pausing/finalizing. The command
+    // still skips those transitional rows when resolving its targets.
+    page.can_pause |= page.active > 0;
     page.rate = rate(page.speed);
     if pending > 0 || page.active > 0 {
         page.left = units(pending);
@@ -403,13 +404,13 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
         (number, em)
     } else if page.active > 0 {
         ("…".into(), 1.)
-    } else if !groups[1].is_empty() {
+    } else if !failed.is_empty() {
         ("Needs you".into(), 4.63)
-    } else if !groups[2].is_empty() {
+    } else if !paused.is_empty() {
         ("Paused".into(), 3.28)
-    } else if !groups[3].is_empty() && settings.queue_held {
+    } else if !queued.is_empty() && settings.queue_held {
         ("Held".into(), 2.03)
-    } else if !groups[3].is_empty() {
+    } else if !queued.is_empty() {
         ("Up next".into(), 3.37)
     } else if page.complete > 0 {
         ("All here".into(), 3.28)
@@ -423,7 +424,7 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
         let needle = view.query.trim().to_lowercase();
         // Derive sort and search keys once per candidate. In particular, a
         // host sort must never reparse URLs in the comparison function.
-        let mut done = groups[4]
+        let mut done = recent
             .iter()
             .copied()
             .filter_map(|item| {
@@ -501,21 +502,35 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
         return page;
     }
 
-    for (i, entries) in groups.iter().enumerate().filter(|(_, g)| !g.is_empty()) {
-        let count = if i == 4 { recent_count } else { entries.len() };
+    for (group, name, entries) in [
+        (TransferGroup::Active, "Downloading", active),
+        (TransferGroup::Failed, "Needs you", failed),
+        (TransferGroup::Paused, "Paused", paused),
+        (TransferGroup::Queued, "Up next", queued),
+        (TransferGroup::Recent, "Recently done", recent),
+    ] {
+        if entries.is_empty() {
+            continue;
+        }
+        let count = if group == TransferGroup::Recent {
+            recent_count
+        } else {
+            entries.len()
+        };
         if !page.sections.is_empty() {
             page.height += metrics::SECTION_GAP;
             page.phone_height += metrics::PHONE_SECTION_GAP;
         }
         page.sections.push(Section {
-            name: GROUPS[i].into(),
+            group,
+            name: name.into(),
             count: count as i32,
             selected: entries.iter().all(|d| view.selected.contains(&d.id)),
             top: page.height,
             phone_top: page.phone_height,
         });
         let header = metrics::HEADER_GAP
-            + if i == 0 || i == 3 {
+            + if matches!(group, TransferGroup::Active | TransferGroup::Queued) {
                 metrics::ACTION
             } else {
                 metrics::CHIP

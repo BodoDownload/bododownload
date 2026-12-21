@@ -6,6 +6,7 @@
 // Rows are found by `data-download-id`. The box is drawn fixed to the window so no parent clips it,
 // and the page scrolls on its own while the pointer rests near the top or bottom edge.
 import type { Action } from 'svelte/action';
+import { rangeOf } from './selection';
 import { GESTURE } from '$lib/design/tokens';
 
 export type DragSelectOptions = {
@@ -28,13 +29,6 @@ export function rowsInBox(rows: readonly { id: string; rect: Rect }[], box: Rect
   return rows
     .filter(({ rect }) => rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top)
     .map(({ id }) => id);
-}
-
-/** The ids from `from` to `to` (inclusive, either direction) in list order. Exported for tests. */
-export function rangeOf(order: readonly string[], from: string, to: string): string[] {
-  const a = order.indexOf(from), b = order.indexOf(to);
-  if (a < 0 || b < 0) return [];
-  return order.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
 
 function scroller(): Element {

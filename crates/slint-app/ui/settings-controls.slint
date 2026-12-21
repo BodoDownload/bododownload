@@ -1,4 +1,5 @@
-import { Flow, Outlines, Space, Size, Radius, NavigationRow } from "@flow";
+import { ActionId } from "actions.slint";
+import { Flow, Outlines, Space, Size, Radius, NavigationRow, Label, Weight, TypeScale } from "@flow";
 import { Session, Setting } from "state.slint";
 
 export global SettingsStyle {
@@ -54,7 +55,7 @@ export global ReadyOrder {
         Session.sort = i < 2 ? "Finished" : i < 4 ? "Name" : "Size";
         Session.descending = i == 0 || i == 3 || i == 4;
         Session.cancel-setting();
-        Session.act("filter", "");
+        Session.act(ActionId.filter, "");
     }
 }
 
@@ -62,4 +63,12 @@ export component FileConnections inherits PickerRow {
     kind: file-connections;
     icon: Outlines.streams;
     value: Session.streams;
+}
+
+export component Summary inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    x: SettingsStyle.inset; height: Size.compact;
+    Label { x: 0; y: 0; height: 21px; width: parent.width; text: root.title; font-weight: Weight.strong; font-size: TypeScale.control; }
+    Label { x: 0; y: 21px; height: 18px; width: parent.width; text: root.note; color: Flow.t.secondary; font-size: TypeScale.meta; }
 }

@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setImmediate as flush } from 'node:timers/promises';
 import test from 'node:test';
-import { ENABLED_KEY, registerHandoff, registerLinkMenu } from '../handoff.mjs';
+import { ENABLED_KEY, probeHost, registerHandoff, registerLinkMenu } from '../handoff.mjs';
+
+// Rust's browser host consumes the same requests and emits these replies.
+const messages = JSON.parse(await readFile(new URL('native-messages.json', import.meta.url), 'utf8'));
 
 const item = {
   id: 12,
@@ -67,7 +70,7 @@ function fixture({ enabled = true, hold, legacyHold, running = false, fields, on
   const alarms = event();
   const native = {
     connectNative(host) {
-      assert.equal(host, 'com.bybodo.bododownload');
+      assert.equal(host, messages.host);
       const port = {
         onMessage: event(),
         onDisconnect: event(),
@@ -150,6 +153,69 @@ function fixture({ enabled = true, hold, legacyHold, running = false, fields, on
     },
   };
 }
+
+test('the popup accepts only a ready reply to its native probe', async () => {
+  const run = fixture();
+  run.native.probeResult = messages.probe.reply.status;
+  assert.equal(await probeHost(run.chrome), true);
+  assert.deepEqual(run.calls, [messages.probe.request]);
+  for (const { reply } of messages.decisions) {
+    run.native.probeResult = reply.status;
+    assert.equal(await probeHost(run.chrome), false);
+  }
+});
+
+test('capture and menu offers use the same wire format, upgrading legacy deadlines', async () => {
+  for (const { request, deadlineMs } of messages.offers) {
+    const expected = { ...request };
+    if (deadlineMs !== null) {
+      assert.equal(request.untilDecided, undefined);
+      delete expected.expiresAtMs;
+      expected.untilDecided = true;
+    }
+    if (request.captured) {
+      const run = fixture({ fields: {
+        url: request.url, filename: request.fileName && '/Downloads/' + request.fileName,
+        totalBytes: request.totalBytes,
+      } });
+      run.create();
+      await flush();
+      assert.deepEqual(run.calls, [['pause', item.id], expected]);
+      run.reply('declined');
+      await flush();
+    } else {
+      const { calls, clicked } = menuFixture();
+      await Promise.all(clicked.emit({ menuItemId: 'bododownload-link', linkUrl: request.url + '#part' }));
+      assert.deepEqual(calls, [expected]);
+    }
+  }
+});
+
+test('only an explicit acceptance or cancellation discards the held download', async () => {
+  const unexpected = [messages.probe.reply, { status: 'unknown' }, {}, null].map(reply => ({ reply, discard: false }));
+  for (const { reply, discard } of [...messages.decisions, ...unexpected]) {
+    const run = fixture();
+    run.create();
+    await flush();
+    run.native.offer.onMessage.emit(reply);
+    await flush();
+    assert.deepEqual(run.calls.slice(2), discard ? [['cancel', item.id], ['erase', item.id]] : [['resume', item.id]]);
+    assert.equal(held(run), undefined);
+  }
+});
+
+test('links rejected by the native URL policy never leave the browser', async () => {
+  for (const { request, reply } of messages.rejected) {
+    if (reply.status !== 'declined') continue;
+    const run = fixture({ fields: { url: request.url } });
+    run.create();
+    await flush();
+    assert.deepEqual(run.calls, []);
+    const { clicked, calls } = menuFixture();
+    await Promise.all(clicked.emit({ menuItemId: 'bododownload-link', linkUrl: request.url }, { id: 4 }));
+    assert.deepEqual(calls, [['badge', '!', 4]]);
+  }
+});
 
 test('pins the identifier used in the native host allowlist', async () => {
   const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
@@ -573,7 +639,7 @@ function menuFixture({ reply = 'accepted', host = true, existing = false } = {})
       onInstalled: installed,
       lastError: undefined,
       connectNative(name) {
-        assert.equal(name, 'com.bybodo.bododownload');
+        assert.equal(name, messages.host);
         if (!host) throw new Error('host not registered');
         const port = {
           onMessage: event(),

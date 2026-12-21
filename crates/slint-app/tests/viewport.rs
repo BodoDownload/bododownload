@@ -1,5 +1,7 @@
 //! Exercise real Slint scroll coordinates and both lists with a large model.
-use bododownload_slint::{create_app, ProgressSegment, Session, Transfer};
+use bododownload_slint::{
+    create_app, ActionId, ProgressSegment, Session, Transfer, TransferGroup, TransferStatus,
+};
 use i_slint_backend_testing::{mock_elapsed_time, TestingBackend, TestingBackendOptions};
 use slint::{
     platform::WindowEvent, ComponentHandle, LogicalPosition, LogicalSize, Model, VecModel,
@@ -56,7 +58,21 @@ fn large_lists_preserve_scroll_extent_and_mount_the_right_files() {
                     title: format!("download-{i}").into(),
                     tail: ".txt".into(),
                     state: if ready { "Completed" } else { "Paused" }.into(),
-                    group: if ready { "Recently done" } else { "Paused" }.into(),
+                    status: if ready {
+                        TransferStatus::Completed
+                    } else {
+                        TransferStatus::Paused
+                    },
+                    primary: if ready {
+                        ActionId::Open
+                    } else {
+                        ActionId::Resume
+                    },
+                    group: if ready {
+                        TransferGroup::Recent
+                    } else {
+                        TransferGroup::Paused
+                    },
                     top: i as f32 * if ready { 64. } else { 80. },
                     phone_top: i as f32 * if ready { 64. } else { 74. },
                     ..Default::default()

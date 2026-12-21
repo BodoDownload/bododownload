@@ -8,8 +8,7 @@
   import type { Snippet } from 'svelte';
   import type { TransitionConfig } from 'svelte/transition';
   import { DURATION, GESTURE } from '$lib/design/tokens';
-  import { prefersReducedMotion } from '$lib/format/flow';
-  import { easeDrawer, easeOut } from './motion';
+  import { easeDrawer, easeOut, prefersReducedMotion } from './motion';
   import { swallowNextClick } from './dragSelect';
 
   let { title, onClose, children }: { title: string; onClose: () => void; children: Snippet } = $props();

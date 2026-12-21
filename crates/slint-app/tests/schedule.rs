@@ -1,6 +1,6 @@
 //! Measure the real schedule controls before, during and after keyboard input.
 #![cfg(debug_assertions)]
-use bododownload_slint::{create_app, Flow, Session, Setting};
+use bododownload_slint::{create_app, Flow, PanelId, Session, Setting};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -141,7 +141,7 @@ fn schedule_times_align_and_save_only_complete_ranges() {
         s.set_mobile_storage(mobile);
         window.set_size(LogicalSize::new(width, 740.));
         settle();
-        s.invoke_show("Settings".into());
+        s.invoke_show(PanelId::Settings);
         settle();
         s.set_setting(Setting::Schedule);
         settle();

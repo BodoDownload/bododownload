@@ -14,8 +14,6 @@ export const stateLabels: Record<DownloadState, string> = {
   verifying: 'Verifying',
 };
 
-export const pausableStates = new Set<DownloadState>(['queued', 'preparing', 'downloading', 'retrying']);
-
 export function rateLabel(value: number) {
   return units(value) + '/s';
 }

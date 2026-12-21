@@ -46,7 +46,7 @@ impl PreferenceStore {
                     let message = error.to_string();
                     let _ = weak.upgrade_in_event_loop(move |app| {
                         app.global::<Session>()
-                            .invoke_act("error".into(), message.into());
+                            .invoke_act(crate::ActionId::Notify, message.into());
                     });
                 }
             }

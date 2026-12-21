@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { slintProblems } from './slint.mjs';
+import { slintGroupProblems } from './slint.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SKIP = new Set(['src/lib/design/tokens.css', 'src/lib/design/tokens.ts', 'src/lib/design/base.css', 'browser/chrome/tokens.css']);
@@ -25,13 +25,14 @@ function* files(dir) {
 }
 
 const problems = [];
-for (const dir of ['design/flow', 'crates/slint-app/ui']) {
+for (const dir of ['design/flow', 'design/catalog', 'crates/slint-app/ui']) {
   const library = dir === 'design/flow';
   const paths = [...files(join(ROOT, dir))].filter(path => path.endsWith('.slint'));
   for (const group of Map.groupBy(paths, dirname).values()) {
-    const siblings = new Set(group.map(path => basename(path)));
+    const sources = new Map(group.map(path => [basename(path), readFileSync(path, 'utf8')]));
+    const issues = slintGroupProblems(sources, { library, catalog: dir === 'design/catalog' });
     for (const path of group) {
-      for (const { line, message } of slintProblems(readFileSync(path, 'utf8'), { library, siblings })) {
+      for (const { line, message } of issues.get(basename(path))) {
         problems.push(`${relative(ROOT, path)}:${line}  ${message}`);
       }
     }

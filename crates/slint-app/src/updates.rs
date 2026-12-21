@@ -1,10 +1,13 @@
 //! Use the same pinned release feed and App Store policy as the installer.
 use crate::{App, Session};
 use bododownload_engine::Engine;
+use bododownload_update_policy::{asset, release_feed, target, Action, Offer, Result, KEY, STORE};
+use reqwest::Client;
+use semver::Version;
 use slint::ComponentHandle;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::Notify;
-include!("../../../src-tauri/src/updates/policy.rs");
 
 #[cfg(all(
     any(dev_updater, test),
@@ -19,7 +22,6 @@ mod dev_feed;
 mod dev_package;
 
 #[cfg(any(target_os = "ios", all(target_os = "macos", feature = "mac-app-store")))]
-#[path = "../../../src-tauri/src/updates/app_store.rs"]
 mod app_store;
 
 #[cfg(desktop_updater)]
@@ -33,9 +35,10 @@ pub fn update_directory() -> Option<std::path::PathBuf> {
 #[cfg(desktop_updater)]
 mod staging {
     use super::*;
-    use std::{fs, io::Write, path::Path};
-    use tempfile::NamedTempFile;
-    include!("../../../src-tauri/src/updates/persist.rs");
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use bododownload_update_policy::{fetch, persist, Artifact, Feed, PACKAGE_LIMIT};
+    use minisign_verify::{PublicKey, Signature};
+    use std::fs;
 
     pub async fn stage(
         client: &Client,
@@ -54,7 +57,7 @@ mod staging {
         let signature = Signature::decode(&String::from_utf8(
             STANDARD.decode(artifact.signature.trim())?,
         )?)?;
-        let package = fetch(client, &artifact.url, 128 * 1024 * 1024, 180).await?;
+        let package = fetch(client, &artifact.url, PACKAGE_LIMIT, 180).await?;
         let expected = version.clone();
         tokio::task::spawn_blocking(move || -> Result<bool> {
             public.verify(&package, &signature, false)?;

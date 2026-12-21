@@ -21,6 +21,10 @@ runs:
       shell: bash
       run: pnpm run build
 
+    - name: Verify that Cargo rejects Rust and manifest warnings
+      shell: bash
+      run: node --test scripts/rust-warnings.test.mjs
+
     - name: Test native Rust workspace
       shell: bash
       env:
@@ -28,6 +32,9 @@ runs:
       run: |
         cargo test --workspace --locked
         cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked
+        if [[ "$RUNNER_OS" == "macOS" ]]; then
+          cargo test --locked -p bododownload --no-default-features --features mac-app-store
+        fi
 
     - name: Upload Flow visual differences
       if: failure()

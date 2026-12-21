@@ -24,6 +24,8 @@ Whenever the octopus appears on its own without a background tile, show the full
 
 ## Verify
 
+Cargo 1.97 or newer enforces zero compiler and manifest lint warnings in both workspaces through [the shared Cargo configuration](.cargo/config.toml). CI pins the toolchain and tests both failure cases with `node --test scripts/rust-warnings.test.mjs`. Fix unused dependencies, incorrect target selection and deprecated APIs at their source. Keep Android linker options in the target-specific flags.
+
 Run `cargo test -p bododownload-engine`, `pnpm check`, and `pnpm build`. Exercise the normal native entry point when changing IPC, paths, or lifecycle. Use deterministic local HTTP fixtures for transfer correctness. Name the OS, filesystem, and fixture when recording a result. Compare timings and memory under the same profile.
 
 Keep the persisted state and transfer details consistent across platforms. Put the necessary OS differences at the file picker, notification, and background-transfer boundaries.

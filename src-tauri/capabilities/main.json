@@ -1,13 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The local download manager can choose destinations and listen for incoming download offers.",
+  "description": "The local download manager can listen for incoming download offers and resize its windows.",
   "windows": [
     "main",
     "offer"
   ],
   "permissions": [
-    "dialog:allow-open",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-set-size"

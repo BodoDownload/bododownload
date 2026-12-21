@@ -350,7 +350,7 @@ async fn save_download_copy(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let context = tauri::generate_context!();
+    let context = tauri::test::mock_context(tauri::test::noop_assets());
     #[cfg(windows)]
     let context = desktop::native_queue::configure(context);
     let builder = tauri::Builder::default();

@@ -18,14 +18,16 @@ static nw_path_monitor_t monitor;
 int bodo_transfer_conditions(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        monitor = nw_path_monitor_create();
-        nw_path_monitor_set_queue(monitor, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
-        nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
-            BOOL online = nw_path_get_status(path) == nw_path_status_satisfied;
-            BOOL wifi = online && nw_path_uses_interface_type(path, nw_interface_type_wifi);
-            atomic_store(&pathBits, (online ? 2 : 1) | ((wifi ? 2 : 1) << 2));
-        });
-        nw_path_monitor_start(monitor);
+        if (@available(macOS 10.14, iOS 12.0, *)) {
+            monitor = nw_path_monitor_create();
+            nw_path_monitor_set_queue(monitor, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+            nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
+                BOOL online = nw_path_get_status(path) == nw_path_status_satisfied;
+                BOOL wifi = online && nw_path_uses_interface_type(path, nw_interface_type_wifi);
+                atomic_store(&pathBits, (online ? 2 : 1) | ((wifi ? 2 : 1) << 2));
+            });
+            nw_path_monitor_start(monitor);
+        }
 #if TARGET_OS_IOS
         dispatch_async(dispatch_get_main_queue(), ^{
             UIDevice *device = UIDevice.currentDevice;

@@ -4,11 +4,20 @@ fn main() {
     println!("cargo:rerun-if-env-changed=MAC_APP_STORE_ID");
     println!("cargo:rustc-check-cfg=cfg(desktop_updater)");
     let target = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
-    if cfg!(feature = "desktop-updater")
-        && !cfg!(feature = "mac-app-store")
-        && matches!(target.as_str(), "macos" | "windows")
-    {
+    #[cfg(feature = "desktop-updater")]
+    if !cfg!(feature = "mac-app-store") && matches!(target.as_str(), "macos" | "windows") {
         println!("cargo:rustc-cfg=desktop_updater");
+        tauri_build::build();
+        return;
     }
-    tauri_build::build();
+
+    // The compatibility fixture uses these platform aliases even when the
+    // bundle has no Tauri runtime or generated installer context.
+    println!("cargo:rustc-check-cfg=cfg(desktop)");
+    println!("cargo:rustc-check-cfg=cfg(mobile)");
+    let mobile = matches!(target.as_str(), "android" | "ios");
+    println!(
+        "cargo:rustc-cfg={}",
+        if mobile { "mobile" } else { "desktop" }
+    );
 }

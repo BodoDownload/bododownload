@@ -1,6 +1,7 @@
 //! Coordinate app state and device commands. The LAN crate owns the protocol.
 mod commands;
 mod devices;
+mod discovery;
 mod pairing;
 mod receiver;
 mod submission;
@@ -9,7 +10,7 @@ mod view;
 
 use crate::{App, NetworkAction, Session};
 use bododownload_engine::Engine;
-use bododownload_lan::{Host, PairedDevice};
+use bododownload_lan::Host;
 use serde::Serialize;
 use slint::ComponentHandle;
 use std::{
@@ -20,6 +21,7 @@ use std::{
 use tokio::sync::Mutex;
 
 use commands::Request;
+use discovery::current_reply;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub use pairing::scanned;
 use submission::Submission;
@@ -46,35 +48,6 @@ fn save(path: &Path, value: &impl Serialize) -> Result<()> {
     file.as_file().sync_all()?;
     file.persist(path)?;
     Ok(())
-}
-
-impl Network {
-    async fn connected(
-        &self,
-        id: &str,
-    ) -> std::result::Result<
-        (bododownload_lan::Client, bododownload_lan::SpaceStatus),
-        bododownload_lan::LanError,
-    > {
-        use bododownload_lan::LanError;
-        let client = self.registry.client(id)?;
-        match tokio::time::timeout(Duration::from_secs(3), client.status()).await {
-            Ok(Ok(status)) => Ok((client, status)),
-            Ok(Err(LanError::Remote(error))) if error.code == "unauthorized" => {
-                Err(LanError::Unauthorized)
-            }
-            Ok(Err(LanError::Network(_))) | Err(_) => self.registry.reconnect(id).await,
-            Ok(Err(error)) => Err(error),
-        }
-    }
-}
-
-// A successful authenticated rediscovery can update the address itself.
-// Failures at the old address say nothing about the new one.
-fn current_reply(old: &PairedDevice, current: &PairedDevice, success: bool) -> bool {
-    current.token == old.token
-        && current.certificate == old.certificate
-        && (success || current.address == old.address)
 }
 
 pub fn connect(app: &App, engine: Engine, state: &Path, downloads: PathBuf) {

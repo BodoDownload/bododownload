@@ -69,17 +69,15 @@ impl TlsIdentity {
         let key = STANDARD
             .decode(&self.private_key)
             .map_err(|_| LanError::Protocol)?;
-        let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|_| LanError::Protocol)?
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![CertificateDer::from(cert)],
-            PrivatePkcs8KeyDer::from(key).into(),
-        )
-        .map_err(|_| LanError::Protocol)?;
+        let mut config = rustls::ServerConfig::builder_with_provider(crate::tls_provider())
+            .with_safe_default_protocol_versions()
+            .map_err(|_| LanError::Protocol)?
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(cert)],
+                PrivatePkcs8KeyDer::from(key).into(),
+            )
+            .map_err(|_| LanError::Protocol)?;
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
         Ok(RustlsConfig::from_config(Arc::new(config)))
     }

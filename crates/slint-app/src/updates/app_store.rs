@@ -1,6 +1,6 @@
 //! The App Store owns this channel. Never point it at a desktop installer.
 use bododownload_update_policy::{fetch, release_feed, Action, Offer, Release, Result};
-use objc2_foundation::NSLocale;
+use objc2_foundation::{NSLocale, NSLocaleCountryCode, NSString};
 use reqwest::Client;
 use semver::Version;
 use serde::Deserialize;
@@ -44,6 +44,17 @@ fn required(release: &Release, current: &Version, available: &Version) -> bool {
             .is_some_and(|min| min <= available && min <= &release.version)
 }
 
+// The locale key is available on every supported iOS and macOS version.
+fn store_country(locale: &NSLocale) -> String {
+    // SAFETY: Foundation exports this immutable key for the lifetime of the process.
+    let key = unsafe { NSLocaleCountryCode };
+    locale
+        .objectForKey(key)
+        .and_then(|value| value.downcast_ref::<NSString>().map(ToString::to_string))
+        .filter(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_alphabetic()))
+        .unwrap_or_else(|| "US".into())
+}
+
 pub(super) async fn check(
     client: &Client,
     current: &Version,
@@ -55,13 +66,7 @@ pub(super) async fn check(
     let id: u64 = option_env!("MAC_APP_STORE_ID")
         .ok_or("Missing Mac App Store ID")?
         .parse()?;
-    // countryCode is available on older versions of macOS supported by the app.
-    #[allow(deprecated)]
-    let country = NSLocale::currentLocale()
-        .countryCode()
-        .map(|s| s.to_string())
-        .filter(|s| s.len() == 2 && s.bytes().all(|b| b.is_ascii_alphabetic()))
-        .unwrap_or_else(|| "US".into());
+    let country = store_country(&NSLocale::currentLocale());
     let entity = if cfg!(target_os = "ios") {
         "software"
     } else {
@@ -93,6 +98,13 @@ pub(super) async fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn country_lookup_uses_the_region_and_keeps_the_fallback() {
+        let locale = |name| NSLocale::localeWithLocaleIdentifier(&NSString::from_str(name));
+        assert_eq!(store_country(&locale("fr_CA")), "CA");
+        assert_eq!(store_country(&locale("es_419")), "US");
+    }
 
     #[test]
     fn store_listing_must_match_both_identifiers_and_be_newer() {

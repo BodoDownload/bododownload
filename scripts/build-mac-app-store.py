@@ -81,8 +81,10 @@ def build(args):
         if name.startswith(("APPLE_", "TAURI_SIGNING_")) or name in {"TAURI_CONFIG", "BODODOWNLOAD_STORE_URL"}:
             del env[name]
     features = ["--no-default-features", "--features", "mac-app-store"]
-    dependencies = capture("cargo", "tree", "-p", "bododownload", "--target", TARGET, "--locked", *features)
-    require(b"tauri-plugin-updater " not in dependencies, "Store build includes the desktop updater")
+    dependencies = capture("cargo", "tree", "-p", "bododownload", "--target", TARGET,
+                           "--locked", "--edges", "normal", "--prefix", "none", *features)
+    require(not any(line.startswith((b"tauri v", b"tauri-plugin-updater v")) for line in dependencies.splitlines()),
+            "Store build includes the desktop installer runtime")
     config = json.dumps({"identifier": identifier, "version": args.version,
                          "bundle": {"macOS": {"bundleVersion": args.build}}})
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -91,11 +93,18 @@ def build(args):
         env.setdefault("CARGO_TARGET_DIR", str(work / "target"))
         base = Path(env["CARGO_TARGET_DIR"]).resolve()
         env["CARGO_TARGET_DIR"] = str(base)
-        command = ["pnpm", "exec", "tauri", "build", "--ci", "--no-sign", "--target", TARGET, "--bundles", "app",
-                   "--config", CONFIG, "--config", config, "--features", "mac-app-store"]
+        # The Tauri build command enables its webview protocol. The store app
+        # only needs Slint, so compile it directly and use Tauri for bundling.
+        compile_app = ["cargo", "build", "-p", "bododownload", "--locked", "--target", TARGET, *features]
+        bundle = ["pnpm", "exec", "tauri", "bundle", "--ci", "--no-sign", "--no-binary-patching",
+                  "--target", TARGET, "--bundles", "app", "--config", CONFIG, "--config", config,
+                  "--features", "mac-app-store"]
         if args.sandbox_test:
-            command.append("--debug")
-        subprocess.run([*command, "--", "--locked", "--no-default-features"], cwd=ROOT, env=env, check=True)
+            bundle.append("--debug")
+        else:
+            compile_app.append("--release")
+        subprocess.run(compile_app, cwd=ROOT, env={**env, "TAURI_CONFIG": config}, check=True)
+        subprocess.run(bundle, cwd=ROOT, env=env, check=True)
         variant = "debug" if args.sandbox_test else "release"
         app = base / TARGET / variant / "bundle/macos/BodoDownload.app"
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())

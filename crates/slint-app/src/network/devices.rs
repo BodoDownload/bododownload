@@ -1,3 +1,4 @@
+//! Durable device records and reusable clients shared by both shell adapters.
 use super::DeviceInfo;
 use bododownload_lan::{Client, LanError, PairedDevice, PairingInvite};
 use std::fs;
@@ -15,9 +16,9 @@ pub(super) struct DeviceRegistry {
 }
 
 #[derive(Clone)]
-struct Entry {
-    device: PairedDevice,
-    client: Option<Client>,
+pub(super) struct Entry {
+    pub(super) device: PairedDevice,
+    pub(super) client: Option<Client>,
 }
 
 impl Entry {
@@ -50,53 +51,29 @@ impl DeviceRegistry {
             .collect())
     }
 
-    pub(super) fn client(&self, id: &str) -> Result<Client> {
+    pub(super) fn with_entry<T>(
+        &self,
+        id: &str,
+        read: impl FnOnce(&PairedDevice, &mut Option<Client>) -> Result<T>,
+    ) -> Result<T> {
         let mut registry = self.devices.lock().map_err(|_| LanError::Unavailable)?;
         let entry = self
             .load(&mut registry)?
             .iter_mut()
             .find(|entry| entry.device.peer_id == id)
             .ok_or(LanError::NotFound)?;
-        if let Some(client) = &entry.client {
-            return Ok(client.clone());
-        }
-        let client = Client::new(&entry.device)?;
-        entry.client = Some(client.clone());
-        Ok(client)
+        read(&entry.device, &mut entry.client)
     }
 
-    pub(super) fn paired(&self, id: &str) -> Result<PairedDevice> {
-        let mut registry = self.devices.lock().map_err(|_| LanError::Unavailable)?;
-        self.load(&mut registry)?
-            .iter()
-            .find(|entry| entry.device.peer_id == id)
-            .map(|entry| entry.device.clone())
-            .ok_or(LanError::NotFound)
-    }
-
-    /// Only replace the endpoint after authenticated discovery. Re-read the
-    /// entry under the registry lock so a late reply cannot undo Forget or pair.
-    pub(super) async fn reconnect(
-        &self,
-        id: &str,
-    ) -> Result<(Client, bododownload_lan::SpaceStatus)> {
-        let old = self.paired(id)?;
-        let (found, client, status) = old.rediscover().await?;
-        self.change(|entries| {
-            let Some(entry) = entries.iter_mut().find(|entry| {
-                entry.device.peer_id == id
-                    && entry.device.token == old.token
-                    && entry.device.certificate == old.certificate
-                    && (entry.device.address == old.address
-                        || entry.device.address == found.address)
-            }) else {
-                return Err(LanError::NotFound);
-            };
-            entry.device = found;
-            entry.client = Some(client.clone());
-            Ok(())
-        })??;
-        Ok((client, status))
+    pub(super) fn client(&self, id: &str) -> Result<Client> {
+        self.with_entry(id, |device, cached| {
+            if let Some(client) = cached {
+                return Ok(client.clone());
+            }
+            let client = Client::new(device)?;
+            *cached = Some(client.clone());
+            Ok(client)
+        })
     }
 
     pub(super) fn existing(&self, invite: &PairingInvite) -> Result<Option<PairedDevice>> {
@@ -149,7 +126,7 @@ impl DeviceRegistry {
         }
     }
 
-    fn change<T>(&self, update: impl FnOnce(&mut Vec<Entry>) -> T) -> Result<T> {
+    pub(super) fn change<T>(&self, update: impl FnOnce(&mut Vec<Entry>) -> T) -> Result<T> {
         let mut registry = self.devices.lock().map_err(|_| LanError::Unavailable)?;
         let current = self.load(&mut registry)?;
         let mut updated = current.clone();

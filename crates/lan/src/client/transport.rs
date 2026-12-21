@@ -35,7 +35,7 @@ pub(super) fn connect(
         .decode(certificate)
         .map_err(|_| invalid_certificate())?;
     let certificate = CertificateDer::from(certificate);
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls_provider();
     let mut verifier = PinnedVerifier::new(certificate, Arc::clone(&provider))?;
     if let Some(ip) = certificate_ip {
         if !is_local_address(ip) {
@@ -151,11 +151,7 @@ mod tests {
         let replacement = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()])
             .unwrap()
             .cert;
-        let pinned = PinnedVerifier::new(
-            certificate.der().clone(),
-            Arc::new(rustls::crypto::ring::default_provider()),
-        )
-        .unwrap();
+        let pinned = PinnedVerifier::new(certificate.der().clone(), crate::tls_provider()).unwrap();
         let correct_ip = ServerName::try_from("127.0.0.1").unwrap();
         let other_ip = ServerName::try_from("127.0.0.2").unwrap();
         let now = UnixTime::now();

@@ -20,11 +20,13 @@ pub(super) const MAX_BYTES: u64 = 128 * 1024 * 1024;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Package {
     name: &'static str,
+    // iOS links to the build instead of extracting an installer.
+    #[cfg(any(not(target_os = "ios"), test))]
     pub(super) suffix: &'static str,
 }
 
 pub(super) fn target(os: &str, arch: &str) -> Option<Package> {
-    let (name, suffix) = match (os, arch) {
+    let artifact = match (os, arch) {
         ("windows", "x86_64") => ("windows-x64", ".exe"),
         ("macos", "aarch64") => ("macos-arm64", ".dmg"),
         ("linux", "aarch64") => ("linux-arm64", ".deb"),
@@ -32,7 +34,11 @@ pub(super) fn target(os: &str, arch: &str) -> Option<Package> {
         ("ios", "aarch64") => ("ios-simulator-arm64", ".zip"),
         _ => return None,
     };
-    Some(Package { name, suffix })
+    Some(Package {
+        name: artifact.0,
+        #[cfg(any(not(target_os = "ios"), test))]
+        suffix: artifact.1,
+    })
 }
 
 #[derive(Deserialize)]
@@ -160,6 +166,7 @@ impl Artifacts {
 const PIN: &[u8; 44] = include_bytes!("dev-public.der");
 const MANIFEST: Package = Package {
     name: "dev-manifest",
+    #[cfg(any(not(target_os = "ios"), test))]
     suffix: ".json",
 };
 const MANIFEST_LIMIT: usize = 32 * 1024;

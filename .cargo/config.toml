@@ -1,0 +1,4 @@
+# Cargo 1.97+ treats diagnostics from our crates and manifests consistently.
+# Keep Android's target-specific link arguments intact.
+[build]
+warnings = "deny"

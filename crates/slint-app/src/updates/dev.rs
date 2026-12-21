@@ -86,8 +86,7 @@ pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
             } else {
                 dev_feed::check(current, package).await
             };
-            let mut failed = result.is_err();
-            if let Ok(Some(update)) = result {
+            let failed = if let Ok(Some(update)) = result {
                 let build = update.build;
                 #[cfg(target_os = "macos")]
                 let manual_install = !super::desktop_dev::can_replace_bundle();
@@ -137,11 +136,14 @@ pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
                         }
                         Err(error) => {
                             eprintln!("Cannot stage Dev build {build}: {error}");
-                            failed = true;
                         }
                     }
                 }
-            }
+                // Both a manual offer and successful staging leave the loop.
+                true
+            } else {
+                result.is_err()
+            };
             let request = manual.clone();
             let queue = engine.clone();
             if weak
@@ -329,6 +331,20 @@ mod tests {
     }
 
     #[test]
+    fn stable_builds_skip_tester_checks() {
+        if crate::platform::tester_build() {
+            return;
+        }
+        i_slint_backend_testing::init_no_event_loop();
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path().join("queue")).unwrap();
+        let app = App::new().unwrap();
+        connect(&app, engine, dir.path().to_owned());
+        assert!(app.global::<Session>().get_update_status().is_empty());
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    #[test]
     fn staging_never_opens_a_prompt_or_requests_quit() {
         i_slint_backend_testing::init_no_event_loop();
         let dir = tempfile::tempdir().unwrap();
@@ -336,10 +352,6 @@ mod tests {
         let app = App::new().unwrap();
         let s = app.global::<Session>();
         s.on_request_quit(|| panic!("staging requested quit"));
-        if !crate::platform::tester_build() {
-            connect(&app, engine.clone(), dir.path().to_owned());
-            assert!(s.get_update_status().is_empty());
-        }
         super::super::checking(&app);
         s.set_active(2);
         ready(

@@ -8,8 +8,11 @@ publish = false
 
 [features]
 default = ["desktop-updater"]
-desktop-updater = ["dep:tauri-plugin-updater", "bododownload-slint/desktop-updater", "bododownload-update-policy/desktop-updater"]
-mac-app-store = ["bododownload-slint/mac-app-store", "dep:objc2", "dep:objc2-foundation"]
+desktop-updater = [
+    "dep:tauri", "dep:tauri-build", "dep:tauri-plugin-updater", "dep:libc", "dep:serde_json",
+    "bododownload-slint/desktop-updater", "bododownload-update-policy/desktop-updater",
+]
+mac-app-store = ["bododownload-slint/mac-app-store"]
 
 [lib]
 path = "src/slint.rs"
@@ -17,25 +20,34 @@ name = "bododownload_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", optional = true, features = [] }
 
 [dependencies]
-bododownload-update-policy = { path = "../crates/update-policy" }
 bododownload-slint = { path = "../crates/slint-app", features = ["production"] }
-serde_json = "1"
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+bododownload-update-policy = { path = "../crates/update-policy", optional = true }
+serde_json = { version = "1", optional = true }
+tauri = { version = "2", optional = true, features = [] }
+tauri-plugin-updater = { version = "2.14.1", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { version = "0.2", optional = true }
 
 # The compatibility tests exercise the previous shell with the same data and host adapters.
 [dev-dependencies]
-tauri-plugin-opener = "2"
 base64 = "0.22"
 bododownload-engine = { path = "../crates/engine" }
 bododownload-lan = { path = "../crates/lan" }
+bododownload-update-policy = { path = "../crates/update-policy" }
 minisign-verify = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["test"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["sync", "time"] }
 
@@ -45,16 +57,13 @@ tauri-plugin-notification = "2.8.1"
 tauri-plugin-single-instance = "2"
 url = "2"
 
-[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-tauri-plugin-updater = { version = "2.14.1", optional = true }
-
-[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dev-dependencies]
 tauri-plugin-barcode-scanner = "2"
 
-[target.'cfg(target_os = "android")'.dependencies]
+[target.'cfg(target_os = "android")'.dev-dependencies]
 tauri-plugin-notification = "2.8.1"
 
-[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dev-dependencies]
 libc = "0.2"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
@@ -66,13 +75,11 @@ tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-clipboard-manager = "2.5"
 bododownload-native = { path = "../crates/windows-native" }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = { version = "0.6", optional = true }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSError", "NSLocale", "NSString", "NSURL"], optional = true }
-
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSError", "NSLocale", "NSString", "NSURL"] }
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-clipboard-manager = "2.5"
 
-[target.'cfg(target_os = "ios")'.dependencies]
+[target.'cfg(target_os = "ios")'.dev-dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSLocale", "NSString"] }

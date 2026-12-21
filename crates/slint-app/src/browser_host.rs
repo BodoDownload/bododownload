@@ -335,13 +335,14 @@ fn offer_root() -> io::Result<PathBuf> {
     );
     let base = base.canonicalize()?;
     let path = base.join(name);
-    let mut create = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let created = {
         use std::os::unix::fs::DirBuilderExt;
-        create.mode(0o700);
-    }
-    match create.create(&path) {
+        fs::DirBuilder::new().mode(0o700).create(&path)
+    };
+    #[cfg(windows)]
+    let created = fs::create_dir(&path);
+    match created {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),

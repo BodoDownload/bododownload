@@ -34,6 +34,25 @@ test('changing copy cannot change behavior', () => {
 const app = { siblings: new Set(['state.slint', 'app.slint']) };
 const flow = { library: true, siblings: new Set(['settings.slint', 'controls.slint']) };
 
+test('clickable surfaces share the hand cursor while text, gestures and shields keep their own semantics', () => {
+  for (const source of [
+    'if header: TouchArea { clicked => { order(); } }',
+    'TouchArea { double-clicked => { open(); } }',
+    'TouchArea { clicked() => { expand(); } }',
+    'component Cell inherits TouchArea {} Cell { clicked => { sort(); } }',
+    'TouchArea { mouse-cursor: default; clicked => { root.clicked(); } }',
+    'TouchArea { ClickArea { clicked => {} } clicked => {} }',
+  ]) assert.match(slintProblems(source)[0].message, /ClickArea/, source);
+  assert.match(slintProblems('export component ClickArea inherits TouchArea {}', flow)[0].message, /pointer cursor/);
+  assert.deepEqual(slintProblems(`
+    import { ClickArea } from "@flow";
+    ClickArea { enabled: root.enabled; clicked => {} }
+    TouchArea { mouse-cursor: text; clicked => { edit.focus(); } }
+    TouchArea { pointer-event(e) => { track(e); } }
+    TouchArea { /* clicked => {} */ }
+  `), []);
+});
+
 test('app imports use the Flow entry point or local components', () => {
   assert.deepEqual(slintProblems(`
     import { Label, Space } from "@flow";

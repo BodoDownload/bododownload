@@ -39,7 +39,7 @@
 <Dialog.Root bind:open>
   <Dialog.Portal>
     <Dialog.Overlay>
-      {#snippet child({ props })}<div {...props} class="overlay" class:raised></div>{/snippet}
+      {#snippet child({ props })}<div {...props} class="overlay" class:scrim={dismissOutside && !busy} class:raised></div>{/snippet}
     </Dialog.Overlay>
     <Dialog.Content {onOpenAutoFocus} {onCloseAutoFocus} onEscapeKeydown={keepWhileBusy} onInteractOutside={(event) => { if (busy || !dismissOutside) event.preventDefault(); }}>
       {#snippet child({ props })}

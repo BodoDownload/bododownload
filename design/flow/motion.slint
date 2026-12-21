@@ -1,5 +1,6 @@
 import { Flow, Curves } from "flow.slint";
 import { Interaction } from "interaction.slint";
+import { ClickArea } from "controls.slint";
 
 // Use the drawer curve to enter. Replaying its fast start when closing
 // sends most of the surface off screen before the eye can follow it.
@@ -40,7 +41,7 @@ export component SheetLayer inherits Rectangle {
     Rectangle {
         background: root.scrim;
         opacity: root.progress * clamp(1 - root.offset / max(1px, root.sheet-height), 0, 1);
-        TouchArea { enabled: root.showing; clicked => { root.dismissed(); } }
+        ClickArea { enabled: root.showing; clicked => { root.dismissed(); } }
     }
     @children
     if !showing: TouchArea {}

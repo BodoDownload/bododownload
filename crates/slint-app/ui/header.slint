@@ -5,8 +5,15 @@ import { Session } from "state.slint";
 
 export component BrandIcon inherits Image {
     image-fit: contain; width: self.height;
-    source: Flow.theme.mono ? @image-url("../../../design/brand/app-icon-mono.svg") : @image-url("../../../design/brand/app-icon.svg");
+    // The transparent lenses reveal the animated tile underneath.
+    source: @image-url("../../../design/brand/app-tile.svg");
+    colorize: Flow.t.brand;
     accessible-label: "BodoDownload";
+    Image {
+        width: 100%; height: 100%; image-fit: contain;
+        source: @image-url("../../../design/brand/app-mascot.svg");
+        accessible-role: none;
+    }
 }
 
 export component Wordmark inherits Rectangle {

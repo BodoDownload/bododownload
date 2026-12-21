@@ -9,6 +9,7 @@
   --on-accent: #111110;
   --danger: #e5484d;
   --danger-ink: #b3261e;
+  --brand: #c6f36d;
   --ink-2: color-mix(in srgb, var(--ink) 76%, var(--bg));
   --selection: color-mix(in srgb, var(--accent) 22%, transparent);
   --selection-secondary: color-mix(in srgb, var(--ink) 96%, var(--bg));

@@ -29,7 +29,10 @@ export component FilePreview inherits Rectangle {
     in property <string> note;
     in property <color> note-color: Flow.t.secondary;
     height: Size.preview; border-radius: Radius.md; background: Flow.fill;
-    tile := Tile { visible: root.name != ""; x: Space.compact; height: Size.action; kind: root.kind; }
+    tile := Tile {
+        visible: root.name != ""; x: Space.compact; height: Size.action; kind: root.kind;
+        selectable: false; accessible-role: none;
+    }
     title := Label {
         x: tile.visible ? tile.x + tile.width + Space.md : Space.md;
         y: (parent.height - 42px) / 2; width: parent.width - self.x - 12px;

@@ -228,6 +228,10 @@ export global Session {
     in-out property <bool> dragging;
     in-out property <bool> additive;
     in-out property <string> paint-id;
+    in-out property <string> file-drag-id;
+    public pure function past-drag-threshold(dx: length, dy: length) -> bool {
+        return max(abs(dx), abs(dy)) >= 4px;
+    }
     in-out property <string> swiped;
     callback select-group(TransferGroup);
     callback select-box(SelectionPhase,float,float,bool,string);
@@ -248,7 +252,7 @@ export global Session {
         if (!root.tracking) { return; }
         root.drag-x = x;
         root.drag-y = y;
-        if (!root.dragging && (abs(x - root.start-x) >= 4px || abs(y - root.row-origin - root.start-y) >= 4px)) {
+        if (!root.dragging && root.past-drag-threshold(x - root.start-x, y - root.row-origin - root.start-y)) {
             root.dragging = true;
         }
         if (root.dragging) {
@@ -264,8 +268,8 @@ export global Session {
         root.tracking = false;
         root.dragging = false;
     }
-    public function mouse(e: PointerEvent, x: length, y: length) {
-        if (Flow.phone) { return; }
+    public function background-pointer(e: PointerEvent, x: length, y: length) {
+        if (root.mobile-storage) { return; }
         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
             root.start-drag(x, y, e.modifiers.control || e.modifiers.meta || e.modifiers.shift, "");
         } else if (e.kind == PointerEventKind.move && root.tracking) {

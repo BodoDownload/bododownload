@@ -159,7 +159,8 @@
     .thead > :nth-child(2), .trow > :nth-child(2) { display: none; }
   }
   .thead { height: 44px; border-bottom: 1px solid var(--line); }
-  .thead button { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--mute); height: 30px; }
+  .thead [role='columnheader'] { align-self: stretch; }
+  .thead button { display: flex; width: 100%; height: 100%; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--mute); }
   .thead button[data-sorted] { color: var(--ink); }
   .trow { min-height: 64px; border-bottom: 1px solid var(--line); user-select: none; }
   .trow:last-child { border-bottom: 0; }
@@ -184,6 +185,6 @@
     .thead > :nth-child(2), .thead > :nth-child(4), .thead > :nth-child(5),
     .trow > .cell:nth-child(2), .trow > .cell:nth-child(4), .trow > .cell:nth-child(5) { display: none; }
     .trow .cell { text-align: right; }
-    .thead > :nth-child(3) { text-align: right; }
+    .thead > :nth-child(3) button { justify-content: flex-end; }
   }
 </style>

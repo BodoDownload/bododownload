@@ -152,6 +152,20 @@ impl Controller {
             ActionId::Commit => self.commit_removal(app)?,
             ActionId::Undo => self.undo_removal(app),
             ActionId::Open | ActionId::Reveal => self.open_file(app, cmd, id)?,
+            ActionId::DragFile => {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                {
+                    let ids = actions::drag_targets(
+                        id,
+                        self.rows.iter(),
+                        &self.view.selected,
+                        &self.pending.ids,
+                    );
+                    if !ids.is_empty() && s.get_file_drag_id() == id {
+                        self.file_drag.begin(app, self.engine.clone(), id, ids)?;
+                    }
+                }
+            }
             ActionId::Browse => {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 super::files::browse(&s)?;

@@ -23,7 +23,6 @@ export function applyTheme(theme: Theme) {
   const root = document.documentElement;
   const vars: Record<string, string> = {
     '--wall': theme.wall,
-    '--mark-filter': theme.group === 'mono' ? 'grayscale(1)' : 'none',
     '--glass-blur': theme.glass ? GLASS_BLUR : 'none',
   };
   for (const [role, value] of Object.entries(theme.color)) vars['--' + role] = value;

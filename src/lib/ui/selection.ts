@@ -2,6 +2,15 @@
 // painting and Shift-click. None mutates the caller's set.
 type Row = { id: string };
 
+// Resolve once on pointer down. The name and tile are buttons inside a file,
+// but the action buttons must never start a drag, even over a selected row.
+export function dragOrigin(target: Element): 'file' | 'space' | 'control' {
+  if (target.closest('.actions, :disabled')) return 'control';
+  if (target.closest('[data-download-id]')) return 'file';
+  if (target.closest('button, input, textarea, select, a[href], label, summary, [contenteditable], form, header, nav, dialog, [role="dialog"], .row, .thead, .section-head, .selection-bar, .tip')) return 'control';
+  return 'space';
+}
+
 export function rangeOf(order: readonly string[], from: string, to: string): string[] {
   const a = order.indexOf(from), b = order.indexOf(to);
   if (a < 0 || b < 0) return [];

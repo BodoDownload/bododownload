@@ -105,7 +105,8 @@
 <style>
   .scrim { position: fixed; inset: 0; z-index: 70; background: var(--scrim); }
   .sheet { position: fixed; z-index: 71; left: 0; right: 0; bottom: 0; max-height: 92vh; overflow: auto; border-radius: var(--r-2xl) var(--r-2xl) 0 0; background: var(--sheet); box-shadow: var(--e-sheet); padding: var(--space-2) var(--space-5) calc(24px + env(safe-area-inset-bottom)); touch-action: none; }
-  .grab { display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--fill-2); margin: 2px auto 14px; }
+  .grab { display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--fill-2); margin: 2px auto 14px; cursor: grab; }
+  .grab:active { cursor: grabbing; }
   .title { font-size: 13px; font-weight: 600; color: var(--mute); text-align: center; margin-bottom: var(--space-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-3); text-align: center; font-size: 11px; font-weight: 600; }
 </style>

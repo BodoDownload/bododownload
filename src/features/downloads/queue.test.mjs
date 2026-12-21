@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   actionTarget, bulkTargets, menuCommands, primaryAction, selectionCommands, sheetCommands, swipeCommand,
 } from './actions.ts';
-import { groupState, rangeOf, selectAll, toggleGroup, toggleRow } from '../../lib/ui/selection.ts';
+import { dragOrigin, groupState, rangeOf, selectAll, toggleGroup, toggleRow } from '../../lib/ui/selection.ts';
 
 const paused = { id: 'a', state: 'paused' };
 const failed = { id: 'b', state: 'failed', error: 'Connection interrupted' };
@@ -12,6 +12,23 @@ const completed = { id: 'd', state: 'completed' };
 const running = { id: 'e', state: 'downloading' };
 const waiting = { id: 'f', state: 'queued' };
 const ids = rows => rows.map(item => item.id);
+
+test('only a drag starting on blank space can draw a selection box', () => {
+  const start = (...ancestors) => dragOrigin({
+    closest: selectors => selectors.split(/,\s*/).find(selector => ancestors.includes(selector)) ?? null,
+  });
+  assert.equal(start('.rows', '.page'), 'space');
+  for (const row of ['.row', '.trow']) {
+    assert.equal(start(row, '[data-download-id]'), 'file');
+    assert.equal(start('button', '.tile', row, '[data-download-id]'), 'file');
+    assert.equal(start('.name', 'button', row, '[data-download-id]'), 'file');
+    assert.equal(start('button', '.actions', row, '[data-download-id]'), 'control');
+    assert.equal(start(':disabled', 'button', row, '[data-download-id]'), 'control');
+  }
+  for (const control of ['button', 'input', '.thead', '.section-head', '.row', '.selection-bar']) {
+    assert.equal(start(control), 'control');
+  }
+});
 
 test('the row, menu, sheet and dispatcher agree on every primary action', () => {
   for (const [row, action] of [

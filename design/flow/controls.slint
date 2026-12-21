@@ -19,6 +19,12 @@ export component Glyph inherits Image {
     image-fit: contain;
 }
 
+// Only enabled click targets advertise an action. Slint skips disabled
+// TouchAreas during hit testing, including when resolving the cursor.
+export component ClickArea inherits TouchArea {
+    mouse-cursor: pointer;
+}
+
 export component Action inherits Rectangle {
     in property <image> icon;
     in property <length> icon-size: IconSize.normal;
@@ -71,9 +77,8 @@ export component Action inherits Rectangle {
             return reject;
         }
     }
-    area := TouchArea {
+    area := ClickArea {
         enabled: root.enabled;
-        mouse-cursor: pointer;
         clicked => { Flow.keyboard = false; Interaction.tooltip = ""; root.clicked(); }
         changed has-hover => {
             if (!self.has-hover && Interaction.tooltip == root.tip) { Interaction.tooltip = ""; }
@@ -131,7 +136,7 @@ export component Checkable inherits Rectangle {
             return reject;
         }
     }
-    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { Flow.keyboard = false; root.change(); } }
+    ClickArea { enabled: root.enabled; clicked => { Flow.keyboard = false; root.change(); } }
 }
 
 export component FormCheckbox inherits Checkable {
@@ -151,6 +156,7 @@ export component FormCheckbox inherits Checkable {
 }
 
 export component SheetHandle inherits TouchArea {
+    mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
     in property <length> sheet-height;
     in-out property <length> offset;
     callback dismissed;

@@ -213,7 +213,7 @@
 
 <style>
   .extension-setup { border-radius: var(--r-md); padding: 12px 14px; background: var(--fill); color: var(--ink-2); font-size: 13px; line-height: 1.5; }
-  .extension-setup summary { color: var(--ink); font-weight: 600; cursor: pointer; }
+  .extension-setup summary { color: var(--ink); font-weight: 600; }
   .extension-setup[open] summary { margin-bottom: 8px; }
   .extension-setup ol { padding-left: 18px; margin: 8px 0; }
   .extension-setup li + li { margin-top: 5px; }

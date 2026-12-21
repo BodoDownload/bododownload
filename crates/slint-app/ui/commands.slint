@@ -1,6 +1,6 @@
 import { PanelId, ActionStyle } from "actions.slint";
 import { Flow, Icons, Curves, Space, Size, IconSize, TypeScale, Weight, Paint } from "@flow";
-import { Radius, Interaction, Label, Glyph, SheetHandle, SheetLayer } from "@flow";
+import { Radius, Interaction, Label, Glyph, ClickArea, SheetHandle, SheetLayer } from "@flow";
 import { Session } from "state.slint";
 
 export component Commands inherits SheetLayer {
@@ -136,8 +136,8 @@ export component Commands inherits SheetLayer {
                 }
                 if backspace: Glyph { source: Icons.backspace; size: IconSize.inline; colorize: Flow.t.mute; }
             }
-            touch := TouchArea {
-                enabled: root.showing; mouse-cursor: pointer;
+            touch := ClickArea {
+                enabled: root.showing;
                 clicked => { Flow.keyboard = false; root.choose(i); }
             }
         }

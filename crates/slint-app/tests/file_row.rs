@@ -5,6 +5,9 @@ use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, Rgba8Pixel};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
+#[path = "support/cursor.rs"]
+mod cursor;
+
 fn file_app() -> App {
     slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
         renderer_name: Some("software".into()),
@@ -141,6 +144,129 @@ fn completed_rows_follow_platform_input_on_both_tabs() {
                 tap(LogicalPosition::new(right.x + folder.size().width / 2., y));
                 assert_eq!(actions.take(), [ActionId::Reveal]);
             }
+        }
+    }
+}
+
+#[test]
+fn only_the_press_origin_decides_between_file_drag_and_selection() {
+    use cursor::Cursor;
+    let app = file_app();
+    let s = app.global::<Session>();
+    let window = app.window();
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let log = actions.clone();
+    s.on_act(move |cmd, id| log.borrow_mut().push((cmd, id.to_string())));
+    let button = PointerEventButton::Left;
+    let hover = |position| window.dispatch_event(WindowEvent::PointerMoved { position });
+    let press = |position| {
+        hover(position);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    };
+    let release =
+        |position| window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    let frame = || {
+        mock_elapsed_time(Duration::from_millis(700));
+        window.take_snapshot().unwrap();
+    };
+    app.show().unwrap();
+    for ready in [false, true] {
+        s.set_ready(ready);
+        for width in [1200., 390.] {
+            window.set_size(LogicalSize::new(width, 840.));
+            s.set_mobile_storage(false);
+            frame();
+            frame();
+            let x = s.get_row_left();
+            let y = s.get_row_origin();
+            let name = LogicalPosition::new(x + 128., y + 31.);
+            let space = LogicalPosition::new(x / 2., y + 12.);
+            if ready && width > 1000. {
+                let header = LogicalPosition::new(name.x, y - 20.);
+                hover(header);
+                assert_eq!(cursor::current(window), Cursor::Pointer);
+                press(header);
+                release(header);
+                assert_eq!(s.get_sort(), "Name");
+                assert_eq!(actions.take(), [(ActionId::Filter, String::new())]);
+            }
+            for (start, chosen) in [
+                (name, 0),
+                (name, 1),
+                (LogicalPosition::new(x + 32., y + 31.), 1),
+            ] {
+                s.set_chosen(chosen);
+                frame();
+                hover(start);
+                assert_eq!(cursor::current(window), Cursor::Pointer);
+                press(start);
+                hover(LogicalPosition::new(start.x + 1., start.y - 1.));
+                frame();
+                assert!(!s.get_tracking() && actions.borrow().is_empty());
+                hover(LogicalPosition::new(start.x, start.y + 23.));
+                hover(space);
+                hover(start);
+                assert!(!s.get_dragging() && !s.get_tracking());
+                assert_eq!(cursor::current(window), Cursor::Grabbing);
+                assert_eq!(
+                    s.get_file_drag_id(),
+                    "one",
+                    "ready={ready}, {width}, {start:?}"
+                );
+                release(start);
+                assert_eq!(actions.take(), [(ActionId::DragFile, "one".to_owned())]);
+                assert!(s.get_file_drag_id().is_empty());
+            }
+            // Padding inside a row is never list whitespace. This includes
+            // the gutters around the checkbox and the action buttons.
+            for gutter in [x + 5., s.get_row_right() - 2.] {
+                let edge = LogicalPosition::new(gutter, name.y);
+                press(edge);
+                hover(name);
+                assert!(!s.get_tracking());
+                window.dispatch_event(WindowEvent::PointerExited);
+                assert_eq!(actions.take(), [(ActionId::DragFile, "one".to_owned())]);
+                assert!(s.get_file_drag_id().is_empty());
+            }
+            s.set_chosen(0);
+            if !ready {
+                let rows = s.get_rows();
+                let file = rows.row_data(0).unwrap();
+                rows.set_row_data(
+                    0,
+                    Transfer {
+                        status: TransferStatus::Paused,
+                        primary: ActionId::Resume,
+                        ..file.clone()
+                    },
+                );
+                frame();
+                press(name);
+                hover(space);
+                hover(name);
+                assert_eq!(cursor::current(window), Cursor::NotAllowed);
+                release(name);
+                assert!(s.get_file_drag_id().is_empty() && actions.borrow().is_empty());
+                assert!(!s.get_tracking() && !s.get_dragging());
+                rows.set_row_data(0, file);
+            }
+            frame();
+            hover(space);
+            assert_eq!(cursor::current(window), Cursor::Default);
+            press(space);
+            hover(name);
+            hover(LogicalPosition::new(name.x + 10., name.y));
+            assert!(s.get_tracking() && s.get_dragging());
+            assert_eq!(cursor::current(window), Cursor::Crosshair);
+            window.dispatch_event(WindowEvent::PointerExited);
+            assert!(!s.get_tracking() && !s.get_dragging());
+            assert!(actions.borrow().is_empty());
+            s.set_mobile_storage(true);
+            frame();
+            press(name);
+            hover(LogicalPosition::new(name.x, name.y + 15.));
+            window.dispatch_event(WindowEvent::PointerExited);
+            assert!(s.get_file_drag_id().is_empty() && actions.borrow().is_empty());
         }
     }
 }

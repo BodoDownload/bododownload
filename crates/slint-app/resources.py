@@ -105,10 +105,11 @@ def wall_fill(ink, bg, layer=False):
 
 glass = re.search(r"blur\((\d+)px\)", tokens["glass"]["blur"])[1]
 themes = tokens["theme"]["list"]
+brand = json.loads((repo / "design/brand/palette.json").read_text(encoding="utf-8"))
 selection = tokens["theme"]["selection"]
 kinds = tokens["theme"]["kindHue"]
 fields = list(themes[0]["color"]) + ["chrome", "on-chrome", "secondary", "tint", "wall-fill", "bar-fill"]
-fields += ["selection", "selection-secondary"]
+fields += ["brand", "selection", "selection-secondary"]
 fields += ["settings-paper", "settings-surface"]
 fields += ["k-" + kind for kind in kinds]
 # Shared scales come from the same tokens as CSS. Native-only roles cover
@@ -170,6 +171,7 @@ for i, theme in enumerate(themes):
                   "wall": gradient, "wall-fill": wall_fill(ink, bg), "bar-fill": wall_fill(ink, bg, True), "chrome": mix(ink, bg, .14) if dark else ink,
                   "on-chrome": ink if dark else bg,
                   "secondary": mix(ink, bg, tokens["theme"]["secondaryInk"]),
+                  "brand": color(brand[theme["id"]]),
                   "selection": f'({attrs["accent"]}).with-alpha({selection["opacity"]})',
                   "selection-secondary": mix(ink, bg, selection["secondaryInk"]),
                   "tint": mix(palette["danger"], palette["surface"], .14)})

@@ -1,12 +1,12 @@
 // Drag to select downloads, like a file manager.
-// Mouse: drag a box from any empty space or row background; every row it touches is selected.
+// Mouse: drag a box from empty space only. Every row it touches is selected.
 //   Ctrl, Cmd or Shift adds to the current selection instead of replacing it. Esc cancels.
 // Touch: hold a row's select box (or press it while already selecting) and slide up or down;
 //   every row between the first one and your finger takes the first row's new state.
 // Rows are found by `data-download-id`. The box is drawn fixed to the window so no parent clips it,
 // and the page scrolls on its own while the pointer rests near the top or bottom edge.
 import type { Action } from 'svelte/action';
-import { rangeOf } from './selection';
+import { dragOrigin, rangeOf } from './selection';
 import { GESTURE } from '$lib/design/tokens';
 
 export type DragSelectOptions = {
@@ -15,12 +15,10 @@ export type DragSelectOptions = {
   touch: boolean;
 };
 
-const THRESHOLD = 4; // px the mouse moves before a press becomes a box
+const THRESHOLD = 4; // px the mouse moves before a press becomes a drag
 const SLOP = 8; // px a finger may wander while holding
 const EDGE = 56; // px from the window edge where auto-scroll starts
 const MAX_SPEED = 18; // px per frame at the very edge
-// Presses on these never start a box: they are controls with their own job.
-const CONTROLS = 'input, textarea, select, a[href], [contenteditable], .actions, .ib, .cb, form, header, nav, dialog, [role="dialog"], .section-head, .selection-bar, .tip, [data-no-drag-select]';
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 
@@ -71,7 +69,11 @@ function edgeSpeed(y: number): number {
   return 0;
 }
 
-function mouseBox(root: HTMLElement, options: () => DragSelectOptions, start: PointerEvent) {
+function mouseDrag(root: HTMLElement, options: () => DragSelectOptions, start: PointerEvent, origin: 'space' | 'file') {
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const cursor = origin === 'space' ? 'drag-selecting' : 'drag-unavailable';
+  let active = false;
   const sx = start.clientX + scrollX, sy = start.clientY + scrollY;
   const base = start.ctrlKey || start.metaKey || start.shiftKey ? new Set(options().selected()) : new Set<string>();
   const before = new Set(options().selected());
@@ -100,40 +102,46 @@ function mouseBox(root: HTMLElement, options: () => DragSelectOptions, start: Po
   };
 
   const move = (event: PointerEvent) => {
+    if (event.pointerId !== start.pointerId) return;
     x = event.clientX; y = event.clientY;
-    if (!box && Math.hypot(x - start.clientX, y - start.clientY) < THRESHOLD) return;
-    if (!box) {
+    if (!active) {
+      if (Math.hypot(x - start.clientX, y - start.clientY) < THRESHOLD) return;
+      active = true;
       root.setPointerCapture?.(start.pointerId);
-      document.documentElement.classList.add('drag-selecting');
-      stop = autoScroll(() => edgeSpeed(y), update);
+      document.documentElement.classList.add(cursor);
+      if (origin === 'space') stop = autoScroll(() => edgeSpeed(y), update);
     }
-    update();
+    // Sample rows have no files to hand to the OS. Consume the drag without
+    // opening the row, selecting it or exposing its source URL.
+    if (origin === 'space') update();
   };
   const finish = (cancel: boolean) => {
-    removeEventListener('pointermove', move);
-    removeEventListener('pointerup', up);
-    removeEventListener('pointercancel', cancelled);
-    removeEventListener('keydown', key, true);
+    if (signal.aborted) return;
+    listeners.abort();
+    if (!active) return;
     stop();
-    document.documentElement.classList.remove('drag-selecting');
+    document.documentElement.classList.remove(cursor);
+    if (!cancel) swallowNextClick(0);
     if (!box) return;
-    swallowNextClick();
     if (cancel) options().apply(before);
     const gone = box;
     gone.classList.remove('on');
     setTimeout(() => gone.remove(), 160);
   };
-  const up = () => finish(false);
-  const cancelled = () => finish(true);
-  const key = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || !box) return;
-    event.preventDefault(); event.stopPropagation();
-    finish(true);
+  const release = (event: PointerEvent) => {
+    if (event.pointerId === start.pointerId) finish(event.type !== 'pointerup');
   };
-  addEventListener('pointermove', move);
-  addEventListener('pointerup', up);
-  addEventListener('pointercancel', cancelled);
-  addEventListener('keydown', key, true);
+  const cancel = () => finish(true);
+  addEventListener('pointermove', move, { signal });
+  addEventListener('pointerup', release, { signal });
+  addEventListener('pointercancel', release, { signal });
+  addEventListener('blur', cancel, { signal });
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !active) return;
+    event.preventDefault(); event.stopPropagation();
+    cancel();
+  }, { capture: true, signal });
+  return cancel;
 }
 
 function touchRange(root: HTMLElement, options: () => DragSelectOptions, start: PointerEvent, first: string, immediate: boolean) {
@@ -199,17 +207,16 @@ function touchRange(root: HTMLElement, options: () => DragSelectOptions, start: 
 export const dragSelect: Action<HTMLElement, DragSelectOptions> = (root, initial) => {
   let current = initial;
   const options = () => current;
+  let cancelMouse: (() => void) | undefined;
 
   const down = (event: PointerEvent) => {
     if (!event.isPrimary || event.button !== 0) return;
     const target = event.target as Element | null;
     if (!target || !root.contains(target)) return;
     if (event.pointerType === 'mouse' && !current.touch) {
-      if (target.closest(CONTROLS)) return;
-      // A row's own name button may start a box; any other button keeps its click.
-      const button = target.closest('button');
-      if (button && !button.closest('[data-download-id]')) return;
-      mouseBox(root, options, event);
+      cancelMouse?.();
+      const origin = dragOrigin(target);
+      if (origin !== 'control') cancelMouse = mouseDrag(root, options, event, origin);
       return;
     }
     if (event.pointerType === 'mouse' || !current.touch) return;
@@ -222,6 +229,6 @@ export const dragSelect: Action<HTMLElement, DragSelectOptions> = (root, initial
   root.addEventListener('pointerdown', down);
   return {
     update(next) { current = next; },
-    destroy() { root.removeEventListener('pointerdown', down); },
+    destroy() { cancelMouse?.(); root.removeEventListener('pointerdown', down); },
   };
 };

@@ -19,7 +19,7 @@ The full spec lives in [design/README.md](../design/README.md), with shared toke
 | Transfer states | Paused and failed rows use a striped fill. Failed rows tint red and show the cause. Every state also has words or an icon label. |
 | Typography | Geist for text, Geist Mono for figures, bundled with the app. Tabular figures for bytes, rates, and estimates. |
 | Icons | Tabler, bundled. Icons over text; every icon button has a name and a tooltip. |
-| Brand | The pixel octopus (Kambiz's goggles, lime ▼ in each lens) sits beside the time left. It turns grey in monochrome themes. |
+| Brand | The same pixel octopus sits beside the time left and appears on browser offers. Its tile and both goggle highlights follow the theme together. The installed icon stays lime. |
 | Motion | Rows glide between sections (280 ms ease-in-out). Sheets and drawers enter on the drawer curve and ease in and out on dismissal. Toasts slide from the bottom. Reduced motion keeps fades only. Keyboard actions never animate. |
 
 Nothing loads from the network: fonts, icons, and art ship inside the app.
@@ -38,7 +38,9 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 - **Paste field** adds a link to the default folder with the default connection count. A skeleton row appears at once and is replaced by the real row. The ⋯ button opens the full New download dialog with the link filled in.
 - **Sections** are Downloading, Needs you, Paused, Up next, and Recently done (the last three, with See all). Each header has a round checkbox that selects the section.
 - **Ready** is a sortable, searchable table of finished files with multi-select kind filters. In Ready and Recently done, click a finished row once to focus it. Double-click or press Enter to open the file in its default app. The folder button reveals the file. Use **⋯** for Details and other actions.
-- **Selection**: hover a file tile for its checkbox, ⌘/Ctrl-click or Shift-click rows, ⌘A, Esc. The selection bar shows the total beside a separate Select all button. For mixed selections, the menu counts only the downloads each action can pause or resume. Space pauses or resumes; Backspace asks to delete.
+- **File dragging** starts on a completed file in either list. Drop it into a folder or an app to copy it. Dragging a selected file includes the other selected completed files. Dragging a file outside the selection copies just that file. BodoDownload keeps the originals in place.
+- **Selection** starts with a drag from empty space, a checkbox, ⌘/Ctrl-click or Shift-click. Esc cancels a box selection. The selection bar shows the total and switches from Select all to Deselect all. Space pauses or resumes eligible downloads and Backspace asks to delete.
+- **Cursors** use a hand on enabled actions and sortable headings, a text cursor in editors, and an arrow over empty space. A box selection uses a crosshair. During a file drag the destination indicates whether it accepts a copy.
 - **Right-click** opens the row menu beside the pointer, leaving a gap even when the menu flips upward or to the left. Available actions depend on the state of the download. The Delete shortcut shows the Mac backspace icon or Del on Windows and Linux.
 - **Remove** takes a download out of the list. Selecting **Also delete the files** changes the confirmation to **Delete file** or **Delete files**. Desktop remembers the last choice. Running downloads stop. A toast offers **Undo** for 10 seconds before anything is removed.
 - **Expired links**: a failed row whose server refused the link (HTTP 401, 403, 404, or 410) says so and offers a link button. Pasting a fresh link keeps the saved bytes; the engine checks it is the same file first.

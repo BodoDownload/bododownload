@@ -10,6 +10,7 @@
   --on-accent: #111110;
   --danger: #e5484d;
   --danger-ink: #b3261e;
+  --brand: #c6f36d;
   --font: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --space-0: 2px;
   --space-1: 4px;
@@ -59,5 +60,6 @@
     --on-accent: #111110;
     --danger: #ff8a7a;
     --danger-ink: #ff8a7a;
+    --brand: #c6f36d;
   }
 }

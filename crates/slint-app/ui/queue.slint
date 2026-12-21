@@ -1,9 +1,9 @@
 import { PendingAction, ActionId, TransferGroup, TransferStatus } from "actions.slint";
 import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
 import { Tracking, Paint, Face, Radius, Interaction, Label, Glyph, Action, ActionGroup, Pill } from "@flow";
-import { Filename, Reveal } from "@flow";
+import { Filename, Reveal, ClickArea } from "@flow";
 import { Session, Transfer, Section } from "state.slint";
-import { FilenameTip, TransferTile, TransferActions } from "transfer-controls.slint";
+import { FilenameTip, FileTouchArea, FileGutter, TransferTile, TransferActions } from "transfer-controls.slint";
 import { PickerRow } from "settings-controls.slint";
 
 component Group inherits Rectangle {
@@ -111,7 +111,7 @@ export component Row inherits Rectangle {
                 text: plate.x < 0px ? "Delete" : root.done ? "Folder" :
                     root.item.can-advance ? "Next" : "Link";
             }
-            TouchArea { clicked => { root.swipe(); } }
+            ClickArea { clicked => { root.swipe(); } }
         }
     }
     function swipe() {
@@ -157,6 +157,7 @@ export component Row inherits Rectangle {
         }
 
 
+        FileGutter { file: root.item; }
         tile := TransferTile {
             x: Flow.phone ? Space.md : Space.content; item: root.item; filled: root.fill;
         }
@@ -206,7 +207,7 @@ export component Row inherits Rectangle {
             font-size: TypeScale.figure; letter-spacing: Tracking.headline; font-weight: Weight.strong;
         }
         FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
-        body := TouchArea {
+        body := FileTouchArea {
             x: root.done && Session.chosen == 0 ? 0px : tile.x + tile.width;
             width: actions.x - self.x;
             private property <bool> sliding;
@@ -218,23 +219,20 @@ export component Row inherits Rectangle {
             property <length> finger: self.absolute-position.x + self.mouse-x;
             private property <bool> held;
             private property <ActionId> activate;
-            private property <string> pressed-id;
+            file: root.item;
             private property <bool> refocused;
-            double-clicked => {
-                if (!self.sliding && self.refocused && self.activate == ActionId.focus-file && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
+            opened => {
+                if (!self.sliding && self.refocused && self.activate == ActionId.focus-file && !self.held && !Session.dragging) {
                     Session.act(ActionId.open,root.item.id);
                 }
             }
-            pointer-event(e) => {
-                if (Session.dragging) { self.held = true; }
-                Session.mouse(e,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+            file-event(e) => {
                 if (e.kind == PointerEventKind.down) {
                     self.sliding = false; self.held = false;
                     self.last-time = animation-tick(); self.velocity = 0;
                     self.origin = self.finger; self.last-x = self.origin; self.base = plate.x;
                     if (Flow.phone) { Session.swiped = root.item.id; }
                     Flow.keyboard = false;
-                    self.pressed-id = root.item.id;
                     self.refocused = Session.focused-file == root.item.id;
                     self.activate = Session.row-action(e,root.item);
                     if (e.button == PointerEventButton.right) {
@@ -242,7 +240,7 @@ export component Row inherits Rectangle {
                         Session.menu(root.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, 0px);
                     }
                 }
-                if (e.kind == PointerEventKind.move && self.pressed && Flow.phone) {
+                if (e.kind == PointerEventKind.move && self.pressed && Flow.phone && Session.mobile-storage) {
                     if (!self.held && (self.sliding || (abs(self.finger - self.origin) > 8px &&
                         abs(self.finger - self.origin) > abs(self.mouse-y - self.pressed-y)))) {
                         self.velocity = ((self.finger - self.last-x) / 1px) / max(1,(animation-tick() - self.last-time) / 1ms);
@@ -260,17 +258,17 @@ export component Row inherits Rectangle {
                 }
                 if (e.kind == PointerEventKind.cancel) { root.shift = 0px; }
             }
-            clicked => {
-                if (!self.sliding && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
+            tapped => {
+                if (!self.sliding && !self.held && !Session.dragging) {
                     if (root.shift != 0px) { self.held = true; root.shift = 0px; }
                     else { Session.act(self.activate, root.item.id); }
                 }
             }
         }
         Timer {
-            running: body.pressed && (Flow.phone || Session.mobile-storage) && !body.sliding && !body.held;
+            running: body.pressed && Session.mobile-storage && !body.sliding && !body.held;
             interval: Curves.long-press-ms * 1ms;
-            triggered => { body.held = true; Session.act(root.done && Session.mobile-storage ? ActionId.toggle : ActionId.menu, root.item.id); }
+            triggered => { body.held = true; Session.act(root.done ? ActionId.toggle : ActionId.menu, root.item.id); }
         }
         actions := TransferActions {
             visible: !root.unavailable; item: root.item;

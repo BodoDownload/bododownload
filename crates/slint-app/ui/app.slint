@@ -117,7 +117,8 @@ export component App inherits FlowWindow {
             Interaction.keyboard-action();
             if (Session.release-modal) { return accept; }
             if (event.text == Key.Escape) {
-                if (Session.tracking) { Session.end-drag(true); }
+                if (Session.file-drag-id != "") { Session.file-drag-id = ""; }
+                else if (Session.tracking) { Session.end-drag(true); }
                 else if (Session.setting != Setting.none) { Session.cancel-setting(); }
                 else if (Session.opened) { Session.dismiss(); }
                 else { Session.act(ActionId.clear,""); }
@@ -175,14 +176,18 @@ export component App inherits FlowWindow {
                     }
                 }
                 scroll := ContentScroll {
+                    // The mouse belongs to the row or the empty-space selector.
+                    // Keep wheel, touchpad and touch scrolling independent.
+                    mouse-drag-pan-enabled: Session.mobile-storage;
                     interactive: !Session.dragging && Session.setting == Setting.none;
                     property <length> top-edge: parent.bar-height;
                     y: 0px; height: parent.height;
                     width: parent.width; content-width: self.width;
                     content-height: max(self.height, page.y + page.height + (Flow.phone ? 120px : 140px));
-                    if !Flow.phone: TouchArea {
+                    if !Session.mobile-storage: TouchArea {
                         width: scroll.width; height: scroll.content-height; y: 0;
-                        pointer-event(e) => { Session.mouse(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                        mouse-cursor: Session.dragging ? MouseCursor.crosshair : MouseCursor.default;
+                        pointer-event(e) => { Session.background-pointer(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                     }
                     page := Rectangle {
                         x: (scroll.width - self.width) / 2; y: scroll.top-edge + (Flow.phone ? Space.field : Space.compact);

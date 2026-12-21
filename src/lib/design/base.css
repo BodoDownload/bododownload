@@ -9,7 +9,7 @@
 @font-face { font-family: 'Geist Mono'; src: url('./fonts/geist-mono.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 :root {
   /* Values come from tokens.css (generated from design/tokens.json); theme.ts swaps the colour roles at runtime. */
-  --mark-filter: none; --glass-blur: none;
+  --glass-blur: none;
 
   /* Derived roles */
   --line: color-mix(in srgb, var(--ink) 9%, transparent);
@@ -37,7 +37,10 @@ html, body { margin: 0; min-height: 100%; }
 body { overflow-x: clip; }
 body { background: var(--wall); background-attachment: fixed; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; border: 0; background: none; padding: 0; }
+button { border: 0; background: none; padding: 0; }
+button:enabled, select:enabled, a[href], summary, label[for], .scrim { cursor: pointer; }
+label:has(select:enabled) { cursor: pointer; }
+label:has(input:enabled, textarea:enabled) { cursor: text; }
 button:disabled { cursor: default; opacity: .45; }
 .num { font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -57,7 +60,8 @@ h1, h2, h3, p { margin: 0; }
 /* ───────── Drag-select box (src/lib/ui/dragSelect.ts), fixed to the window so nothing clips it */
 .drag-box { position: fixed; z-index: 2147483646; pointer-events: none; border-radius: 6px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); opacity: 0; transition: opacity var(--dur-press) var(--ease-out); }
 .drag-box.on { opacity: 1; }
-.drag-selecting, .drag-selecting * { user-select: none !important; -webkit-user-select: none !important; cursor: default; }
+.drag-selecting, .drag-selecting * { user-select: none !important; -webkit-user-select: none !important; cursor: crosshair !important; }
+.drag-unavailable, .drag-unavailable * { cursor: not-allowed !important; }
 
 /* Skeleton */
 .shim { background: linear-gradient(90deg, var(--fill) 0, var(--fill-2) 50%, var(--fill) 100%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; border-radius: 6px; }

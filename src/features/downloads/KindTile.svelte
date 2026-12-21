@@ -19,7 +19,7 @@
 <span class="tile" class:on-fill={onFill} class:selectable={checked !== undefined} class:marked={!!checked} style:--kind={`var(--k-${kind})`}>
   <span class="kind-icon"><Icon size={size} stroke={1.8} /></span>
   {#if checked !== undefined}
-    <button type="button" class="tile-check" data-no-drag-select role="checkbox" aria-checked={checked}
+    <button type="button" class="tile-check" role="checkbox" aria-checked={checked}
       aria-label={(checked === true ? 'Deselect ' : 'Select ') + fileName}
       onclick={(event) => { event.stopPropagation(); onToggle?.(event); }}>
       <span class="empty"><Checkbox checked={false} size="md" /></span>

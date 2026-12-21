@@ -12,6 +12,7 @@ use std::{
 
 mod browsers;
 mod extension;
+pub(crate) mod file_drag;
 mod notification_batch;
 
 // A second native messaging process forwards only the manifest path. The owner

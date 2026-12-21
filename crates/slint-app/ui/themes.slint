@@ -1,5 +1,5 @@
 import { Flow, Icons, Curves, Space, Size, TypeScale, Paint, Radius, Interaction } from "@flow";
-import { Label, Glyph } from "@flow";
+import { Label, Glyph, ClickArea } from "@flow";
 import { Session, Setting } from "state.slint";
 
 export component ThemePicker inherits Rectangle {
@@ -54,8 +54,7 @@ export component ThemePicker inherits Rectangle {
             border-color: Paint.swatch-ring; border-width: Size.outline; background: theme.colors.accent;
         }
         if on: Glyph { source: Icons.check; colorize: theme.colors.ink; }
-        hit := TouchArea {
-            mouse-cursor: pointer;
+        hit := ClickArea {
             clicked => { Flow.keyboard = false; parent.choose(); }
             changed has-hover => {
                 if (self.has-hover && Session.setting == Setting.theme) { root.hovered = theme.name; }

@@ -5,7 +5,7 @@ BodoDownload ships one Slint interface on macOS, Windows, Linux, Android and iOS
 | File | What it is |
 | --- | --- |
 | [`tokens.json`](tokens.json) | Shared type, space, radius, elevation, easing, durations, gesture thresholds and 19 themes. |
-| [`brand/`](brand) | App icon (octopus on lime), one-colour icon, and the black template icon for the menu bar and tray. |
+| [`brand/`](brand) | App icon (octopus on lime), themed in-app layers, full mascot and a template icon for the menu bar and tray. |
 
 ## Native Flow
 
@@ -37,6 +37,7 @@ After [setting up the native build](../crates/slint-app/README.md#run-locally), 
 | Need | Use | Layout contract |
 | --- | --- | --- |
 | An icon button or related actions | `Action`, `Pill`, `ActionGroup` | Provide a label or caption. The group owns spacing and end padding. Let it measure visible buttons. |
+| A custom click target | `ClickArea` | Enabled actions show a pointing hand. Keep the text cursor for editors, the grab cursor for sheet handles and the arrow on empty space. |
 | Search or a link with actions | `IconField` with `FieldAction` children | The leading glyph and trailing group reserve the editable area. Buttons of different sizes share a center line. |
 | A labeled input with a sibling button | `FormRow`, `Field` | The text field takes the remaining width after the button and gap. Use `InputRow` for an unlabeled layout. |
 | A short value between dividers | `InlineRow`, `TimeInput` | The row leaves space above and below a full touch target. The placeholder sets the field width even while typing. |
@@ -120,6 +121,7 @@ Views ask for a role; the theme answers with a value.
 | `ink-2` / `mute` | Secondary / tertiary text | `#45433d` / `#6b685f` | `#a29e93` |
 | `line` / `fill` | Hairlines / soft control fill | ink at 8 % / 6 % | bg-ink at 10 % / 8 % |
 | `accent` | The one action colour: add, selected, on | `#c6f36d` | `#c6f36d` |
+| `brand` | Tile and goggle highlights inside the app | `#c6f36d` | `#c6f36d` |
 | `on-accent` | Text and icons on accent | `#111110` | `#111110` |
 | `selection` | One overlay on a focused or newly completed row | 22% accent | 22% accent |
 | `selection-secondary` | Metadata over the highlight | 96% ink with bg | 96% ink with bg |
@@ -207,4 +209,6 @@ A swipe action never repeats a button already on the row. Every swipe action is 
 
 ## Brand
 
-The mascot is a dark pixel octopus wearing Kambiz's goggles as a pair, with a lime ▼ in each lens: the eight arms are parallel downloads. It sits on lime in the app icon and becomes a one-colour template in the menu bar. Inside the app it appears once, left of the big time, with the name above the number. Monochrome themes turn it grey.
+The mascot is a dark pixel octopus wearing Kambiz's goggles. Its eight arms represent parallel downloads. The installed app icon stays lime and the menu bar uses a one-colour template.
+
+Inside the app the tile and the ▼ in each lens share the animated `brand` colour. It follows `accent`. Flow lightens dark accents just enough to reach 3.5:1 against the octopus body and checks that fades between themes stay above 3:1. The same full-colour mascot sits above it in every theme, including monochrome. Run `pnpm tokens` after updating [app-icon.svg](brand/app-icon.svg) or the themes to regenerate the tile, mascot layer and [shared palette](brand/palette.json).

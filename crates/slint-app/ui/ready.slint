@@ -1,8 +1,8 @@
 import { ActionId } from "actions.slint";
 import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
-import { Tracking, Face, Radius, Label, Glyph, Action, IconField, Filename } from "@flow";
+import { Tracking, Face, Radius, Label, Glyph, Action, IconField, Filename, ClickArea } from "@flow";
 import { Session, Transfer } from "state.slint";
-import { FilenameTip, TransferTile, TransferActions } from "transfer-controls.slint";
+import { FilenameTip, FileTouchArea, FileGutter, TransferTile, TransferActions } from "transfer-controls.slint";
 import { PickerRow, ReadyOrder } from "settings-controls.slint";
 
 component Column inherits Rectangle {
@@ -18,7 +18,7 @@ component Column inherits Rectangle {
         color: root.header ? (Session.sort == root.title ? Flow.t.ink : Flow.t.mute) : root.value-color;
         horizontal-alignment: Flow.phone && root.title == "Size" ? right : left;
     }
-    if header: TouchArea { clicked => { Session.order(root.title); } }
+    if header: ClickArea { clicked => { Session.order(root.title); } }
 }
 
 component Record inherits Rectangle {
@@ -34,6 +34,7 @@ component Record inherits Rectangle {
     private property <length> edge: Flow.phone ? Space.md : Space.content;
     private property <length> file-end: kind.x - gap;
     Rectangle { y: parent.height - 1px; height: Size.line; background: Flow.line; }
+    if !header: FileGutter { file: root.item; }
     if header: Column { x: root.edge; width: root.file-end - self.x; title: "Name"; header: true; }
     if !header: TransferTile {
         x: root.edge; height: Flow.phone ? Size.compact : Size.tile; border-radius: Radius.focus; item: root.item;
@@ -51,25 +52,22 @@ component Record inherits Rectangle {
     if !header: Rectangle {
         x: 0; width: actions.x;
         FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
-        body := TouchArea {
+        body := FileTouchArea {
             x: Session.chosen == 0 ? 0px : root.edge + 52px;
             width: parent.width - self.x;
             private property <bool> held;
             private property <ActionId> activate;
-            private property <string> pressed-id;
+            file: root.item;
             private property <bool> refocused;
-            double-clicked => {
-                if (self.refocused && self.activate == ActionId.focus-file && !self.held && !Session.dragging && self.pressed-id == root.item.id) {
+            opened => {
+                if (self.refocused && self.activate == ActionId.focus-file && !self.held && !Session.dragging) {
                     Session.act(ActionId.open,root.item.id);
                 }
             }
-            clicked => { if (!self.held && !Session.dragging && self.pressed-id == root.item.id) { Session.act(self.activate, root.item.id); } }
-            pointer-event(e) => {
-                if (Session.dragging) { self.held = true; }
-                Session.mouse(e,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+            tapped => { if (!self.held && !Session.dragging) { Session.act(self.activate, root.item.id); } }
+            file-event(e) => {
                 if (e.kind == PointerEventKind.down) {
                     Flow.keyboard = false;
-                    self.pressed-id = root.item.id;
                     self.refocused = Session.focused-file == root.item.id;
                     self.activate = Session.row-action(e,root.item);
                     self.held = e.button == PointerEventButton.right;
@@ -78,9 +76,9 @@ component Record inherits Rectangle {
             }
         }
         Timer {
-            running: body.pressed && (Flow.phone || Session.mobile-storage) && !body.held;
+            running: body.pressed && Session.mobile-storage && !body.held;
             interval: Curves.long-press-ms * 1ms;
-            triggered => { body.held = true; Session.act(Session.mobile-storage ? ActionId.toggle : ActionId.menu, root.item.id); }
+            triggered => { body.held = true; Session.act(ActionId.toggle, root.item.id); }
         }
     }
     kind := Column { x: size.x - (root.show-kind ? self.width + root.gap : 0px);

@@ -68,6 +68,12 @@ function check(file, { library, catalog, gallery, siblings }) {
     const { index, component, properties } = item;
     const get = key => properties.find(p => p.name === key)?.value;
     const button = action.test(type);
+    if (type === 'TouchArea' && item.clickable && !/^(?:MouseCursor\.)?text$/.test(get('mouse-cursor'))) {
+      report(index, 'Use ClickArea for clickable regions so the cursor follows the action');
+    }
+    if (library && component === 'ClickArea' && get('mouse-cursor') !== 'pointer') {
+      report(index, 'ClickArea must use the pointer cursor');
+    }
     if (type === 'Window' && !library) {
       report(index, 'Use FlowWindow from @flow for app windows');
     } else if (type === 'Text' && !(library && component === 'Label')) {

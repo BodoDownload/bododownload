@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import tokens from '../../design/tokens.json' with { type: 'json' };
-import { validateThemes } from './themes.mjs';
+import { brandColor, validateBrandPalette, validateThemes } from './themes.mjs';
 
 const { theme } = tokens;
+
+test('the mascot keeps light accents and stays legible across theme changes', () => {
+  const palette = Object.fromEntries(theme.list.map(t => [t.id, brandColor(t)]));
+  assert.equal(palette.lime, theme.list.find(t => t.id === 'lime').color.accent);
+  assert.equal(palette.monodark, '#ffffff');
+  assert.doesNotThrow(() => validateBrandPalette(palette));
+  assert.throws(() => validateBrandPalette({ mono: '#000000' }), /mono mascot on brand tile/);
+  // Both endpoints clear 3:1. Their darker midpoint would lose contrast.
+  assert.throws(() => validateBrandPalette({ a: '#4c79f2', b: '#c36443' }), /b to a mascot frame/);
+});
 
 test('completed filenames and metadata meet 4.5:1 during focus and the entire completion fade', () => {
   assert.doesNotThrow(() => validateThemes(theme));

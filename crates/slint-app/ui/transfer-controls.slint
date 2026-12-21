@@ -1,6 +1,6 @@
 import { ActionId, TransferStatus, ActionStyle } from "actions.slint";
 import { Flow, Icons, Curves, Space, Size, IconSize, TypeScale, Weight, Tracking } from "@flow";
-import { Radius, Interaction, Label, Glyph, ChoiceMark, Action, ActionGroup } from "@flow";
+import { Radius, Interaction, Label, Glyph, ChoiceMark, Action, ActionGroup, ClickArea } from "@flow";
 import { Session, Transfer } from "state.slint";
 
 export component FilenameTip inherits Rectangle {
@@ -17,6 +17,50 @@ export component FilenameTip inherits Rectangle {
     }
 }
 
+// A press belongs to its original file, even if the list reorders or the
+// pointer crosses another row. Background selection has a separate hit area.
+export component FileTouchArea inherits ClickArea {
+    in property <Transfer> file;
+    in property <bool> drag-only;
+    private property <string> pressed-id;
+    private property <bool> can-drag;
+    private property <bool> dragged;
+    private property <bool> tap: !dragged && pressed-id == file.id;
+    callback file-event(PointerEvent);
+    callback tapped();
+    callback opened();
+    mouse-cursor: self.pressed && dragged ? (can-drag ? MouseCursor.grabbing : MouseCursor.not-allowed)
+        : drag-only ? MouseCursor.default : MouseCursor.pointer;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            self.pressed-id = self.file.id;
+            self.dragged = false;
+            self.can-drag = e.button == PointerEventButton.left && self.file.status == TransferStatus.completed;
+        } else if (e.kind == PointerEventKind.move && self.pressed && !Session.mobile-storage && !self.dragged
+            && Session.past-drag-threshold(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y)) {
+            self.dragged = true;
+            if (self.can-drag && self.pressed-id == self.file.id && self.pressed-id != "") {
+                Interaction.tooltip = "";
+                Session.file-drag-id = self.pressed-id;
+                Session.act(ActionId.drag-file, self.pressed-id);
+            }
+        } else if ((e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)
+            && self.dragged && Session.file-drag-id == self.pressed-id) {
+            Session.file-drag-id = "";
+        }
+        self.file-event(e);
+    }
+    clicked => { if (self.tap) { self.tapped(); } }
+    double-clicked => { if (self.tap) { self.opened(); } }
+}
+
+// Gaps around the checkbox and between actions belong to the file, but a
+// plain click in one of these gaps must never invoke a neighbouring action.
+export component FileGutter inherits FileTouchArea {
+    enabled: !Session.mobile-storage;
+    drag-only: true;
+}
+
 export component Tile inherits Rectangle {
     in property <Transfer> item;
     in property <string> row-id;
@@ -26,6 +70,7 @@ export component Tile inherits Rectangle {
     in property <bool> filled;
     in property <bool> checked;
     in property <bool> selecting;
+    in property <bool> selectable: true;
     callback clicked;
     height: Flow.phone ? Size.compact : Size.touch; width: self.height;
     border-radius: Radius.md;
@@ -78,18 +123,21 @@ export component Tile inherits Rectangle {
         ChoiceMark { width: IconSize.file; selected: root.displayed; outline: Flow.t.ink.with-alpha(0.45); }
     }
     accessible-role: checkbox;
+    accessible-enabled: selectable;
     accessible-checked: checked;
     accessible-label: (checked ? "Deselect " : "Select ") + item.title + item.tail;
-    accessible-action-default => { root.clicked(); }
-    hit := TouchArea {
+    accessible-action-default => { if (root.selectable) { root.clicked(); } }
+    hit := FileTouchArea {
+        file: root.item;
+        enabled: root.selectable;
         property <bool> painted;
         property <bool> wandered;
         function paint() {
             self.painted = true;
             Session.start-drag(self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y,true,root.row-id);
         }
-        pointer-event(e) => {
-            if (!Flow.phone || root.row-id == "") { return; }
+        file-event(e) => {
+            if (!Session.mobile-storage || root.row-id == "") { return; }
             if (e.kind == PointerEventKind.down) {
                 self.painted = false; self.wandered = false;
                 if (root.selecting) { self.paint(); }
@@ -100,10 +148,10 @@ export component Tile inherits Rectangle {
                 Session.end-drag(e.kind == PointerEventKind.cancel);
             }
         }
-        clicked => { if (!self.painted && !self.wandered) { root.clicked(); } }
+        tapped => { if (!self.painted && !self.wandered) { root.clicked(); } }
     }
     Timer {
-        running: Flow.phone && hit.pressed && !hit.painted && !hit.wandered && root.row-id != "";
+        running: Session.mobile-storage && hit.pressed && !hit.painted && !hit.wandered && root.row-id != "";
         interval: Curves.long-press-ms * 1ms;
         triggered => { hit.paint(); }
     }

@@ -49,10 +49,41 @@ pub(crate) fn accepts(request: ActionId, available: ActionId) -> bool {
             available,
             ActionId::Resume | ActionId::Retry | ActionId::Fresh
         ),
-        ActionId::Reveal => available == ActionId::Open,
+        ActionId::Reveal | ActionId::DragFile => available == ActionId::Open,
         ActionId::None => false,
         _ => request == available,
     }
+}
+
+/// Dragging an unselected file leaves an existing selection alone. For a
+/// selected source, export only completed members of the filtered list.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(super) fn drag_targets(
+    source: &str,
+    rows: impl Iterator<Item = Transfer>,
+    selected: &HashSet<String>,
+    pending: &HashSet<String>,
+) -> Vec<String> {
+    let group = selected.contains(source);
+    let mut ids = Vec::new();
+    let mut found = false;
+    for row in rows {
+        let id = row.id.as_str();
+        if pending.contains(id) || !accepts(ActionId::DragFile, row.primary) {
+            continue;
+        }
+        if id == source || (group && selected.contains(id)) {
+            found |= id == source;
+            ids.push(id.to_owned());
+            if !group {
+                break;
+            }
+        }
+    }
+    if !found {
+        ids.clear();
+    }
+    ids
 }
 
 #[derive(Default)]
@@ -119,6 +150,40 @@ mod tests {
             added_at_ms: None,
             completed_at_ms: None,
             segments: vec![],
+        }
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn file_drag_requires_a_completed_source_and_skips_unfinished_and_hidden_files() {
+        let selected = HashSet::from([
+            "first".into(),
+            "paused".into(),
+            "removed".into(),
+            "last".into(),
+            "hidden".into(),
+        ]);
+        let pending = HashSet::from(["removed".into()]);
+        let rows = [
+            transfer("first", State::Completed),
+            transfer("paused", State::Paused),
+            transfer("removed", State::Completed),
+            transfer("other", State::Completed),
+            transfer("last", State::Completed),
+        ];
+        let drag = |id| {
+            drag_targets(
+                id,
+                rows.iter().map(|d| projection::transfer(d, false)),
+                &selected,
+                &pending,
+            )
+        };
+        assert_eq!(drag("first"), ["first", "last"]);
+        assert_eq!(drag("last"), ["first", "last"]);
+        assert_eq!(drag("other"), ["other"]);
+        for id in ["hidden", "removed", "paused", "unknown"] {
+            assert!(drag(id).is_empty());
         }
     }
 

@@ -2,7 +2,7 @@
 // elements and direct property bindings needed by the Flow source rules.
 const literals = /"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 const dependency = /\b(import|export)\s*(?:(\*|\{([^{}]*)\})\s*from\s*)?"([^"]*)"/dg;
-const binding = /(?:(?:\bcomponent\s+([\w-]+)\s+inherits\s+)?\b([\w-]+)\s*)?\{|\}|\b([\w-]+)\s*(?::|<=>)\s*([^;{}]+);/g;
+const binding = /(?:(?:\bcomponent\s+([\w-]+)\s+inherits\s+)?\b([\w-]+)\s*)?\{|\}|\b([\w-]+)\s*(?::|<=>)\s*([^;{}]+);|\b((?:double[-_])?clicked)\s*(?:\(\s*\)\s*)?=>\s*\{/g;
 
 function parse(source) {
   // Preserve offsets and empty strings. Read only import paths unmasked.
@@ -34,12 +34,13 @@ function parse(source) {
   const elements = [{ properties: [] }];
   const stack = [...elements];
   for (const m of code.matchAll(binding)) {
-    const [, component, type, property, value] = m;
+    const [, component, type, property, value, click] = m;
     if (m[0] === '}') {
       stack.pop();
     } else if (property) {
       stack.at(-1)?.properties.push({ index: m.index, name: property.replaceAll('_', '-'), value: value.trim() });
     } else {
+      if (click && stack.length) stack.at(-1).clickable = true;
       const item = { component, type, index: m.index, properties: [] };
       elements.push(item);
       stack.push(item);

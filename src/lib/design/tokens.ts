@@ -3,7 +3,7 @@
 export type ThemeMode = 'light' | 'dark';
 export type ThemeGroup = 'color' | 'grad' | 'mono';
 export type Kind = 'video' | 'disk' | 'data' | 'audio' | 'document' | 'archive' | 'image' | 'other';
-export type ColorRole = 'bg' | 'surface' | 'sheet' | 'ink' | 'mute' | 'accent' | 'on-accent' | 'danger' | 'danger-ink';
+export type ColorRole = 'bg' | 'surface' | 'sheet' | 'ink' | 'mute' | 'accent' | 'on-accent' | 'danger' | 'danger-ink' | 'brand';
 
 export type Theme = {
   id: string;
@@ -34,7 +34,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#c6f36d",
       "on-accent": "#111110",
       "danger": "#e5484d",
-      "danger-ink": "#b3261e"
+      "danger-ink": "#b3261e",
+      "brand": "#c6f36d"
     },
     "wall": "#f3f1ea",
     "glass": false,
@@ -64,7 +65,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#c6f36d",
       "on-accent": "#111110",
       "danger": "#ff8a7a",
-      "danger-ink": "#ff8a7a"
+      "danger-ink": "#ff8a7a",
+      "brand": "#c6f36d"
     },
     "wall": "#111110",
     "glass": false,
@@ -94,7 +96,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#2a5ff0",
       "on-accent": "#ffffff",
       "danger": "#c4321f",
-      "danger-ink": "#c4321f"
+      "danger-ink": "#c4321f",
+      "brand": "#557ff3"
     },
     "wall": "#fafaf8",
     "glass": false,
@@ -124,7 +127,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#3dff8b",
       "on-accent": "#06210f",
       "danger": "#ff6b5b",
-      "danger-ink": "#ff6b5b"
+      "danger-ink": "#ff6b5b",
+      "brand": "#3dff8b"
     },
     "wall": "#0a0e0b",
     "glass": false,
@@ -154,7 +158,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#ff7a3d",
       "on-accent": "#1c0d05",
       "danger": "#ff6b6b",
-      "danger-ink": "#ff6b6b"
+      "danger-ink": "#ff6b6b",
+      "brand": "#ff7a3d"
     },
     "wall": "#17110e",
     "glass": false,
@@ -184,7 +189,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#5ad1ff",
       "on-accent": "#04202d",
       "danger": "#ff7b8a",
-      "danger-ink": "#ff7b8a"
+      "danger-ink": "#ff7b8a",
+      "brand": "#5ad1ff"
     },
     "wall": "#0c1524",
     "glass": false,
@@ -214,7 +220,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#7c4dff",
       "on-accent": "#ffffff",
       "danger": "#c4321f",
-      "danger-ink": "#c4321f"
+      "danger-ink": "#c4321f",
+      "brand": "#916aff"
     },
     "wall": "#f5f1ff",
     "glass": false,
@@ -244,7 +251,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#ff5c8a",
       "on-accent": "#2a0a12",
       "danger": "#b3261e",
-      "danger-ink": "#b3261e"
+      "danger-ink": "#b3261e",
+      "brand": "#ff5c8a"
     },
     "wall": "#fff5f6",
     "glass": false,
@@ -274,7 +282,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#ffe600",
       "on-accent": "#000000",
       "danger": "#ff6b6b",
-      "danger-ink": "#ff6b6b"
+      "danger-ink": "#ff6b6b",
+      "brand": "#ffe600"
     },
     "wall": "#000000",
     "glass": false,
@@ -304,7 +313,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#6dffc1",
       "on-accent": "#062018",
       "danger": "#ff9b8f",
-      "danger-ink": "#ff9b8f"
+      "danger-ink": "#ff9b8f",
+      "brand": "#6dffc1"
     },
     "wall": "linear-gradient(150deg, #0b2b2a, #123d4a, #2a1f4d)",
     "glass": true,
@@ -334,7 +344,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#ff79d1",
       "on-accent": "#2a0420",
       "danger": "#ffb0a8",
-      "danger-ink": "#ffb0a8"
+      "danger-ink": "#ffb0a8",
+      "brand": "#ff79d1"
     },
     "wall": "linear-gradient(150deg, #1a0b2e, #3b0f4f, #5a1446)",
     "glass": true,
@@ -364,7 +375,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#3ee6d4",
       "on-accent": "#032421",
       "danger": "#ffc2c2",
-      "danger-ink": "#ffc2c2"
+      "danger-ink": "#ffc2c2",
+      "brand": "#3ee6d4"
     },
     "wall": "linear-gradient(150deg, #051a2b, #06343f, #0a4a4a)",
     "glass": true,
@@ -394,7 +406,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#ff4f8b",
       "on-accent": "#2a0414",
       "danger": "#a8231b",
-      "danger-ink": "#a8231b"
+      "danger-ink": "#a8231b",
+      "brand": "#ff4f8b"
     },
     "wall": "linear-gradient(150deg, #ffd9c7, #ffc2d6, #e9d2ff)",
     "glass": true,
@@ -424,7 +437,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#ff8a00",
       "on-accent": "#1c0d00",
       "danger": "#a8231b",
-      "danger-ink": "#a8231b"
+      "danger-ink": "#a8231b",
+      "brand": "#ff8a00"
     },
     "wall": "linear-gradient(150deg, #f7ffd1, #e6ff9e, #ffe7a3)",
     "glass": true,
@@ -454,7 +468,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#b8471f",
       "on-accent": "#ffffff",
       "danger": "#8f1d16",
-      "danger-ink": "#891c15"
+      "danger-ink": "#891c15",
+      "brand": "#c66d4d"
     },
     "wall": "linear-gradient(150deg, #f6e7d2, #efcfae, #e2a98a)",
     "glass": true,
@@ -484,7 +499,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#000000",
       "on-accent": "#ffffff",
       "danger": "#000000",
-      "danger-ink": "#000000"
+      "danger-ink": "#000000",
+      "brand": "#868686"
     },
     "wall": "#ffffff",
     "glass": false,
@@ -514,7 +530,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#ffffff",
       "on-accent": "#000000",
       "danger": "#ffffff",
-      "danger-ink": "#ffffff"
+      "danger-ink": "#ffffff",
+      "brand": "#ffffff"
     },
     "wall": "#000000",
     "glass": false,
@@ -544,7 +561,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#dcdcdc",
       "on-accent": "#111111",
       "danger": "#ffffff",
-      "danger-ink": "#ffffff"
+      "danger-ink": "#ffffff",
+      "brand": "#dcdcdc"
     },
     "wall": "#2b2b2b",
     "glass": false,
@@ -574,7 +592,8 @@ export const THEMES: readonly Theme[] = [
       "accent": "#161616",
       "on-accent": "#f4f2ec",
       "danger": "#161616",
-      "danger-ink": "#161616"
+      "danger-ink": "#161616",
+      "brand": "#868686"
     },
     "wall": "#e9e7e1",
     "glass": false,

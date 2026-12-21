@@ -1,7 +1,7 @@
 import { PanelId, ActionId, TransferStatus, ActionStyle } from "actions.slint";
 import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
 import { Tracking, Paint, Face, Radius, Label, Action, ActionGroup, Pill, FormCheckbox, Field } from "@flow";
-import { FormLabel, FormRow, Filename, Motion, Reveal, ContentScroll, DialogActions } from "@flow";
+import { FormLabel, FormRow, Filename, Motion, Reveal, ContentScroll, DialogActions, ClickArea } from "@flow";
 import { Session, Setting } from "state.slint";
 import { Tile } from "transfer-controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
@@ -254,7 +254,7 @@ export component Panels inherits Rectangle {
     }
     Rectangle {
         background: Paint.scrim; opacity: root.shade;
-        TouchArea { clicked => { Session.dismiss(); } } }
+        ClickArea { clicked => { Session.dismiss(); } } }
     panel := Rectangle {
         width: root.page ? parent.width : root.drawer ? min(parent.width, 420px) :
             min(Session.panel == PanelId.new-download ? 520px : 460px, parent.width - 32px);

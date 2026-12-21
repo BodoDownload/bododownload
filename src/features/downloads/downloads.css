@@ -34,7 +34,7 @@
 .row .fill { position: absolute; inset: 0; z-index: -1; transition: clip-path 900ms linear; }
 .row .fill.stripe { background: repeating-linear-gradient(135deg, var(--k) 0 6px, transparent 6px 12px) !important; opacity: .6; }
 .row.failed { background: var(--danger-tint); }
-.row .main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; cursor: default; }
+.row .main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .row .name { max-width: 100%; font-size: 15px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; display: flex; min-width: 0; }
 .midname { display: flex; min-width: 0; max-width: 100%; }
 .midname .nh { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }

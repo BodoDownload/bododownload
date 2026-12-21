@@ -33,6 +33,8 @@ struct Controller {
     deleting: Vec<String>,
     anchor: Option<String>,
     drag_base: Option<HashSet<String>>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    file_drag: crate::desktop::file_drag::Source,
     pending: Removal,
     restoring: Vec<String>,
     undo: Timer,
@@ -61,6 +63,8 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
         deleting: Vec::new(),
         anchor: None,
         drag_base: None,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        file_drag: crate::desktop::file_drag::Source::new(app),
         restoring: Vec::new(),
         pending: Removal::default(),
         undo: Timer::default(),
@@ -91,7 +95,9 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
             if let Err(e) = ctrl.dispatch(&app, action, id.as_str()) {
                 ctrl.notify(&app, &e.to_string());
             }
-            ctrl.sync(&app, Some(action));
+            if action != ActionId::DragFile {
+                ctrl.sync(&app, Some(action));
+            }
         }
     });
     let weak = app.as_weak();

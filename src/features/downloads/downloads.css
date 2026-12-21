@@ -38,8 +38,10 @@
 .row .meta svg { flex: none; }
 .row .pct { font-size: 22px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; flex: none; }
 .row .actions { display: flex; gap: 6px; flex: none; }
-.row.landed { animation: landed var(--dur-finished-flash) var(--ease-out); }
-@keyframes landed { 0% { background: var(--accent); } 100% { background: var(--surface); } }
+.row.landed::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--selection); opacity: 0; animation: landed var(--dur-finished-flash) var(--ease-out); }
+.row.landed .meta { animation: landed-meta var(--dur-finished-flash) var(--ease-out); }
+@keyframes landed { from { opacity: 1; } }
+@keyframes landed-meta { from { color: var(--selection-secondary); } }
 .row.entering { animation: enter var(--dur-row-enter) var(--ease-out); }
 @keyframes enter { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 

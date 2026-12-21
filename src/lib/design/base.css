@@ -12,7 +12,6 @@
   --mark-filter: none; --glass-blur: none;
 
   /* Derived roles */
-  --ink-2: color-mix(in srgb, var(--ink) 76%, var(--bg));
   --line: color-mix(in srgb, var(--ink) 9%, transparent);
   --fill: color-mix(in srgb, var(--ink) 6%, transparent);
   --fill-2: color-mix(in srgb, var(--ink) 11%, transparent);

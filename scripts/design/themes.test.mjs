@@ -5,6 +5,20 @@ import { validateThemes } from './themes.mjs';
 
 const { theme } = tokens;
 
+test('completed filenames and metadata meet 4.5:1 during focus and the entire completion fade', () => {
+  assert.doesNotThrow(() => validateThemes(theme));
+  const selection = overrides => validateThemes({ ...theme, selection: { ...theme.selection, ...overrides } });
+  // Reversing the accent and surface weights caused the Lime Night regression.
+  assert.throws(() => selection({ opacity: 0.78 }), /lime-night filename on selection/);
+  assert.throws(() => selection({ secondaryInk: theme.secondaryInk }), /metadata on selection/);
+  // On Aurora this is legible over its base color but fails over a gradient stop.
+  assert.throws(() => selection({ secondaryInk: 0.9 }), /aurora metadata on selection over #123d4a/);
+  assert.throws(() => validateThemes({ ...theme, secondaryInk: 0.5 }), /metadata on completion frame/);
+  for (const opacity of [0, NaN, 1.1]) {
+    assert.throws(() => selection({ opacity }), /Invalid row color weight/);
+  }
+});
+
 test('theme IDs are unique and light/dark references resolve both ways', () => {
   assert.doesNotThrow(() => validateThemes(theme));
   const copy = structuredClone(theme);

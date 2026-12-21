@@ -16,9 +16,44 @@ function luminance(rgb) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+function checkContrast(foreground, background, description) {
+  const ink = luminance(foreground);
+  const paper = luminance(background);
+  const ratio = (Math.max(paper, ink) + 0.05) / (Math.min(paper, ink) + 0.05);
+  if (ratio < 4.5) {
+    throw new Error(`${description} has ${ratio.toFixed(3)}:1 contrast, minimum 4.5:1`);
+  }
+}
+
+function blend(foreground, background, weight) {
+  return foreground.map((channel, i) => channel * weight + background[i] * (1 - weight));
+}
+
+// A focused row is the bright end of the completion fade. The tint sits
+// over the existing surface, which can itself be translucent over a wall.
+function checkHighlight(theme, { id, color }, base, stop) {
+  const surface = composite(color.surface, base);
+  const ink = composite(color.ink);
+  const bg = composite(color.bg);
+  const accent = composite(color.accent);
+  const secondary = blend(ink, bg, theme.secondaryInk);
+  const selected = blend(ink, bg, theme.selection.secondaryInk);
+  for (let step = 255; step >= 0; step--) {
+    const progress = step / 255;
+    const backdrop = blend(accent, surface, theme.selection.opacity * progress);
+    const state = step === 255 ? 'selection' : `completion frame ${step}/255`;
+    checkContrast(ink, backdrop, `${id} filename on ${state} over ${stop}`);
+    checkContrast(blend(selected, secondary, progress), backdrop, `${id} metadata on ${state} over ${stop}`);
+  }
+}
+
 export function validateThemes(theme) {
+  for (const value of [theme.secondaryInk, theme.selection.opacity, theme.selection.secondaryInk]) {
+    if (!Number.isFinite(value) || value <= 0 || value > 1) throw new Error(`Invalid row color weight: ${value}`);
+  }
   const ids = new Set();
-  for (const { id, color, wall } of theme.list) {
+  for (const entry of theme.list) {
+    const { id, color, wall } = entry;
     if (!id || ids.has(id)) throw new Error(`Invalid or duplicate theme ID: ${id}`);
     ids.add(id);
     for (const stop of [color.bg, ...(wall?.stops ?? [])]) {
@@ -26,14 +61,10 @@ export function validateThemes(theme) {
       for (const role of ['wall', 'surface', 'sheet', 'accent']) {
         const bg = role === 'wall' ? base : composite(color[role], base);
         for (const label of role === 'accent' ? ['on-accent'] : ['ink', 'mute', 'danger-ink']) {
-          const paper = luminance(bg);
-          const ink = luminance(composite(color[label], bg));
-          const ratio = (Math.max(paper, ink) + 0.05) / (Math.min(paper, ink) + 0.05);
-          if (ratio < 4.5) {
-            throw new Error(`${id} ${label} on ${role} over ${stop} has ${ratio.toFixed(3)}:1 contrast, minimum 4.5:1`);
-          }
+          checkContrast(composite(color[label], bg), bg, `${id} ${label} on ${role} over ${stop}`);
         }
       }
+      checkHighlight(theme, entry, base, stop);
     }
   }
   for (const id of Object.values(theme.default)) {

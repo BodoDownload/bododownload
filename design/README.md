@@ -121,10 +121,13 @@ Views ask for a role; the theme answers with a value.
 | `line` / `fill` | Hairlines / soft control fill | ink at 8 % / 6 % | bg-ink at 10 % / 8 % |
 | `accent` | The one action colour: add, selected, on | `#c6f36d` | `#c6f36d` |
 | `on-accent` | Text and icons on accent | `#111110` | `#111110` |
+| `selection` | One overlay on a focused or newly completed row | 22% accent | 22% accent |
+| `selection-secondary` | Metadata over the highlight | 96% ink with bg | 96% ink with bg |
 | `danger` | Delete, failed | `#e5484d` | `#ff8a7a` |
 
 - Accent marks exactly one thing per area. It is never decoration.
 - CI checks the text and background combinations listed under [Reviewing changes](#reviewing-changes) across all themes.
+- Downloads and Ready place one selection overlay over the row surface. The completion flash fades the same overlay and metadata together. Keep the filename in `ink`. CI checks both text roles at 256 fade levels against every wall stop and [renders the native rows](../crates/slint-app/tests/file_row.rs) on phone and desktop layouts.
 - **File kinds** colour the row's progress fill: video orange, disk image lime, data blue, audio violet, document red, archive yellow, image mint, other neutral. Themes remap them to their own four hues; mono themes use greys; E-ink uses hatching.
 
 ## Type

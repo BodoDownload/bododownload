@@ -69,6 +69,8 @@ export component Row inherits Rectangle {
     private property <bool> fresh: true;
     private property <float> entry: exiting ? (fresh ? 1 : 0) : fresh && !Session.quiet && !root.item.scrolled-in ? 0 : 1;
     private property <float> flash: 0;
+    // Focus and the completion flash share a single tint, even on glass.
+    private property <float> highlight: !done ? 0 : Session.focused-file == item.id ? 1 : flash;
     private property <bool> light-up;
     changed item => { if (root.item.landed) { root.light-up = true; root.flash = 1; } }
     Timer { running: root.flash == 1; interval: 16ms; triggered => { root.light-up = false; root.flash = 0; } }
@@ -138,11 +140,10 @@ export component Row inherits Rectangle {
         x: root.shift; y: Flow.reduced ? 0px : (1 - root.entry) * Space.tight;
         width: parent.width; height: parent.height;
         border-radius: root.border-radius; clip: true;
-        background: root.failed ? Flow.t.tint : root.done && Session.focused-file == root.item.id ?
-            Flow.t.accent.mix(Flow.t.surface,0.78) : Flow.t.surface;
+        background: root.failed ? Flow.t.tint : Flow.t.surface;
         backdrop-blur: Flow.theme.glass;
         animate x { duration: body.pressed ? 0ms : Flow.reduced ? Flow.fade : root.settle; easing: Curves.ease-drawer; }
-        Rectangle { background: Flow.t.accent; opacity: root.flash; }
+        Rectangle { background: Flow.t.selection; opacity: root.highlight; }
         Rectangle {
             x: 0; width: parent.width * root.reveal; clip: true;
             background: root.paused || root.failed ? transparent : root.kind;
@@ -191,8 +192,8 @@ export component Row inherits Rectangle {
                     root.item.status == TransferStatus.finalizing ? "Finalizing…    " + root.item.amount :
                     root.item.status == TransferStatus.queued && Session.waiting != "" ? Session.waiting :
                     (root.item.status == TransferStatus.canceled ? "Canceled" : root.item.size) + "    " + (root.done ? root.item.category : root.item.host);
-                color: root.failed ? Flow.t.danger-ink : Flow.t.secondary;
-                font-weight: root.failed ? Weight.strong : Weight.medium;
+                color: Flow.t.selection-secondary.mix(Flow.t.secondary, root.highlight);
+                font-weight: Weight.medium;
             }
         }
         pct := Label {

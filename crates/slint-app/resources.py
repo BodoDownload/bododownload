@@ -105,8 +105,10 @@ def wall_fill(ink, bg, layer=False):
 
 glass = re.search(r"blur\((\d+)px\)", tokens["glass"]["blur"])[1]
 themes = tokens["theme"]["list"]
+selection = tokens["theme"]["selection"]
 kinds = tokens["theme"]["kindHue"]
 fields = list(themes[0]["color"]) + ["chrome", "on-chrome", "secondary", "tint", "wall-fill", "bar-fill"]
+fields += ["selection", "selection-secondary"]
 fields += ["settings-paper", "settings-surface"]
 fields += ["k-" + kind for kind in kinds]
 # Shared scales come from the same tokens as CSS. Native-only roles cover
@@ -166,7 +168,10 @@ for i, theme in enumerate(themes):
                   "partner": ids.index(tokens["theme"]["pairs"].get(theme["id"], theme["id"])),
                   "glass": f"{glass}px" if theme.get("glass") else "0px",
                   "wall": gradient, "wall-fill": wall_fill(ink, bg), "bar-fill": wall_fill(ink, bg, True), "chrome": mix(ink, bg, .14) if dark else ink,
-                  "on-chrome": ink if dark else bg, "secondary": mix(ink, bg, .76),
+                  "on-chrome": ink if dark else bg,
+                  "secondary": mix(ink, bg, tokens["theme"]["secondaryInk"]),
+                  "selection": f'({attrs["accent"]}).with-alpha({selection["opacity"]})',
+                  "selection-secondary": mix(ink, bg, selection["secondaryInk"]),
                   "tint": mix(palette["danger"], palette["surface"], .14)})
     # Resolve these roles before interpolation. Picking a new role partway
     # through a dark or glass transition would briefly show the wrong color.

@@ -163,7 +163,8 @@
   .thead button[data-sorted] { color: var(--ink); }
   .trow { min-height: 64px; border-bottom: 1px solid var(--line); user-select: none; }
   .trow:last-child { border-bottom: 0; }
-  .trow.selected { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .trow.selected { background: var(--selection); }
+  .trow.selected .tname small, .trow.selected .cell { color: var(--selection-secondary); }
   .trow .tname { display: flex; align-items: center; gap: 14px; min-width: 0; }
   .trow .tname :global(.tile) { width: 38px; height: 38px; border-radius: 10px; }
   .trow .tname b { display: block; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

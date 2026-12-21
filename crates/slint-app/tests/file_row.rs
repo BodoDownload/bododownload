@@ -1,16 +1,16 @@
-//! Exercise Slint's native click counting, including on tablet-width windows.
-use bododownload_slint::{ActionId, App, Session, Transfer, TransferGroup, TransferStatus};
+//! Exercise the same completed file row on both tabs and form factors.
+use bododownload_slint::{ActionId, App, Flow, Session, Transfer, TransferGroup, TransferStatus};
 use i_slint_backend_testing::{mock_elapsed_time, TestingBackend, TestingBackendOptions};
 use slint::platform::{PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, LogicalSize};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, Rgba8Pixel};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-#[test]
-fn completed_rows_follow_platform_input_on_both_tabs() {
+fn file_app() -> App {
     slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
         renderer_name: Some("software".into()),
         mock_time: true,
-        threading: true,
+        // Keep the mock clock and renderer local to each test thread.
+        threading: false,
         ..Default::default()
     })))
     .unwrap();
@@ -34,6 +34,13 @@ fn completed_rows_follow_platform_input_on_both_tabs() {
         .as_slice()
         .into(),
     );
+    app
+}
+
+#[test]
+fn completed_rows_follow_platform_input_on_both_tabs() {
+    let app = file_app();
+    let s = app.global::<Session>();
     let actions = Rc::new(RefCell::new(Vec::new()));
     let log = actions.clone();
     let weak = app.as_weak();
@@ -136,4 +143,113 @@ fn completed_rows_follow_platform_input_on_both_tabs() {
             }
         }
     }
+}
+
+fn luminance(pixel: &Rgba8Pixel) -> f64 {
+    let linear = |channel: u8| {
+        let v = f64::from(channel) / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(pixel.r) + 0.7152 * linear(pixel.g) + 0.0722 * linear(pixel.b)
+}
+
+// Compare an isolated label with the same row without text. This samples
+// the actual surface behind each glyph even on glass or gradient themes.
+// Use the solid interiors of strokes rather than their antialiased edges.
+fn text_contrast(blank: &[Rgba8Pixel], label: &[Rgba8Pixel]) -> f64 {
+    blank
+        .iter()
+        .zip(label)
+        .filter(|(bg, fg)| bg != fg)
+        .map(|(bg, fg)| {
+            let a = luminance(bg);
+            let b = luminance(fg);
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        })
+        .fold(1., f64::max)
+}
+
+#[test]
+fn highlighted_file_text_meets_aa_in_every_theme() {
+    let app = file_app();
+    let flow = app.global::<Flow>();
+    let s = app.global::<Session>();
+    let rows = s.get_rows();
+    let mut file = rows.row_data(0).unwrap();
+    file.title = "".into();
+    file.tail = "".into();
+    app.show().unwrap();
+
+    let render = |file: Transfer| {
+        rows.set_row_data(0, file);
+        mock_elapsed_time(Duration::ZERO);
+        let frame = app.window().take_snapshot().unwrap();
+        let start = s.get_row_origin().round() as usize;
+        let height = s.get_list_height() as usize;
+        frame
+            .as_slice()
+            .chunks_exact(frame.width() as usize)
+            .skip(start)
+            .take(height)
+            .flat_map(|line| &line[s.get_row_left() as usize..s.get_row_right() as usize])
+            .copied()
+            .collect::<Vec<_>>()
+    };
+
+    for (width, phone) in [(390., true), (1000., false)] {
+        app.window().set_size(LogicalSize::new(width, 690.));
+        s.set_mobile_storage(phone);
+        for ready in [false, true] {
+            s.set_ready(ready);
+            for (index, theme) in flow.get_themes().iter().enumerate() {
+                flow.set_choice(index as i32);
+                flow.set_appearance(if theme.dark { "dark" } else { "light" }.into());
+                s.set_focused_file("".into());
+                rows.set_row_data(0, file.clone());
+                // Settle the previous completion pulse and theme animation.
+                for ms in [0, 50, 1000] {
+                    mock_elapsed_time(Duration::from_millis(ms));
+                }
+                let plain = render(file.clone());
+                assert_eq!(flow.get_theme().key, theme.key);
+                assert_eq!(flow.get_t().ink, theme.colors.ink);
+                assert_eq!(flow.get_phone(), phone);
+
+                for landed in [false, true] {
+                    if landed && ready {
+                        continue;
+                    }
+                    s.set_focused_file(if landed { "".into() } else { file.id.clone() });
+                    let row = Transfer {
+                        landed,
+                        ..file.clone()
+                    };
+                    let case = format!("{} width={width} ready={ready} landed={landed}", theme.key);
+                    let blank = render(row.clone());
+                    let tinted = plain.iter().zip(&blank).filter(|(a, b)| a != b).count();
+                    assert!(tinted > plain.len() / 4, "missing highlight in {case}");
+
+                    for (label, title, category, size) in [
+                        ("filename", "Guide.pdf", "", ""),
+                        ("category", "", "Documents", ""),
+                        ("size", "", "", "657 MB"),
+                    ] {
+                        let glyphs = render(Transfer {
+                            title: title.into(),
+                            category: category.into(),
+                            size: size.into(),
+                            ..row.clone()
+                        });
+                        let ratio = text_contrast(&blank, &glyphs);
+                        assert!(ratio >= 4.5, "{label} in {case} has {ratio:.3}:1 contrast");
+                    }
+                }
+            }
+        }
+    }
+    app.hide().unwrap();
 }

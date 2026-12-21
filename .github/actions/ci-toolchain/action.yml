@@ -73,6 +73,10 @@ runs:
       # The site has its own workflow and does not ship in the app.
       run: pnpm install --frozen-lockfile --filter bododownload...
 
+    - name: Check Flow contrast across themes before native compilation
+      shell: bash
+      run: node --test scripts/design/themes.test.mjs
+
     - name: Prepare Slint font and icon compiler
       shell: bash
       run: |

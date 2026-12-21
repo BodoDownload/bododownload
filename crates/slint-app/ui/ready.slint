@@ -9,12 +9,13 @@ component Column inherits Rectangle {
     in property <string> title;
     in property <string> value;
     in property <bool> header;
+    in property <color> value-color;
     Label {
         x: 0; width: parent.width; height: parent.height;
         text: root.header ? root.title + (Session.sort != root.title ? "" : Session.descending ? " ↓" : " ↑") : root.value;
         font-weight: root.header ? Weight.strong : Weight.medium;
         font-family: Face.tabular; font-size: root.header ? TypeScale.caption : TypeScale.compact;
-        color: root.header ? (Session.sort == root.title ? Flow.t.ink : Flow.t.mute) : Flow.t.secondary;
+        color: root.header ? (Session.sort == root.title ? Flow.t.ink : Flow.t.mute) : root.value-color;
         horizontal-alignment: Flow.phone && root.title == "Size" ? right : left;
     }
     if header: TouchArea { clicked => { Session.order(root.title); } }
@@ -24,7 +25,9 @@ component Record inherits Rectangle {
     in property <Transfer> item;
     in property <bool> header;
     height: header ? Size.touch : Size.file-row;
-    background: !header && (item.selected || Session.focused-file == item.id) ? Flow.t.accent.with-alpha(0.22) : transparent;
+    private property <bool> highlighted: !header && (item.selected || Session.focused-file == item.id);
+    private property <color> metadata: highlighted ? Flow.t.selection-secondary : Flow.t.secondary;
+    background: highlighted ? Flow.t.selection : transparent;
     private property <bool> show-kind: !Flow.phone && self.width > 780px;
     private property <bool> show-host: !Flow.phone && self.width > 960px;
     private property <length> gap: Flow.phone ? Space.sm : Space.md;
@@ -40,7 +43,7 @@ component Record inherits Rectangle {
         Filename { y: Space.md; width: parent.width; stem: root.item.title; tail: root.item.tail;
             size: TypeScale.choice; tracking: 0px; }
         Label { y: 34px; width: parent.width; text: (size.visible ? "" : root.item.size + " · ") + root.item.category;
-            color: Flow.t.mute; font-size: TypeScale.caption; }
+            color: root.highlighted ? root.metadata : Flow.t.mute; font-size: TypeScale.caption; }
     }
     accessible-role: list-item;
     accessible-label: header ? "Files" : item.title + item.tail;
@@ -81,13 +84,13 @@ component Record inherits Rectangle {
         }
     }
     kind := Column { x: size.x - (root.show-kind ? self.width + root.gap : 0px);
-        width: 110px; visible: root.show-kind; title: "Kind"; value: root.item.kind; header: root.header; }
+        width: 110px; visible: root.show-kind; title: "Kind"; value: root.item.kind; value-color: root.metadata; header: root.header; }
     size := Column { x: from.x - self.width - root.gap; width: Flow.phone ? (parent.width < 360px ? 0px : 62px) : 90px;
-        visible: self.width > 0px; title: "Size"; value: root.item.size; header: root.header; }
+        visible: self.width > 0px; title: "Size"; value: root.item.size; value-color: root.metadata; header: root.header; }
     from := Column { x: finished.x - (root.show-host ? self.width + root.gap : 0px);
-        width: 170px; visible: root.show-host; title: "From"; value: root.item.host; header: root.header; }
+        width: 170px; visible: root.show-host; title: "From"; value: root.item.host; value-color: root.metadata; header: root.header; }
     finished := Column { x: actions.x - (Flow.phone ? 0px : self.width + Space.panel);
-        width: 130px; visible: !Flow.phone; title: "Finished"; value: root.item.finished; header: root.header; }
+        width: 130px; visible: !Flow.phone; title: "Finished"; value: root.item.finished; value-color: root.metadata; header: root.header; }
     // Reserve the same column in the header, without showing any controls.
     actions := TransferActions {
         x: parent.width - self.width; visible: !root.header;

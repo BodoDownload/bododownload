@@ -134,6 +134,18 @@ fn settings_controls_and_back_navigation() {
         s.set_update_status("Up to date".into());
         app.window().set_size(LogicalSize::new(width, 1100.));
         settle();
+        // A zero-size Slint path can still paint at its intrinsic size on
+        // Android. Only rows that open sheets should create a chevron.
+        let icons_in_row = |label: &str| {
+            let y = center(label).y;
+            ElementHandle::find_by_element_type_name(&app, "SettingGlyph")
+                .filter(|icon| {
+                    (icon.absolute_position().y + icon.size().height / 2. - y).abs() < 1.
+                })
+                .count()
+        };
+        assert_eq!(icons_in_row("Download hours"), 2);
+        assert_eq!(icons_in_row("Check for updates"), 1);
         click("Check for updates");
         assert_eq!(checks.get(), 1);
         overview();

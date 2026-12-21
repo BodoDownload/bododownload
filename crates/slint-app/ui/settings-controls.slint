@@ -80,6 +80,7 @@ export component SettingRow inherits Rectangle {
     in property <bool> interactive: true;
     callback activated();
     private property <bool> opens-sheet: kind != Setting.none;
+    private property <length> arrow-size: 16px;
     private property <bool> owner;
     private property <bool> active: owner && Session.setting == kind;
     private property <bool> narrow: self.width < 320px;
@@ -120,16 +121,17 @@ export component SettingRow inherits Rectangle {
     summary := Label {
         // A changing value can be wider than the label's previous text metric.
         // Give it the unused space after the title before considering elision.
-        private property <length> edge: arrow.x - (root.narrow ? 5px : 10px);
+        private property <length> edge: root.width - root.inset -
+            (root.opens-sheet ? root.arrow-size + (root.narrow ? 5px : 10px) : 0px);
         x: edge - self.width;
         width: min(root.width * 0.42, max(self.preferred-width, edge - name.x - name.preferred-width - 8px));
         height: parent.height;
         text: root.value; color: Flow.t.secondary;
         horizontal-alignment: right; font-size: name.font-size - 1px;
     }
-    arrow := SettingGlyph {
+    if root.opens-sheet: SettingGlyph {
         x: root.width - root.inset - self.width;
-        source: Outlines.chevron-down; size: root.opens-sheet ? 16px : 0px; stroke: Flow.t.mute;
+        source: Outlines.chevron-down; size: root.arrow-size; stroke: Flow.t.mute;
     }
 }
 

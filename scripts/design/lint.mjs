@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { slintProblems } from './slint.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SKIP = new Set(['src/lib/design/tokens.css', 'src/lib/design/tokens.ts', 'src/lib/design/base.css', 'browser/chrome/tokens.css']);
@@ -20,11 +21,17 @@ function* files(dir) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) { if (name !== 'node_modules') yield* files(path); }
-    else if (/\.(svelte|css)$/.test(name)) yield path;
+    else if (/\.(svelte|css|slint)$/.test(name)) yield path;
   }
 }
 
 const problems = [];
+for (const path of files(join(ROOT, 'crates/slint-app/ui'))) {
+  if (!path.endsWith('.slint')) continue;
+  for (const { line, message } of slintProblems(readFileSync(path, 'utf8'))) {
+    problems.push(`${relative(ROOT, path)}:${line}  ${message}`);
+  }
+}
 for (const path of [...files(join(ROOT, 'src')), ...files(join(ROOT, 'browser/chrome'))]) {
   const rel = relative(ROOT, path).split(sep).join('/');
   if (SKIP.has(rel)) continue;

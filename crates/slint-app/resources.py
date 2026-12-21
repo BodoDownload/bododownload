@@ -109,6 +109,44 @@ kinds = tokens["theme"]["kindHue"]
 fields = list(themes[0]["color"]) + ["chrome", "on-chrome", "secondary", "tint", "wall-fill", "bar-fill"]
 fields += ["settings-paper", "settings-surface"]
 fields += ["k-" + kind for kind in kinds]
+# Shared scales come from the same tokens as CSS. Native-only roles cover
+# touch targets, denser desktop controls and the tabular face built above.
+native = tokens["native"]
+
+
+def scale(name, values, kind="length", unit="px"):
+    lines.append(f"export global {name} {{")
+    for role, value in values.items():
+        lines.append(f"out property <{kind}> {role}: {value}{unit};")
+    lines.append("}")
+
+
+steps = ("hair", "xs", "sm", "md", "lg", "xl", "panel", "wide", "block", "hero")
+if len(steps) != len(tokens["space"]):
+    raise ValueError("Name every Flow spacing step before changing the scale")
+space = {**dict(zip(steps, tokens["space"])), **native["space"]}
+scale("Space", space)
+scale("TypeScale", {**{role: spec["size"] for role, spec in tokens["type"].items() if "size" in spec},
+                    "headline": tokens["type"]["display"]["mac"]["size"], **native["type"]})
+scale("Weight", {"normal": tokens["type"]["body"]["weight"], "medium": tokens["type"]["meta"]["weight"],
+                 "strong": tokens["type"]["body-strong"]["weight"], **native["weight"]}, "int", "")
+scale("Tracking", native["tracking"])
+scale("Radius", {**{role: tokens["radius"][role] for role in ("xs", "sm", "md", "lg", "xl")},
+                 "panel": tokens["radius"]["2xl"], **native["radius"]})
+scale("Size", native["size"])
+scale("IconSize", native["icon"])
+scale("Paint", native["paint"], "color", "")
+scale("Face", {"body": '"Geist"', "tabular": '"Geist Tabular"'}, "string", "")
+
+# Projection and drag selection run outside the Slint event loop. Keep their
+# row and section bounds in sync with the same values used by the renderer.
+metrics = {role: native["size"][role] for role in ("file-row", "transfer", "phone-transfer", "action", "chip")}
+metrics.update({"row-gap": space["sm"], "header-gap": space["compact"],
+                "section-gap": space["section-wide"], "phone-section-gap": space["section"]})
+(out / "list_metrics.rs").write_text(
+    "".join(f"pub const {role.upper().replace('-', '_')}: f32 = {value}f32;\n"
+            for role, value in metrics.items()), encoding="utf-8")
+
 lines += ["export global Outlines {", *outlines, "}"]
 lines.append("export struct ThemeColors {")
 lines.extend(f"{f}: color," for f in fields)
@@ -153,7 +191,7 @@ lines += ["];", "in-out property <int> choice;", 'in-out property <string> appea
           "in-out property <bool> reduced;", "in-out property <bool> keyboard;",
           "in-out property <bool> phone;"]
 # Older checkouts predate the named fade, toggle, modal and toast tokens.
-for key, ms in {"fade": 150, "toggle": 160, "modal": 200, **tokens["duration"]}.items():
+for key, ms in {"fade": 150, "toggle": 160, "modal": 200, **tokens["duration"], **native["duration"]}.items():
     lines.append(f'out property <duration> {key.replace("_", "-")}: {ms}ms;')
 lines += ["}", "export global Curves {"]
 for key, curve in {"toast": "cubic-bezier(0.25, 0.1, 0.25, 1)", **tokens["ease"]}.items():

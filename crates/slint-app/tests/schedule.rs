@@ -47,7 +47,7 @@ fn schedule_times_align_and_save_only_complete_ranges() {
             .unwrap_or_else(|| panic!("missing {id}"))
     };
     let check_layout = || {
-        let overnight = label("Overnight    22:00 – 07:00");
+        let overnight = label("Overnight");
         let row = part("Schedule::time-row");
         let origin = row.absolute_position();
         assert!((row.size().height - overnight.size().height).abs() < 0.5);
@@ -83,6 +83,33 @@ fn schedule_times_align_and_save_only_complete_ranges() {
             );
         }
     };
+    // A non-overlapping layout can still leave large, variable blanks when a
+    // centered time editor is allowed to stretch. Check the painted text too.
+    let check_spacing = || {
+        let pixels = window.take_snapshot().unwrap();
+        let row = part("Schedule::time-row");
+        let y = center(&row).y.round() as usize;
+        let pixel = |x: usize, y: usize| pixels.as_slice()[y * pixels.width() as usize + x].r;
+        let background = pixel(row.absolute_position().x as usize + 3, y);
+        let ink = |x| (y - 8..=y + 8).any(|line| pixel(x, line).abs_diff(background) > 65);
+        for (caption, input) in [
+            ("Schedule::from-label", "Start time"),
+            ("Schedule::to-label", "End time"),
+        ] {
+            let caption = part(caption);
+            let input = label(input);
+            let x = input.absolute_position().x as usize;
+            let last = (caption.absolute_position().x as usize..x)
+                .rev()
+                .find(|&x| ink(x))
+                .expect("visible label");
+            let first = (x..x + input.size().width as usize)
+                .find(|&x| ink(x))
+                .expect("visible time");
+            let gap = first - last - 1;
+            assert!((6..=18).contains(&gap), "gap before time is {gap}px");
+        }
+    };
     let tap = |name| {
         let position = center(&label(name));
         let button = PointerEventButton::Left;
@@ -105,6 +132,12 @@ fn schedule_times_align_and_save_only_complete_ranges() {
         s.set_setting(Setting::Schedule);
         settle();
         check_layout();
+        check_spacing();
+        tap("Overnight");
+        assert_eq!(s.get_hours_start(), "22:00");
+        assert_eq!(s.get_hours_end(), "07:00");
+        check_spacing();
+        tap("Any time");
 
         tap("Start time");
         for digit in ["2", "1", "3", "0"] {

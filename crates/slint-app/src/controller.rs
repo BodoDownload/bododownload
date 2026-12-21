@@ -818,15 +818,15 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PathBuf) {
                 let remove = !id.is_empty() && base.contains(id.as_str());
                 let phone = app.global::<Flow>().get_phone();
                 let height = if ctrl.view.ready {
-                    64.
+                    projection::metrics::FILE_ROW
                 } else if phone {
-                    66.
+                    projection::metrics::PHONE_TRANSFER
                 } else {
-                    72.
+                    projection::metrics::TRANSFER
                 };
                 for (i, row) in ctrl.rows.iter().enumerate() {
                     let top = if ctrl.view.ready {
-                        64. * i as f32
+                        height * i as f32
                     } else if phone {
                         row.phone_top
                     } else {

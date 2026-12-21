@@ -1,15 +1,44 @@
 # BodoDownload — Flow design system
 
-Flow is BodoDownload's interface for desktop (macOS, Windows, Linux) and phones (Android now, iOS later). The prototype draws the phone as an iPhone; the same rules apply to Android. This folder is the source of truth for how it looks, moves and behaves. The prototype lives on the team's design canvas; the components themselves live in code.
+BodoDownload ships one Slint interface on macOS, Windows, Linux, Android and iOS. Flow supplies the components, layout metrics, themes and motion. The browser preview uses Svelte.
 
 | File | What it is |
 | --- | --- |
 | [`tokens.json`](tokens.json) | Every value the app uses: type, space, radius, elevation, easing, durations, gesture thresholds, and the 19 themes (colour roles and kind hues). |
 | [`brand/`](brand) | App icon (octopus on lime), one-colour icon, and the black template icon for the menu bar and tray. |
 
-## In code
+## Native Flow
 
-The app is Tauri: Rust engine, Svelte webview. Nothing copies a value by hand:
+After [setting up the native build](../crates/slint-app/README.md#run-locally), run `pnpm gallery:slint` from the repository root. The gallery uses the shipping Slint controls and in-memory settings. Resize through the phone breakpoint, edit a time, open a setting and change themes. Downloads and device networking stay disconnected. The gallery is a separate Cargo feature.
+
+| Where | Responsibility |
+| --- | --- |
+| [resources.py](../crates/slint-app/resources.py) | Generates `flow.slint` and Rust list metrics from `tokens.json` in Cargo's output directory. The native section extends the shared scales. |
+| [controls.slint](../crates/slint-app/ui/controls.slint) | Text, icons, actions, checkboxes, editable fields, input rows and file tiles. |
+| [settings-controls.slint](../crates/slint-app/ui/settings-controls.slint) | Grouped settings, choice lists, dividers, sheet spacing and inline editors. |
+| [download-form.slint](../crates/slint-app/ui/download-form.slint) | Labeled inputs, preview, destination and options for both download entry points. |
+| [transfer-controls.slint](../crates/slint-app/ui/transfer-controls.slint) | Shared file selection and menu anchors in both lists. |
+| [gallery.slint](../crates/slint-app/ui/gallery.slint) | Live examples of those components with the app's themes and settings sheets. |
+
+### Adding a control
+
+Use the existing component first. Keep padding, internal spacing, typography, selection and focus treatment inside it. Place related controls in a layout. Give short values an intrinsic width and reserve the full touch height. For example, the time editor measures its widest complete placeholder and keeps that width while the user types. Stretch fields meant to consume a remaining line, such as a URL.
+
+Use `Space` for gaps and padding, `Size` for hit areas, `IconSize` for glyphs, `Radius` for corners and `TypeScale`, `Weight`, `Tracking` and `Face` for text. Use theme roles on `Flow.t` for color. Fixed overlays and QR paper use `Paint`. Local geometry such as viewport bounds, drawing coordinates and drag math stays with its owner. Queue projection, drag selection and rendered rows share the generated list metrics.
+
+### Reviewing changes
+
+Run `pnpm check` and `pnpm build` for the design rules and web assets. Run the same native suite as CI from the repository root.
+
+```sh
+cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked
+```
+
+[Visual tests](../crates/slint-app/tests/visual.rs) use the software renderer, bundled fonts, sample data and a controlled clock on Linux, Windows and macOS. Phone sizes exercise the shared layout. These tests cannot measure OS keyboards, native pickers or GPU behavior. The schedule interaction test separately checks the painted gaps, focus, touch areas and committed values.
+
+Compare [reference PNGs](../crates/slint-app/tests/visual) with actual images and red difference maps in `crates/slint-app/target/visual-diff` or the failed job's artifact. A size change or more than 32 pixels with a channel difference over 8 fails. To accept a reviewed change locally, set `BODO_UPDATE_VISUALS=1` for the native test command above with `--test visual`, inspect every changed PNG and rerun with the variable unset. CI refuses to update the references.
+
+## Browser preview
 
 | Where | What |
 | --- | --- |

@@ -43,6 +43,37 @@ use bododownload_engine::{DownloadState, Engine};
 use slint::{CloseRequestResponse, ComponentHandle};
 use std::{path::PathBuf, time::Duration};
 
+/// Run production controls against in-memory settings without opening a queue.
+#[cfg(feature = "gallery")]
+pub fn create_gallery() -> Result<Gallery, slint::PlatformError> {
+    let gallery = Gallery::new()?;
+    let session = gallery.global::<Session>();
+    session.set_sample(true);
+    session.set_limit(3);
+    session.set_streams(session.get_connections());
+    session.set_preview_name("Field recordings.zip".into());
+    let weak = gallery.as_weak();
+    conditions::connect_editor(&session, move |policy| {
+        if let Some(gallery) = weak.upgrade() {
+            conditions::show_policy(&gallery.global::<Session>(), policy);
+        }
+    });
+    let weak = gallery.as_weak();
+    session.on_act(move |key, value| {
+        if let Some(gallery) = weak.upgrade() {
+            let session = gallery.global::<Session>();
+            match key.as_str() {
+                "limit" => session.set_limit(value.parse().unwrap_or(session.get_limit())),
+                "speed" => {
+                    session.set_speed_limit(value.parse().unwrap_or(session.get_speed_limit()))
+                }
+                _ => (),
+            }
+        }
+    });
+    Ok(gallery)
+}
+
 pub fn create_app(state: PathBuf, downloads: PathBuf) -> Result<App, Box<dyn std::error::Error>> {
     Ok(create_window(state, downloads, false)?.0)
 }

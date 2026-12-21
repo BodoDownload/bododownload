@@ -1,3 +1,4 @@
+import { Tracking, Space, Size, IconSize, TypeScale, Weight, Radius, Paint } from "flow.slint";
 import { Schedule, Handoff, Review } from "automation.slint";
 import { ContentScroll, SheetLayer } from "motion.slint";
 import { Flow, Icons, Outlines } from "flow.slint";
@@ -5,10 +6,10 @@ import { Session, Setting } from "state.slint";
 import { ThemePicker } from "themes.slint";
 import { Devices } from "devices.slint";
 import { Action, Pill, Label, SheetHandle } from "controls.slint";
-import { SettingsStyle, SettingsInput, SettingsGroup, SettingRow, ChoiceList, ChoiceRow, Choice, Hint, ReadyOrder } from "settings-controls.slint";
+import { SettingsStyle, SheetContent, SettingsInput, SettingsGroup, SettingRow, ChoiceList, ChoiceRow, Choice, Hint, ReadyOrder } from "settings-controls.slint";
 
 export component Settings inherits VerticalLayout {
-    alignment: start; spacing: 22px;
+    alignment: start; spacing: Space.section;
     SettingsGroup {
         heading: "DOWNLOADS";
         SettingRow { kind: downloads; icon: Outlines.layers; value: Session.limit; divider: false; }
@@ -49,7 +50,7 @@ export component Settings inherits VerticalLayout {
     }
 }
 
-component NumberSetting inherits VerticalLayout {
+component NumberSetting inherits SheetContent {
     in property <Setting> kind;
     private property <bool> speed: kind == Setting.speed;
     private property <float> amount: kind == Setting.downloads ? Session.limit :
@@ -75,7 +76,6 @@ component NumberSetting inherits VerticalLayout {
     }
     init => { root.load(); }
     changed kind => { root.load(); }
-    spacing: 10px;
     ChoiceList {
         for value[i] in root.presets: Choice {
             title: value == 0 ? "Unlimited" : root.speed ? value + " MB/s" : value;
@@ -84,22 +84,23 @@ component NumberSetting inherits VerticalLayout {
         }
         ChoiceRow {
             selected: root.valid && !root.preset(root.number);
-            border-width: field.has-focus && Flow.keyboard ? 2px : 0px;
-            border-color: Flow.t.ink; border-radius: 9px;
+            border-width: field.has-focus && Flow.keyboard ? Size.focus : 0px;
+            border-color: Flow.t.ink; border-radius: Radius.sm;
             TouchArea {
                 mouse-cursor: text;
                 clicked => { field.focus(); field.select-all(); }
             }
             if field.text == "": Label {
-                x: SettingsStyle.inset; width: field.width; font-size: 14.5px; color: Flow.t.secondary;
+                x: SettingsStyle.inset; width: field.width; font-size: TypeScale.choice; color: Flow.t.secondary;
                 text: root.speed ? "Enter speed" : "Enter 1–" + root.maximum;
             }
-            if root.speed: Hint {
-                x: parent.width - self.width - 47px; text: "MB/s";
+            unit := Hint {
+                x: parent.content-end - self.width;
+                text: root.speed ? "MB/s" : "";
             }
             field := SettingsInput {
                 height: parent.height;
-                x: SettingsStyle.inset; width: parent.width - self.x - (root.speed ? 98px : 50px);
+                x: SettingsStyle.inset; width: max(0px, unit.x - self.x - (root.speed ? Space.md : 0px));
                 accessible-label: "Custom " + SettingsStyle.title(root.kind);
                 input-type: root.speed ? InputType.decimal : InputType.number;
                 edited => {
@@ -154,12 +155,11 @@ component ModeSetting inherits ChoiceList {
     }
 }
 
-component BrowserExtension inherits VerticalLayout {
+component BrowserExtension inherits SheetContent {
     private property <bool> registered: Session.browsers != "";
     private property <bool> bundled: Session.extension-folder != "";
     private property <bool> manual;
     private property <bool> folder: registered && bundled && (manual || !Session.extension-store);
-    alignment: start; spacing: 10px;
     if registered && bundled && Session.extension-store: ChoiceList {
         Choice { title: "Chrome Web Store"; divider: false; selected: !root.folder; picked => { root.manual = false; } }
         Choice { title: "Included folder"; selected: root.folder; picked => { root.manual = true; } }
@@ -169,13 +169,13 @@ component BrowserExtension inherits VerticalLayout {
             root.folder ? "Turn on Developer mode on your browser’s Extensions page. Choose Load unpacked and select the BodoDownload Extension folder." : Session.browsers;
     }
     Pill {
-        width: parent.width; height: 44px;
+        width: parent.width; height: Size.touch;
         caption: !root.registered ? "Connect" : root.folder ? "Show folder" : Session.extension-store ? "Open Chrome Web Store" : "Get extension";
         trailing-icon: !root.folder; icon: root.folder ? Icons.folder : Icons.external;
-        icon-size: root.registered ? 17px : 0px;
+        icon-size: root.registered ? IconSize.compact : 0px;
         clicked => { Session.browser(!root.registered ? "register" : root.folder ? "extension-folder" : "extension"); }
     }
-    if root.folder: TextInput { read-only: true; wrap: word-wrap; font-size: 13px;
+    if root.folder: TextInput { read-only: true; wrap: word-wrap; font-size: TypeScale.label;
         accessible-label: "Extension folder"; color: Flow.t.secondary; text: Session.extension-folder;
         changed has-focus => { if (self.has-focus) { self.select-all(); } } }
 }
@@ -200,21 +200,21 @@ export component SettingsSheet inherits SheetLayer {
             if (!root.numeric || Session.mobile-storage || Flow.phone) { close.focus(); }
         }
     }
-    scrim: #0000005c; sheet-height: sheet.height; dragging: grab.pressed;
+    scrim: Paint.sheet-scrim; sheet-height: sheet.height; dragging: grab.pressed;
     sheet := Rectangle {
         width: root.sheet-width;
-        height: min(parent.height, scroll.y + body.height + 22px);
+        height: min(parent.height, scroll.y + body.height + Space.section);
         y: root.sheet-y;
         opacity: Flow.reduced ? root.progress : 1;
         background: SettingsStyle.paper;
-        border-radius: 23px; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
-        drop-shadow-color: #00000021; drop-shadow-offset-y: -5px; drop-shadow-blur: 30px;
+        border-radius: Radius.sheet; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+        drop-shadow-color: Paint.sheet-shadow; drop-shadow-offset-y: -5px; drop-shadow-blur: 30px;
         TouchArea {}
-        Rectangle { y: 9px; width: 36px; height: 4px; border-radius: 2px; background: Flow.t.ink.with-alpha(0.21); }
+        Rectangle { y: 9px; width: Size.handle; height: Space.xs; border-radius: self.height / 2; background: Flow.t.ink.with-alpha(0.21); }
         title := Label {
-            x: root.inset; y: 25px; width: parent.width - 2 * self.x - 48px;
+            x: root.inset; y: 25px; width: parent.width - 2 * self.x - 2 * Space.panel;
             height: max(25px,self.preferred-height); wrap: word-wrap;
-            text: SettingsStyle.title(root.kind); font-size: 19px; font-weight: 600; letter-spacing: -0.5px;
+            text: SettingsStyle.title(root.kind); font-size: TypeScale.sheet; font-weight: Weight.strong; letter-spacing: Tracking.sheet;
         }
         description := Hint {
             x: title.x; y: title.y + title.height;
@@ -227,16 +227,16 @@ export component SettingsSheet inherits SheetLayer {
             dismissed => { Session.dismiss(); }
         }
         close := Action {
-            x: parent.width - root.inset - self.width; y: 18px;
-            height: Flow.phone || Session.mobile-storage ? 44px : 36px;
+            x: parent.width - root.inset - self.width; y: Space.content;
+            height: Flow.phone || Session.mobile-storage ? Size.touch : Size.action;
             label: "Close " + title.text; tip: ""; base: Flow.fill;
-            icon: Icons.close; icon-size: 16px; enabled: root.showing; opacity: 1;
+            icon: Icons.close; icon-size: IconSize.inline; enabled: root.showing; opacity: 1;
             clicked => { Session.dismiss(); }
         }
         scroll := ContentScroll {
-            x: root.inset; y: description.y + description.height + 16px;
+            x: root.inset; y: description.y + description.height + Space.lg;
             width: parent.width - 2 * self.x; height: max(0px, parent.height - self.y);
-            content-width: self.width; content-height: max(self.height, body.height + 22px);
+            content-width: self.width; content-height: max(self.height, body.height + Space.section);
             align-end: root.numeric;
             body := VerticalLayout {
                 x: 0; y: 0; width: scroll.width; height: self.preferred-height;

@@ -1,0 +1,17 @@
+import { Icons } from "flow.slint";
+import { Session } from "state.slint";
+import { Action, Tile } from "controls.slint";
+
+// Keep the same selection target and menu anchor in both file lists.
+export component TransferTile inherits Tile {
+    row-id: self.item.id;
+    checked: self.item.selected;
+    selecting: Session.chosen > 0;
+    clicked => { Session.act("toggle", root.item.id); }
+}
+
+export component MoreActions inherits Action {
+    in property <string> row-id;
+    label: "More actions"; icon: Icons.dots;
+    clicked => { Session.menu(root.row-id, self.absolute-position.x, self.absolute-position.y + self.height, self.width); }
+}

@@ -113,7 +113,12 @@ fn main() {
     // Let interaction tests find controls by their accessible labels.
     #[cfg(debug_assertions)]
     let config = config.with_debug_info(true);
-    slint_build::compile_with_config("ui/app.slint", config).unwrap();
+    let entry = if cfg!(feature = "gallery") {
+        "ui/gallery.slint"
+    } else {
+        "ui/app.slint"
+    };
+    slint_build::compile_with_config(entry, config).unwrap();
 }
 
 fn windows_icon(out: &std::path::Path) {

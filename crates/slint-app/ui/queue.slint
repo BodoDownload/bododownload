@@ -1,14 +1,16 @@
+import { Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius, Paint } from "flow.slint";
 import { Reveal } from "motion.slint";
 import { Flow, Icons, Outlines, Curves } from "flow.slint";
 import { Session, Transfer, Section } from "state.slint";
-import { FilenameTip, Label, Action, Glyph, Tile, Pill, Filename } from "controls.slint";
+import { FilenameTip, Label, Action, Glyph, Pill, Filename } from "controls.slint";
+import { TransferTile, MoreActions } from "transfer-controls.slint";
 import { PickerRow } from "settings-controls.slint";
 
 component Group inherits Rectangle {
     in property <Section> section;
-    height: section.name == "Up next" || section.name == "Downloading" ? 36px : 28px;
+    height: section.name == "Up next" || section.name == "Downloading" ? Size.action : Size.chip;
     Action {
-        x: 0; height: 28px; width: 26px; icon-size: 16px;
+        x: 0; height: Size.chip; width: 26px; icon-size: IconSize.inline;
         label: "Select " + root.section.name;
         icon: root.section.selected ? Icons.check :
             root.section.name == "Downloading" ? Icons.down : root.section.name == "Needs you" ? Icons.alert :
@@ -17,31 +19,39 @@ component Group inherits Rectangle {
         clicked => { Session.act("group", root.section.name); }
     }
     name := Label {
-        x: 29px; height: parent.height; font-size: 13px; letter-spacing: -0.065px;
-        text: root.section.name; font-weight: 600; color: Flow.t.secondary;
+        x: 29px; height: parent.height; font-size: TypeScale.label; letter-spacing: Tracking.label;
+        text: root.section.name; font-weight: Weight.strong; color: Flow.t.secondary;
     }
-    Label { x: 36px + name.preferred-width; font-family: "Geist Tabular"; text: root.section.count;
-        font-size: 13px; height: parent.height; font-weight: 600; color: Flow.t.mute; }
+    Label { x: 36px + name.preferred-width; font-family: Face.tabular; text: root.section.count;
+        font-size: TypeScale.label; height: parent.height; font-weight: Weight.strong; color: Flow.t.mute; }
     if !Flow.phone && section.name == "Downloading": PickerRow {
         x: parent.width - self.width; width: 248px; height: parent.height;
         kind: downloads; icon: Outlines.layers; value: Session.limit;
     }
     if section.name == "Up next": Action {
         x: parent.width - self.width; icon: Session.held ? Icons.play : Icons.hold;
-        caption: Session.held ? "Held" : ""; width: Session.held ? 92px : 36px;
+        caption: Session.held ? "Held" : ""; width: Session.held ? 92px : Size.action;
         label: Session.held ? "Release the queue" : "Hold the queue"; base: Flow.fill;
         clicked => { Session.act("hold", ""); }
     }
     if section.name == "Recently done" && section.count > 3: Action {
-        x: parent.width - self.width; height: 28px; width: 104px;
+        x: parent.width - self.width; height: Size.chip; width: 104px;
         caption: "See all " + Session.complete + " ›"; tint: Flow.t.secondary; icon-size: 0px;
         clicked => { Session.tab(true); }
     }
 }
 
 component Meta inherits Label {
-    font-family: "Geist Tabular";
-    font-size: 12.5px; height: 16px; color: Flow.t.secondary;
+    font-family: Face.tabular;
+    font-size: TypeScale.meta; height: 16px; color: Flow.t.secondary;
+}
+
+component Metric inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> value;
+    spacing: Space.xs;
+    Glyph { size: IconSize.small; source: root.icon; colorize: Flow.t.secondary; }
+    Meta { text: root.value; }
 }
 
 component Row inherits Rectangle {
@@ -64,9 +74,9 @@ component Row inherits Rectangle {
     Timer { running: root.flash == 1; interval: 16ms; triggered => { root.light-up = false; root.flash = 0; } }
     Timer { running: root.fresh; interval: 1ms; triggered => { root.fresh = false; } }
     animate entry { duration: Flow.reduced ? Flow.fade : Flow.row-enter; easing: Curves.ease-out; }
-    animate reveal { duration: Flow.reduced ? 0ms : 900ms; easing: linear; }
+    animate reveal { duration: Flow.reduced ? 0ms : Flow.progress; easing: linear; }
     animate flash { duration: root.light-up ? 0ms : Flow.finished-flash; easing: Curves.ease-out; }
-    height: Flow.phone ? 66px : 72px; border-radius: Flow.phone ? 18px : 20px;
+    height: Flow.phone ? Size.phone-transfer : Size.transfer; border-radius: Flow.phone ? Radius.card : Radius.xl;
     // On phones the rounded swipe container clips both the fill and outer ring.
     clip: Flow.phone;
     opacity: entry;
@@ -83,16 +93,16 @@ component Row inherits Rectangle {
             x: plate.x > 0px ? 0px : parent.width - self.width;
             width: Curves.swipe-open-px * 1px;
             Glyph {
-                size: 22px; y: 13px;
+                size: IconSize.file; y: 13px;
                 source: plate.x < 0px ? Icons.trash : root.done ? Icons.folder :
                     root.item.can-advance ? Icons.to-front : Icons.copy;
-                colorize: plate.x < 0px ? (Flow.theme.mono ? Flow.t.bg : #fff) : Flow.t.on-chrome;
+                colorize: plate.x < 0px ? (Flow.theme.mono ? Flow.t.bg : Paint.qr-paper) : Flow.t.on-chrome;
                 transform-scale: abs(plate.x) > root.width * Curves.swipe-full-ratio ? 1.12 : 1;
                 animate transform-scale { duration: Flow.reduced ? 0ms : Flow.toggle; easing: Curves.ease-out; }
             }
             Label {
-                y: 39px; font-size: 11px; font-weight: 600;
-                color: plate.x < 0px ? (Flow.theme.mono ? Flow.t.bg : #fff) : Flow.t.on-chrome;
+                y: 39px; font-size: TypeScale.micro; font-weight: Weight.strong;
+                color: plate.x < 0px ? (Flow.theme.mono ? Flow.t.bg : Paint.qr-paper) : Flow.t.on-chrome;
                 text: plate.x < 0px ? "Delete" : root.done ? "Folder" :
                     root.item.can-advance ? "Next" : "Link";
             }
@@ -116,7 +126,7 @@ component Row inherits Rectangle {
     // Flow's e1 and selection rings are outside the clipped progress fill.
     Rectangle {
         visible: !Flow.phone;
-        private property <length> ring: root.item.selected ? 2px : 1px;
+        private property <length> ring: root.item.selected ? Size.focus : Size.line;
         x: plate.x - ring; y: plate.y - ring;
         width: plate.width + 2 * ring; height: plate.height + 2 * ring;
         border-radius: root.border-radius + ring;
@@ -125,7 +135,7 @@ component Row inherits Rectangle {
         drop-shadow-offset-y: 1px; drop-shadow-blur: 2px;
     }
     plate := Rectangle {
-        x: root.shift; y: Flow.reduced ? 0px : (1 - root.entry) * 6px;
+        x: root.shift; y: Flow.reduced ? 0px : (1 - root.entry) * Space.tight;
         width: parent.width; height: parent.height;
         border-radius: root.border-radius; clip: true;
         background: root.failed ? Flow.t.tint : root.done && Session.focused-file == root.item.id ?
@@ -137,18 +147,16 @@ component Row inherits Rectangle {
             x: 0; width: parent.width * root.reveal; clip: true;
             background: root.paused || root.failed ? transparent : root.kind;
             if (root.paused || root.failed) && root.fill: Image {
-                x: 0; y: 0; width: 1024px; height: 72px;
+                x: 0; y: 0; width: 1024px; height: Size.transfer;
                 source: Icons.stripes; colorize: root.kind; opacity: 0.6;
             }
         }
 
 
-        tile := Tile {
-            x: Flow.phone ? 12px : 18px;
-            item: root.item; filled: root.fill; row-id: root.item.id; checked: root.item.selected; selecting: Session.chosen > 0;
-            clicked => { Session.act("toggle", root.item.id); }
+        tile := TransferTile {
+            x: Flow.phone ? Space.md : Space.content; item: root.item; filled: root.fill;
         }
-        property <length> gap: Flow.phone ? 12px : 16px;
+        property <length> gap: Flow.phone ? Space.md : Space.lg;
         content := Rectangle {
             x: tile.x + tile.width + parent.gap;
             width: max(0px, pct.x - self.x - (root.done ? more.width : 0px) - (pct.text != "" ? parent.gap : 0px));
@@ -156,28 +164,24 @@ component Row inherits Rectangle {
             height: multiline ? 55px : 39px; clip: true;
             Filename { x: 0; y: 0; stem: root.item.title; tail: root.item.tail; }
             if root.item.state == "Downloading": HorizontalLayout {
-                y: 23px; x: 0; height: 16px; alignment: start; spacing: 12px;
+                y: 23px; x: 0; height: 16px; alignment: start; spacing: Space.md;
                 if !Flow.phone: Meta { text: root.item.amount; }
-                if root.item.rate != "": HorizontalLayout {
-                    spacing: 4px; Glyph { size: 14px; source: Icons.gauge; colorize: Flow.t.secondary; }
-                    Meta { text: root.item.rate; }
-                }
-                if root.item.remaining != "" && content.width > 130px: HorizontalLayout {
-                    spacing: 4px; Glyph { size: 14px; source: Icons.clock; colorize: Flow.t.secondary; }
-                    Meta { text: Flow.phone ? root.item.short-remaining : root.item.remaining; }
+                if root.item.rate != "": Metric { icon: Icons.gauge; value: root.item.rate; }
+                if root.item.remaining != "" && content.width > 130px: Metric {
+                    icon: Icons.clock; value: Flow.phone ? root.item.short-remaining : root.item.remaining;
                 }
             }
             if root.failed: Glyph {
-                x: 0; y: parent.multiline ? 32px : 24px;
-                source: Icons.alert; size: 14px; colorize: Flow.t.danger-ink;
+                x: 0; y: parent.multiline ? 32px : Space.panel;
+                source: Icons.alert; size: IconSize.small; colorize: Flow.t.danger-ink;
             }
             if root.failed: Text {
-                x: 18px; y: 22px; width: parent.width - 18px; height: parent.height - 20px;
+                x: Space.content; y: 22px; width: parent.width - 18px; height: parent.height - Space.xl;
                 vertical-alignment: top; overflow: elide;
                 wrap: word-wrap; text: root.item.error;
-                font-size: parent.multiline && parent.width < 205px ? 11.5px : 12.5px;
-                letter-spacing: parent.multiline ? -0.18px : 0px;
-                font-weight: 600; color: Flow.t.danger-ink;
+                font-size: parent.multiline && parent.width < Size.compact-error ? TypeScale.small-note : TypeScale.meta;
+                letter-spacing: parent.multiline ? Tracking.warning : 0px;
+                font-weight: Weight.strong; color: Flow.t.danger-ink;
             }
             if root.item.state != "Downloading" && !root.failed: Meta {
                 x: 0; y: 23px; width: parent.width;
@@ -188,14 +192,14 @@ component Row inherits Rectangle {
                     root.item.state == "Queued" && Session.waiting != "" ? Session.waiting :
                     (root.item.state == "Canceled" ? "Canceled" : root.item.size) + "    " + (root.done ? root.item.category : root.item.host);
                 color: root.failed ? Flow.t.danger-ink : Flow.t.secondary;
-                font-weight: root.failed ? 600 : 500;
+                font-weight: root.failed ? Weight.strong : Weight.medium;
             }
         }
         pct := Label {
-            font-family: "Geist Tabular";
+            font-family: Face.tabular;
             text: root.active && root.fill ? root.item.percent + "%" : "";
             x: button.x - parent.gap - self.preferred-width;
-            font-size: 22px; letter-spacing: -0.66px; font-weight: 600;
+            font-size: TypeScale.figure; letter-spacing: Tracking.headline; font-weight: Weight.strong;
         }
         FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
         body := TouchArea {
@@ -264,17 +268,15 @@ component Row inherits Rectangle {
             interval: Curves.long-press-ms * 1ms;
             triggered => { body.held = true; Session.act(root.done && Session.mobile-storage ? "toggle" : "menu", root.item.id); }
         }
-        more := Action {
-            visible: root.done;
-            x: button.x - self.width; height: Flow.phone ? 44px : 40px;
-            icon: Icons.dots; label: "More actions";
-            clicked => { Session.menu(root.item.id, self.absolute-position.x, self.absolute-position.y + self.height, self.width); }
+        more := MoreActions {
+            visible: root.done; row-id: root.item.id;
+            x: button.x - self.width; height: Flow.phone ? Size.touch : Size.compact;
         }
         button := Action {
             visible: !root.unavailable;
-            x: parent.width - self.width - (Flow.phone ? 10px : 14px);
-            height: root.paused || root.failed || (root.done && Flow.phone) ? 44px : 36px;
-            icon-size: root.paused || root.failed ? 20px : 18px;
+            x: parent.width - self.width - (Flow.phone ? Space.compact : Space.field);
+            height: root.paused || root.failed || (root.done && Flow.phone) ? Size.touch : Size.action;
+            icon-size: root.paused || root.failed ? IconSize.action : IconSize.normal;
             icon: root.paused ? Icons.play : root.failed ? (root.item.expired ? Icons.link : Icons.retry) :
                 root.done ? Icons.folder : Icons.pause;
             base: root.paused || root.failed ? Flow.t.chrome : root.done ? Flow.fill : transparent;
@@ -290,11 +292,11 @@ component Row inherits Rectangle {
 }
 
 component Placeholder inherits Rectangle {
-    border-radius: 8px;
+    border-radius: Radius.inline;
     background: Flow.fill; clip: true;
     if !Flow.reduced: Rectangle {
         width: parent.width;
-        x: -self.width + 2 * self.width * (mod(animation-tick(),1400ms)/1400ms);
+        x: -self.width + 2 * self.width * (mod(animation-tick(),Flow.shimmer)/Flow.shimmer);
         background: @linear-gradient(90deg, transparent 0%, Flow.hover 50%, transparent 100%);
     }
 }
@@ -305,24 +307,24 @@ export component Queue inherits Rectangle {
     height: pending-height + (Session.rows.length == 0 ? Session.sent.length > 0 || Session.pending.length > 0 ? 0px : 248px :
         (Flow.phone ? Session.phone-height : Session.list-height) * 1px);
     links := Reveal {
-        y: 0; extent: Session.pending.length * (Flow.phone ? 74px : 80px);
+        y: 0; extent: Session.pending.length * ((Flow.phone ? Size.phone-transfer : Size.transfer) + Space.sm);
         fade: false;
         for link[i] in Session.pending: Rectangle {
             private property <bool> fresh: true;
             Timer { running: parent.fresh; interval: 1ms; triggered => { parent.fresh = false; } }
             opacity: fresh && !Session.swapping ? 0 : 1;
             animate opacity { duration: Flow.reduced ? Flow.fade : Flow.row-enter; easing: Curves.ease-out; }
-            y: i * (self.height + 8px); height: Flow.phone ? 66px : 72px;
+            y: i * (self.height + Space.sm); height: Flow.phone ? Size.phone-transfer : Size.transfer;
             private property <bool> failed: link.error != "";
             backdrop-blur: Flow.theme.glass;
-            background: failed ? Flow.t.tint : Flow.t.surface; border-radius: Flow.phone ? 18px : 20px;
+            background: failed ? Flow.t.tint : Flow.t.surface; border-radius: Flow.phone ? Radius.card : Radius.xl;
             accessible-role: list-item;
             accessible-label: failed ? link.error : "Reading link";
-            if !failed: Placeholder { x: 14px; width: 40px; height: 40px; }
-            if !failed: Placeholder { x: 66px; y: 16px; width: (parent.width - 90px) * 0.58; height: 14px; }
+            if !failed: Placeholder { x: Space.field; width: Size.compact; height: Size.compact; }
+            if !failed: Placeholder { x: 66px; y: Space.lg; width: (parent.width - 90px) * 0.58; height: 14px; }
             if failed: Glyph { x: 22px; source: Icons.link-off; colorize: Flow.t.danger-ink; }
-            if failed: Label { x: 62px; y: 10px; width: parent.width - 178px;
-                text: "Couldn’t add this link"; font-weight: 600; color: Flow.t.danger-ink; }
+            if failed: Label { x: 62px; y: Space.compact; width: parent.width - 178px;
+                text: "Couldn’t add this link"; font-weight: Weight.strong; color: Flow.t.danger-ink; }
             Meta { x: 64px; y: 34px; width: parent.width - (link.error != "" ? 178px : 82px);
                 text: link.error == "" ? link.host + " · reading link…" : link.error; }
             if failed: Pill { x: parent.width - 112px; width: 62px; caption: "Retry";
@@ -332,7 +334,7 @@ export component Queue inherits Rectangle {
         }
     }
     limit-slot := Reveal {
-        y: links.height; extent: limit.height + 12px;
+        y: links.height; extent: limit.height + Space.md;
         expanded: Flow.phone && Session.active > 0;
         limit := PickerRow { y: 0; kind: downloads; icon: Outlines.layers; value: Session.limit; }
     }
@@ -364,7 +366,7 @@ export component Queue inherits Rectangle {
             source: @image-url("../../../design/brand/tray-icon.svg"); colorize: Flow.t.secondary;
         }
         Label { y: 130px; text: Session.busy ? "Checking the link…" : "Nothing here yet.";
-            font-size: 22px; font-weight: 600; letter-spacing: -0.44px; }
+            font-size: TypeScale.figure; font-weight: Weight.strong; letter-spacing: Tracking.figure; }
         Label { y: 168px; text: "Paste a link above and it shows up here."; color: Flow.t.secondary;
             width: parent.width; horizontal-alignment: center; }
     }

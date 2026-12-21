@@ -1,3 +1,4 @@
+import { Space, Size, IconSize, TypeScale, Weight, Radius, Paint } from "flow.slint";
 import { SheetLayer } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session } from "state.slint";
@@ -15,7 +16,7 @@ export component Commands inherits SheetLayer {
     changed showing => {
         if (root.showing) { root.displayed-title = root.title; root.current = 0; keys.focus(); }
     }
-    popover: !Flow.phone; scrim: Flow.phone ? #00000047 : transparent;
+    popover: !Flow.phone; scrim: Flow.phone ? Paint.scrim : transparent;
     sheet-height: menu.height; dragging: grab.pressed;
     function choose(i: int) {
         if (root.showing && i >= 0 && i < root.count) {
@@ -49,67 +50,67 @@ export component Commands inherits SheetLayer {
     menu := Rectangle {
         // The anchor is in window coordinates. Keep a horizontal gap even
         // when there is too little room above or below the pointer.
-        private property <length> gap: 8px;
+        private property <length> gap: Space.sm;
         private property <length> anchor-x: Session.menu-x - root.absolute-position.x;
         private property <length> anchor-y: Session.menu-y - root.absolute-position.y;
         private property <length> anchor-right: anchor-x + Session.menu-anchor-width;
         private property <bool> left: anchor-right + gap + self.width > parent.width - gap;
         private property <bool> up: anchor-y + gap + self.height > parent.height - gap;
-        private property <length> pad: Flow.phone ? min(20px,parent.width * 0.035) : 6px;
+        private property <length> pad: Flow.phone ? min(Space.xl,parent.width * 0.035) : Space.tight;
         width: Flow.phone ? parent.width : 252px;
-        height: Flow.phone ? 164px : 51px + root.count * 34px;
+        height: Flow.phone ? 164px : 51px + root.count * Size.segment;
         x: Flow.phone ? 0px : clamp(left ? anchor-x - gap - self.width : anchor-right + gap,
             gap, parent.width - self.width - gap);
         y: Flow.phone ? root.sheet-y : clamp(up ? anchor-y - gap - self.height : anchor-y + gap,
             gap, parent.height - self.height - gap);
         background: Flow.t.sheet;
-        border-radius: Flow.phone ? 28px : 14px;
-        border-bottom-left-radius: Flow.phone ? 0px : 14px;
-        border-bottom-right-radius: Flow.phone ? 0px : 14px;
+        border-radius: Flow.phone ? Radius.panel : Radius.lg;
+        border-bottom-left-radius: Flow.phone ? 0px : Radius.lg;
+        border-bottom-right-radius: Flow.phone ? 0px : Radius.lg;
         drop-shadow-blur: Flow.phone ? 40px : 32px;
         drop-shadow-offset-y: Flow.phone ? -12px : 12px;
-        drop-shadow-color: Flow.phone ? #00000029 : #0000002e;
+        drop-shadow-color: Flow.phone ? Paint.phone-shadow : Paint.menu-shadow;
         opacity: Flow.phone && !Flow.reduced ? 1 : root.progress;
         transform-origin: { x: left ? self.width : 0px, y: up ? self.height : 0px };
         transform-scale: Flow.phone || Flow.reduced ? 1 : 0.96 + root.progress * 0.04;
         TouchArea {}
-        if Flow.phone: Rectangle { y: 10px; width: 36px; height: 5px; border-radius: 3px; background: Flow.hover; }
+        if Flow.phone: Rectangle { y: Space.compact; width: Size.handle; height: 5px; border-radius: Radius.dot; background: Flow.hover; }
         Label {
-            x: Flow.phone ? 20px : 16px; y: Flow.phone ? 25px : 6px;
-            width: parent.width - 2 * self.x; height: 28px;
+            x: Flow.phone ? Space.xl : Space.lg; y: Flow.phone ? 25px : Space.tight;
+            width: parent.width - 2 * self.x; height: Size.chip;
             text: root.displayed-title;
-            font-weight: 600; font-size: Flow.phone ? 13px : 12px; color: Flow.t.mute;
+            font-weight: Weight.strong; font-size: Flow.phone ? TypeScale.label : TypeScale.caption; color: Flow.t.mute;
             horizontal-alignment: Flow.phone ? center : TextHorizontalAlignment.left;
         }
         grab := SheetHandle {
             enabled: Flow.phone && root.showing;
-            height: 62px; sheet-height: menu.height;
+            height: Size.toolbar; sheet-height: menu.height;
             offset <=> root.offset;
             dismissed => { Session.dismiss(); }
         }
         if !Flow.phone: Rectangle {
-            y: parent.height - 46px; height: 1px; width: parent.width - 28px; background: Flow.line;
+            y: parent.height - 46px; height: Size.line; width: parent.width - 2 * Space.field; background: Flow.line;
         }
         for action[i] in Session.commands: Rectangle {
             private property <bool> danger: action.key == "delete";
             width: Flow.phone ? (menu.width - 2 * menu.pad + 4px) / max(1,root.count) - 4px : menu.width - 12px;
-            height: Flow.phone ? 72px : 34px;
-            x: menu.pad + (Flow.phone ? (self.width + 4px) * i : 0px);
-            y: Flow.phone ? 62px : 34px + i * 34px + (danger ? 11px : 0px);
-            border-radius: 8px;
+            height: Flow.phone ? Size.phone-command : Size.segment;
+            x: menu.pad + (Flow.phone ? (self.width + Space.xs) * i : 0px);
+            y: Flow.phone ? Size.toolbar : (i + 1) * Size.segment + (danger ? 11px : 0px);
+            border-radius: Radius.inline;
             background: !Flow.phone && (touch.has-hover || (Flow.keyboard && root.current == i)) ? Flow.fill : transparent;
             accessible-role: button; accessible-label: action.label;
             accessible-action-default => { root.choose(i); }
             Rectangle {
-                x: Flow.phone ? (parent.width - self.width)/2 : 10px;
-                y: Flow.phone ? 0px : 8.5px;
-                width: Flow.phone ? 44px : 17px; height: self.width; border-radius: self.width / 2;
+                x: Flow.phone ? (parent.width - self.width)/2 : Space.compact;
+                y: Flow.phone ? 0px : (parent.height - self.height) / 2;
+                width: Flow.phone ? Size.touch : IconSize.compact; height: self.width; border-radius: self.width / 2;
                 background: !Flow.phone ? transparent : parent.danger ? Flow.t.tint : Flow.fill;
                 transform-scale: touch.pressed && !Flow.reduced ? 0.95 : 1;
                 animate transform-scale { duration: Flow.press; easing: Curves.ease-out; }
                 Glyph {
                     colorize: action.key == "delete" ? Flow.t.danger-ink : Flow.t.ink;
-                    size: Flow.phone ? 20px : 17px;
+                    size: Flow.phone ? IconSize.action : IconSize.compact;
                     source: action.key == "clear" ? Icons.cancel :
                         action.key == "pause" || action.key == "pause-selected" ? Icons.pause :
                         action.key == "resume" || action.key == "resume-selected" ? (action.label == "Retry" ? Icons.retry : Icons.play) :
@@ -123,20 +124,20 @@ export component Commands inherits SheetLayer {
                 x: Flow.phone ? -5px : 37px; y: Flow.phone ? 50px : 0px;
                 width: Flow.phone ? parent.width + 10px : max(0px, shortcut.x - self.x - (action.shortcut == "" ? 0px : 8px));
                 height: Flow.phone ? 16px : parent.height;
-                text: action.label; font-size: Flow.phone ? 11px : 14px; font-weight: Flow.phone ? 600 : 500;
+                text: action.label; font-size: Flow.phone ? TypeScale.micro : TypeScale.control; font-weight: Flow.phone ? Weight.strong : Weight.medium;
                 horizontal-alignment: Flow.phone ? center : TextHorizontalAlignment.left;
                 color: parent.danger && !Flow.phone ? Flow.t.danger-ink : Flow.t.ink;
             }
             shortcut := Rectangle {
                 private property <bool> backspace: action.shortcut == "Backspace";
                 visible: !Flow.phone;
-                x: parent.width - self.width - 10px;
+                x: parent.width - self.width - Space.compact;
                 width: backspace ? 16px : key-name.preferred-width;
                 key-name := Label {
                     visible: !parent.backspace;
-                    text: action.shortcut; font-size: 12px; color: Flow.t.mute;
+                    text: action.shortcut; font-size: TypeScale.caption; color: Flow.t.mute;
                 }
-                if backspace: Glyph { source: Icons.backspace; size: 16px; colorize: Flow.t.mute; }
+                if backspace: Glyph { source: Icons.backspace; size: IconSize.inline; colorize: Flow.t.mute; }
             }
             touch := TouchArea {
                 enabled: root.showing; mouse-cursor: pointer;

@@ -19,7 +19,7 @@ On Windows use `py -m venv target/fonts` and `target\fonts\Scripts\python.exe`. 
 
 The desktop preview stores its queue and preferences under `com.bododownload.client.slint` in the operating system's local data directory. New files go to `Downloads/BodoDownload/<type>` by default. Explicit destinations are preserved. Double-click a finished row to open its file. Set `BODODOWNLOAD_DEV_DATA_DIR` to a fresh directory to keep both state and downloads there. Avoid pointing this at a production queue.
 
-The build converts the repository's Geist fonts, Tabler icon definitions, theme colors, easing curves, gesture thresholds and durations into Slint resources under Cargo's output directory. The Slint client draws the interface without a webview.
+The build generates Slint resources and Rust list metrics from the repository's [Flow design system](../../design/README.md#native-flow). From the repository root, run `pnpm gallery:slint` to inspect the controls with temporary settings. The gallery feature stays out of packaged builds.
 
 ## Standalone desktop previews
 

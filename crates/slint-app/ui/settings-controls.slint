@@ -1,12 +1,13 @@
+import { Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius } from "flow.slint";
 import { Flow, Icons, Outlines } from "flow.slint";
 import { Session, Setting } from "state.slint";
-import { Action, Label, Glyph } from "controls.slint";
+import { Action, Label, Glyph, InputText } from "controls.slint";
 
 export global SettingsStyle {
     out property <color> paper: Flow.t.settings-paper;
     out property <color> surface: Flow.t.settings-surface;
-    out property <length> row: 49px;
-    out property <length> inset: 15px;
+    out property <length> row: Size.choice;
+    out property <length> inset: Space.choice;
     public pure function title(kind: Setting) -> string {
         return kind == Setting.downloads ? "Downloads at once" :
             kind == Setting.connections ? "Connections per file" :
@@ -27,17 +28,76 @@ export global SettingsStyle {
 
 // Inline settings editors share the row height and selection styling.
 // Keep focus indicators inside the row, clear of neighboring dividers.
-export component SettingsInput inherits TextInput {
-    vertical-alignment: center; single-line: true;
-    font-size: 16px; font-weight: 600;
-    color: Flow.t.ink;
-    selection-background-color: Flow.t.accent;
-    selection-foreground-color: Flow.t.on-accent;
+export component SettingsInput inherits InputText {
+    font-size: TypeScale.input; font-weight: Weight.strong;
+}
+
+export component SheetContent inherits VerticalLayout {
+    spacing: Space.md;
+    alignment: start;
+}
+
+export component ListRow inherits Rectangle {
+    in property <bool> divider: true;
+    height: SettingsStyle.row;
+    @children
+    if divider: Rectangle {
+        x: SettingsStyle.inset; y: 0; width: parent.width - 2 * self.x;
+        height: Size.line; background: Flow.line;
+    }
+}
+
+export component InlineRow inherits ListRow {
+    HorizontalLayout {
+        alignment: start;
+        padding-left: SettingsStyle.inset; padding-right: SettingsStyle.inset;
+        padding-top: Space.hair; padding-bottom: Space.hair;
+        spacing: Space.sm;
+        @children
+    }
+}
+
+export component TimeInput inherits Rectangle {
+    in property <string> hint;
+    in property <string> field-label;
+    in-out property <string> value <=> edit.text;
+    callback edited;
+    callback editing-done;
+    callback submitted;
+    public function commit() { edit.clear-focus(); }
+    forward-focus: edit;
+    // Measure the complete placeholder, even while editing a partial time.
+    // An expanding editor would turn unused row width into blank space.
+    width: max(Size.touch, placeholder.preferred-width + 2 * Space.tight);
+    background: edit.has-focus ? Flow.hover : transparent;
+    border-radius: Radius.inline;
+    border-width: edit.has-focus && Flow.keyboard ? Size.focus : 0px;
+    border-color: Flow.t.ink;
+    placeholder := Label {
+        visible: edit.text == "" && edit.preedit-text == "";
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; text: root.hint;
+        font-family: edit.font-family; font-size: edit.font-size; font-weight: edit.font-weight;
+    }
+    edit := SettingsInput {
+        height: parent.height;
+        width: parent.width; horizontal-alignment: center;
+        font-family: Face.tabular;
+        input-type: Session.mobile-storage ? InputType.number : InputType.text;
+        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+        accessible-label: root.field-label;
+        changed has-focus => {
+            if (self.has-focus) { self.select-all(); }
+            else { root.editing-done(); }
+        }
+        edited => { root.edited(); }
+        accepted => { root.submitted(); }
+    }
 }
 
 export component ChoiceList inherits Rectangle {
     background: SettingsStyle.surface;
-    border-radius: 16px; clip: true;
+    border-radius: Radius.group; clip: true;
     height: stack.height;
     stack := VerticalLayout {
         x: 0; y: 0; width: parent.width; height: self.preferred-height;
@@ -50,9 +110,9 @@ export component SettingsGroup inherits Rectangle {
     in property <string> heading;
     height: surface.y + surface.height;
     Label {
-        x: 3px; y: 0; height: 18px;
-        text: root.heading; font-size: 12px; font-weight: 600;
-        color: Flow.t.mute; letter-spacing: 0.66px;
+        x: Space.stack; y: 0; height: 18px;
+        text: root.heading; font-size: TypeScale.caption; font-weight: Weight.strong;
+        color: Flow.t.mute; letter-spacing: Tracking.group;
     }
     surface := ChoiceList { y: 27px; @children }
 }
@@ -80,12 +140,12 @@ export component SettingRow inherits Rectangle {
     in property <bool> interactive: true;
     callback activated();
     private property <bool> opens-sheet: kind != Setting.none;
-    private property <length> arrow-size: 16px;
+    private property <length> arrow-size: IconSize.inline;
     private property <bool> owner;
     private property <bool> active: owner && Session.setting == kind;
-    private property <bool> narrow: self.width < 320px;
-    private property <length> inset: narrow ? 10px : 14px;
-    height: max(56px, name.preferred-height + 16px);
+    private property <bool> narrow: self.width < Size.narrow;
+    private property <length> inset: narrow ? Space.compact : Space.field;
+    height: max(Size.row, name.preferred-height + 2 * Space.sm);
     changed active => {
         if (!root.active && root.owner) {
             root.owner = false;
@@ -94,11 +154,11 @@ export component SettingRow inherits Rectangle {
     }
     if divider: Rectangle {
         x: name.x; y: 0; width: parent.width - self.x - root.inset;
-        height: 1px; background: Flow.line;
+        height: Size.line; background: Flow.line;
     }
     header := Action {
         width: parent.width; height: parent.height;
-        label: root.title; tip: ""; icon-size: 0px; border-radius: 10px;
+        label: root.title; tip: ""; icon-size: 0px; border-radius: Radius.focus;
         accessible-description: root.value;
         accessible-expandable: root.opens-sheet; accessible-expanded: root.active;
         enabled: root.interactive && Session.setting == Setting.none;
@@ -109,14 +169,14 @@ export component SettingRow inherits Rectangle {
         }
     }
     glyph := SettingGlyph {
-        x: root.inset; size: root.narrow ? 17px : 19px;
+        x: root.inset; size: root.narrow ? IconSize.compact : IconSize.setting;
         source: root.icon; stroke: Flow.t.secondary;
     }
     name := Label {
-        x: glyph.x + glyph.width + (root.narrow ? 8px : 12px);
-        width: summary.x - self.x - 8px; height: parent.height;
-        text: root.title; font-size: root.narrow ? 13.5px : 14.5px;
-        font-weight: 600; wrap: word-wrap;
+        x: glyph.x + glyph.width + (root.narrow ? Space.sm : Space.md);
+        width: summary.x - self.x - Space.sm; height: parent.height;
+        text: root.title; font-size: root.narrow ? TypeScale.compact : TypeScale.choice;
+        font-weight: Weight.strong; wrap: word-wrap;
     }
     summary := Label {
         // A changing value can be wider than the label's previous text metric.
@@ -124,10 +184,10 @@ export component SettingRow inherits Rectangle {
         private property <length> edge: root.width - root.inset -
             (root.opens-sheet ? root.arrow-size + (root.narrow ? 5px : 10px) : 0px);
         x: edge - self.width;
-        width: min(root.width * 0.42, max(self.preferred-width, edge - name.x - name.preferred-width - 8px));
+        width: min(root.width * 0.42, max(self.preferred-width, edge - name.x - name.preferred-width - Space.sm));
         height: parent.height;
         text: root.value; color: Flow.t.secondary;
-        horizontal-alignment: right; font-size: name.font-size - 1px;
+        horizontal-alignment: right; font-size: root.narrow ? TypeScale.meta : TypeScale.compact;
     }
     if root.opens-sheet: SettingGlyph {
         x: root.width - root.inset - self.width;
@@ -138,7 +198,7 @@ export component SettingRow inherits Rectangle {
 export component PickerRow inherits SettingRow {
     divider: false;
     background: SettingsStyle.surface;
-    border-radius: 16px;
+    border-radius: Radius.group;
 }
 
 export global ReadyOrder {
@@ -163,46 +223,48 @@ export component FileConnections inherits PickerRow {
 
 export component ChoiceMark inherits Rectangle {
     in property <bool> selected;
-    width: 20px; height: self.width; border-radius: self.width / 2;
+    width: Size.mark; height: self.width; border-radius: self.width / 2;
     background: selected ? Flow.t.accent : transparent;
-    border-width: selected ? 0px : 1.5px; border-color: Flow.t.ink.with-alpha(0.26);
-    if selected: Glyph { source: Icons.check; colorize: Flow.t.on-accent; size: 14px; }
+    border-width: selected ? 0px : Size.outline; border-color: Flow.t.ink.with-alpha(0.26);
+    if selected: Glyph { source: Icons.check; colorize: Flow.t.on-accent; size: IconSize.small; }
 }
 
-export component ChoiceRow inherits Rectangle {
+export component ChoiceRow inherits ListRow {
     in property <bool> selected;
-    in property <bool> divider: true;
-    height: SettingsStyle.row;
+    out property <length> content-end: mark.x - Space.md;
     @children
-    if divider: Rectangle {
-        x: SettingsStyle.inset; y: 0; width: parent.width - 2 * self.x; height: 1px; background: Flow.line;
-    }
-    ChoiceMark { x: parent.width - SettingsStyle.inset - self.width; selected: root.selected; }
+    mark := ChoiceMark { x: parent.width - SettingsStyle.inset - self.width; selected: root.selected; }
 }
 
 export component Choice inherits ChoiceRow {
+    in property <string> detail;
     in property <string> title;
     in property <image> icon;
     in property <bool> enabled: true;
     in property <bool> multiline;
-    height: multiline ? max(SettingsStyle.row, caption.preferred-height + 18px) : SettingsStyle.row;
+    height: multiline ? max(SettingsStyle.row, caption.preferred-height + Space.content) : SettingsStyle.row;
     callback picked;
     Action {
-        width: parent.width; height: parent.height; border-radius: 8px;
-        label: root.title; tip: ""; icon-size: 0px;
+        width: parent.width; height: parent.height; border-radius: Radius.inline;
+        label: root.title; accessible-description: root.detail; tip: ""; icon-size: 0px;
         accessible-checkable: true; accessible-checked: root.selected;
         enabled: root.enabled;
         clicked => { root.picked(); }
-        if root.icon.width > 0: Glyph { x: SettingsStyle.inset; source: root.icon; size: 16px; }
+        if root.icon.width > 0: Glyph { x: SettingsStyle.inset; source: root.icon; size: IconSize.inline; }
         caption := Label {
             x: SettingsStyle.inset + (root.icon.width > 0 ? 27px : 0px);
-            width: parent.width - self.x - 48px;
+            width: root.detail == "" ? root.content-end - self.x : min(self.preferred-width, root.content-end - self.x);
             wrap: root.multiline ? word-wrap : no-wrap;
-            text: root.title; font-size: 14.5px; font-weight: root.selected ? 600 : 500;
+            text: root.title; font-size: TypeScale.choice; font-weight: root.selected ? Weight.strong : Weight.medium;
+        }
+        if root.detail != "": Label {
+            x: caption.x + caption.width + Space.sm + Space.tight;
+            width: max(0px, root.content-end - self.x);
+            text: root.detail; font-size: caption.font-size; font-weight: caption.font-weight;
         }
     }
 }
 
 export component Hint inherits Label {
-    font-size: 13px; wrap: word-wrap; color: Flow.t.secondary;
+    font-size: TypeScale.label; wrap: word-wrap; color: Flow.t.secondary;
 }

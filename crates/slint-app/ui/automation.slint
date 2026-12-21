@@ -1,67 +1,23 @@
+import { Size, TypeScale, Weight } from "flow.slint";
 import { Flow, Icons } from "flow.slint";
 import { Session } from "state.slint";
 import { Action, Label, Pill, Glyph } from "controls.slint";
-import { SettingsStyle, SettingsInput, ChoiceList, Choice, ChoiceRow, Hint } from "settings-controls.slint";
+import { SettingsStyle, TimeInput, InlineRow, ListRow, SheetContent, ChoiceList, Choice, ChoiceRow, Hint } from "settings-controls.slint";
 
 component Confirm inherits Pill {
-    height: 46px;
+    height: Size.confirm;
     base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
-}
-
-component Line inherits Rectangle {
-    in property <bool> divider: true;
-    height: 56px;
-    if divider: Rectangle {
-        x: SettingsStyle.inset; y: 0; width: parent.width - 2 * self.x; height: 1px; background: Flow.line;
-    }
-    @children
 }
 
 component Summary inherits Rectangle {
     in property <string> title;
     in property <string> note;
-    x: SettingsStyle.inset; height: 40px;
-    Label { x: 0; y: 0; height: 21px; width: parent.width; text: root.title; font-weight: 600; font-size: 14px; }
-    Label { x: 0; y: 21px; height: 18px; width: parent.width; text: root.note; color: Flow.t.secondary; font-size: 12.5px; }
+    x: SettingsStyle.inset; height: Size.compact;
+    Label { x: 0; y: 0; height: 21px; width: parent.width; text: root.title; font-weight: Weight.strong; font-size: TypeScale.control; }
+    Label { x: 0; y: 21px; height: 18px; width: parent.width; text: root.note; color: Flow.t.secondary; font-size: TypeScale.meta; }
 }
 
-component TimeInput inherits Rectangle {
-    in property <string> hint;
-    in property <string> field-label;
-    in-out property <string> value <=> edit.text;
-    callback edited;
-    callback editing-done;
-    callback submitted;
-    public function commit() { edit.clear-focus(); }
-    forward-focus: edit;
-    min-width: 0; horizontal-stretch: 1;
-    background: edit.has-focus ? Flow.hover : transparent;
-    border-radius: 8px;
-    border-width: edit.has-focus && Flow.keyboard ? 2px : 0px;
-    border-color: Flow.t.ink;
-    if edit.text == "" && edit.preedit-text == "": Label {
-        width: parent.width; height: parent.height;
-        horizontal-alignment: center; text: root.hint;
-        font-family: edit.font-family; font-size: edit.font-size;
-    }
-    edit := SettingsInput {
-        height: parent.height;
-        width: parent.width; horizontal-alignment: center;
-        font-family: "Geist Tabular";
-        input-type: Session.mobile-storage ? InputType.number : InputType.text;
-        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
-        accessible-label: root.field-label;
-        changed has-focus => {
-            if (self.has-focus) { self.select-all(); }
-            else { root.editing-done(); }
-        }
-        edited => { root.edited(); }
-        accepted => { root.submitted(); }
-    }
-}
-
-export component Schedule inherits VerticalLayout {
-    spacing: 12px; alignment: LayoutAlignment.start;
+export component Schedule inherits SheetContent {
     private property <bool> valid: Session.valid-hours(start.value, end.value);
     function change(a:string,b:string) {
         start.value = a; end.value = b;
@@ -73,24 +29,19 @@ export component Schedule inherits VerticalLayout {
     ChoiceList {
         Choice { title: "Any time"; selected: Session.hours-start == ""; divider: false;
             picked => { root.change("",""); } }
-        Choice { title: "Overnight    22:00 – 07:00"; selected: Session.hours-start == "22:00" && Session.hours-end == "07:00";
+        Choice { title: "Overnight"; detail: "22:00 – 07:00"; selected: Session.hours-start == "22:00" && Session.hours-end == "07:00";
             picked => { root.change("22:00","07:00"); } }
-        time-row := Line {
-            height: SettingsStyle.row;
-            HorizontalLayout {
-                padding-left: SettingsStyle.inset; padding-right: SettingsStyle.inset;
-                padding-top: 2px; padding-bottom: 2px; spacing: 8px;
-                from-label := Label { text: "From"; color: Flow.t.secondary; font-size: 14px; horizontal-stretch: 0; }
-                start := TimeInput { hint: "22:00"; value: Session.hours-start; field-label: "Start time";
-                    edited => { root.edit(); }
-                    editing-done => { if (root.valid) { self.value = Session.hours-start; } }
-                    submitted => { end.focus(); } }
-                to-label := Label { text: "to"; color: Flow.t.secondary; font-size: 14px; horizontal-stretch: 0; }
-                end := TimeInput { hint: "07:00"; value: Session.hours-end; field-label: "End time";
-                    edited => { root.edit(); }
-                    editing-done => { if (root.valid) { self.value = Session.hours-end; start.value = Session.hours-start; } }
-                    submitted => { end.commit(); } }
-            }
+        time-row := InlineRow {
+            from-label := Label { text: "From"; color: Flow.t.secondary; font-size: TypeScale.control; horizontal-stretch: 0; }
+            start := TimeInput { hint: "22:00"; value: Session.hours-start; field-label: "Start time";
+                edited => { root.edit(); }
+                editing-done => { if (root.valid) { self.value = Session.hours-start; } }
+                submitted => { end.focus(); } }
+            to-label := Label { text: "to"; color: Flow.t.secondary; font-size: TypeScale.control; horizontal-stretch: 0; }
+            end := TimeInput { hint: "07:00"; value: Session.hours-end; field-label: "End time";
+                edited => { root.edit(); }
+                editing-done => { if (root.valid) { self.value = Session.hours-end; start.value = Session.hours-start; } }
+                submitted => { end.commit(); } }
         }
     }
     ChoiceList {
@@ -109,11 +60,10 @@ export component Schedule inherits VerticalLayout {
     }
 }
 
-export component Handoff inherits VerticalLayout {
-    spacing: 12px; alignment: start;
+export component Handoff inherits SheetContent {
     Hint { text: "Keep both apps open. The link and saved data will be sent to the selected device. This copy stays paused."; }
     ChoiceList {
-        for peer[i] in Session.targets: Line {
+        for peer[i] in Session.targets: ListRow { height: Size.row;
             divider: i > 0;
             Action {
                 width: parent.width; height: parent.height; icon-size: 0px;
@@ -127,12 +77,11 @@ export component Handoff inherits VerticalLayout {
     if Session.network-busy: Hint { text: "Preparing transfer…"; }
 }
 
-export component Review inherits VerticalLayout {
-    spacing: 12px; alignment: start;
+export component Review inherits SheetContent {
     in property <bool> duplicate;
     if !duplicate: ChoiceList {
         for item[i] in Session.candidates: ChoiceRow {
-            height: 56px; selected: item.checked; divider: i > 0;
+            height: Size.row; selected: item.checked; divider: i > 0;
             Action {
                 width: parent.width; height: parent.height; icon-size: 0px;
                 label: item.title; accessible-description: item.note;
@@ -143,10 +92,10 @@ export component Review inherits VerticalLayout {
         }
     }
     if duplicate && Session.candidates.length > 0: ChoiceList {
-        Line { divider: false; Summary { title: Session.candidates[0].title; note: Session.candidates[0].note; width: parent.width - 30px; } }
+        ListRow { height: Size.row; divider: false; Summary { title: Session.candidates[0].title; note: Session.candidates[0].note; width: parent.width - 30px; } }
     }
     if duplicate: Confirm { width: parent.width; caption: Session.duplicate-action; clicked => { Session.review("existing",0); } }
-    if duplicate: Pill { width: parent.width; height: 44px; caption: "Download again"; clicked => { Session.review("again",0); } }
+    if duplicate: Pill { width: parent.width; height: Size.touch; caption: "Download again"; clicked => { Session.review("again",0); } }
     if !duplicate: Confirm {
         width: parent.width;
         caption: Session.chosen-links == 0 ? "Select files" : Session.chosen-links == 1 ? "Download 1 file" : "Download " + Session.chosen-links + " files";

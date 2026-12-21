@@ -1,51 +1,52 @@
+import { Space, Size, IconSize, TypeScale, Tracking, Weight, Radius, Paint } from "flow.slint";
 import { Reveal } from "motion.slint";
 import { Flow, Icons, Curves } from "flow.slint";
-import { SettingsStyle, ChoiceList, Choice, Hint } from "settings-controls.slint";
+import { SettingsStyle, SheetContent, ChoiceList, Choice, Hint } from "settings-controls.slint";
 import { Session } from "state.slint";
-import { Label, Action, Pill, Glyph, Field, Checkable } from "controls.slint";
+import { Label, Action, Pill, Glyph, Field, InputRow, Checkable } from "controls.slint";
 
 component Toggle inherits Checkable {
     in property <string> note;
     enabled: !Session.network-busy;
-    height: 78px;
-    VerticalLayout {
-        x: 0; width: parent.width - 58px; height: self.preferred-height; spacing: 3px;
-        Label { wrap: word-wrap; text: root.title; font-weight: 600; }
-        Label { wrap: word-wrap; text: root.note; font-size: 13px; color: Flow.t.mute; }
+    height: max(Size.toggle-row, copy.preferred-height + 2 * Space.md);
+    copy := VerticalLayout {
+        x: 0; width: parent.width - toggle.width - Space.md; height: self.preferred-height; spacing: Space.stack;
+        Label { wrap: word-wrap; text: root.title; font-weight: Weight.strong; }
+        Label { wrap: word-wrap; text: root.note; font-size: TypeScale.label; color: Flow.t.mute; }
     }
-    Rectangle { x: parent.width - self.width; width: 46px; height: 28px; border-radius: 14px;
+    toggle := Rectangle { x: parent.width - self.width; width: Size.switch-track; height: Size.chip; border-radius: self.height / 2;
         background: root.on ? Flow.t.chrome : Flow.hover;
-        Rectangle { x: root.on ? 21px : 3px; width: 22px; height: 22px; border-radius: 11px;
+        Rectangle { x: root.on ? parent.width - self.width - Space.stack : Space.stack; width: self.height; height: parent.height - 2 * Space.stack; border-radius: self.height / 2;
             background: root.on ? Flow.t.on-chrome : Flow.t.surface;
             animate x { duration: Flow.reduced ? 0ms : Flow.toggle; easing: Curves.ease-out; }
         }
     }
 }
 
-export component Devices inherits VerticalLayout {
-    alignment: start; spacing: 14px; padding-top: 8px;
+export component Devices inherits SheetContent {
+    padding-top: Space.sm;
     if Session.peers.length > 0: Label {
-        text: "PAIRED DEVICES"; font-size: 12px; font-weight: 600; color: Flow.t.mute; letter-spacing: 0.72px;
+        text: "PAIRED DEVICES"; font-size: TypeScale.caption; font-weight: Weight.strong; color: Flow.t.mute; letter-spacing: Tracking.section;
     }
     if Session.peers.length == 0: Label {
         text: "Pair devices on the same network to start a download on one device from another.";
-        wrap: word-wrap; font-size: 14px; color: Flow.t.secondary;
+        wrap: word-wrap; font-size: TypeScale.control; color: Flow.t.secondary;
     }
     for peer in Session.peers: Rectangle {
-        height: 56px;
-        background: SettingsStyle.surface; border-radius: 16px;
-        Rectangle { x: 10px; width: 38px; height: 38px; border-radius: 12px; background: Flow.fill;
+        height: Size.row;
+        background: SettingsStyle.surface; border-radius: Radius.group;
+        Rectangle { x: Space.compact; width: Size.tile; height: Size.tile; border-radius: Radius.md; background: Flow.fill;
             opacity: peer.problem == "" ? 1 : 0.5;
-            Glyph { source: peer.phone ? Icons.phone : Icons.laptop; size: 20px; } }
-        Label { x: 60px; y: 8px; text: peer.name; width: parent.width - 110px; font-weight: 600; }
-        Label { x: 60px; y: 30px; width: parent.width - 110px; font-size: 12.5px; color: Flow.t.mute;
+            Glyph { source: peer.phone ? Icons.phone : Icons.laptop; size: IconSize.action; } }
+        Label { x: 60px; y: Space.sm; text: peer.name; width: parent.width - 110px; font-weight: Weight.strong; }
+        Label { x: 60px; y: 30px; width: parent.width - 110px; font-size: TypeScale.meta; color: Flow.t.mute;
             text: !peer.outgoing ? peer.address : peer.problem != "" ? peer.problem : peer.available == "" ?
                 "Checking…" : (peer.mutual ? "Paired both ways" : "Download there") + " · " + peer.available + " free"; }
-        Action { x: parent.width - self.width - 8px; height: Session.mobile-storage ? 44px : 36px; icon: Icons.trash; label: "Remove " + peer.name; base: Flow.fill;
+        Action { x: parent.width - self.width - Space.sm; height: Session.mobile-storage ? Size.touch : Size.action; icon: Icons.trash; label: "Remove " + peer.name; base: Flow.fill;
             clicked => { Session.removing-peer = peer; Session.show("Remove device?"); } }
     }
     Action {
-        width: parent.width; height: 44px; icon: Session.mobile-storage ? Icons.scan : Icons.plus;
+        width: parent.width; height: Size.touch; icon: Session.mobile-storage ? Icons.scan : Icons.plus;
         base: Flow.fill; caption: "Pair a device";
         clicked => {
             Session.show-code = false; Session.both-ways = false; Session.allow-copy = false;
@@ -67,10 +68,10 @@ export component Devices inherits VerticalLayout {
             "Keep BodoDownload open. Files save by type." : "Paired devices can start downloads here.";
     }
     if Session.receiving && !Session.mobile-storage: Rectangle {
-        height: 48px;
-        Glyph { x: 0; y: 4px; source: Icons.folder; }
-        Label { x: 28px; y: 4px; text: Session.receive-folder == Session.default-dir ? "Save received files by type" : "Save received files to"; font-weight: 600; width: parent.width - 76px; }
-        Label { x: 28px; y: 26px; text: Session.receive-folder; width: parent.width - 76px; font-size: 13px; color: Flow.t.mute; }
+        height: Size.large;
+        Glyph { x: 0; y: Space.xs; source: Icons.folder; }
+        Label { x: 28px; y: Space.xs; text: Session.receive-folder == Session.default-dir ? "Save received files by type" : "Save received files to"; font-weight: Weight.strong; width: parent.width - 76px; }
+        Label { x: 28px; y: 26px; text: Session.receive-folder; width: parent.width - 76px; font-size: TypeScale.label; color: Flow.t.mute; }
         Action { x: parent.width - 40px; base: Flow.fill; icon: Icons.folder; label: "Choose folder";
             clicked => { Session.network("folder",""); } }
     }
@@ -78,23 +79,23 @@ export component Devices inherits VerticalLayout {
 
 export component RemovePeer inherits Rectangle {
     height: 116px;
-    Label { x: 0; y: 0; width: parent.width; height: 52px; wrap: word-wrap;
+    Label { x: 0; y: 0; width: parent.width; height: Size.bar; wrap: word-wrap;
         text: "Remove " + Session.removing-peer.name + " from paired devices?"; }
     Pill { x: 0; y: 72px; caption: "Cancel"; clicked => { Session.dismiss(); } }
     Pill { x: parent.width - self.width; y: 72px; caption: "Remove"; tint: Flow.t.danger-ink; base: Flow.t.tint;
         clicked => { Session.network("remove",Session.removing-peer.id); Session.dismiss(); } }
 }
 
-export component PairDevice inherits Rectangle {
+export component PairDevice inherits VerticalLayout {
+    alignment: start;
     private property <length> scan-height: Session.mobile-storage ? 88px : 0px;
-    height: Session.show-code ? 486px : 300px + scan-height;
     Rectangle {
-        y: 0; height: 40px; background: Flow.fill; border-radius: 12px;
+        height: Size.compact; background: Flow.fill; border-radius: Radius.md;
         for mode[i] in [false,true]: Action {
-            x: 3px + i * (self.width + 2px); width: (parent.width - 8px) / 2;
-            height: 34px; border-radius: 9px; icon: mode ? Icons.qr : Icons.clipboard;
+            x: Space.stack + i * (self.width + Space.hair); width: (parent.width - 8px) / 2;
+            height: Size.segment; border-radius: Radius.sm; icon: mode ? Icons.qr : Icons.clipboard;
             base: Session.show-code == mode ? Flow.t.surface : transparent;
-            caption: mode ? "Show my code" : "Enter code"; icon-size: 16px;
+            caption: mode ? "Show my code" : "Enter code"; icon-size: IconSize.inline;
             enabled: !Session.network-busy;
             clicked => {
                 Session.show-code = mode;
@@ -102,43 +103,47 @@ export component PairDevice inherits Rectangle {
             }
         }
     }
-    Label { x: 0; y: 54px; width: parent.width; height: 68px; wrap: word-wrap; vertical-alignment: top;
+    Rectangle { height: Space.field; }
+    Label { min-height: Session.show-code ? 62px : 66px; wrap: word-wrap; vertical-alignment: top;
         text: Session.show-code ? "On the other device, open Settings › Devices › Pair a device. Scan or paste this code." :
             "On the other device, open Settings › Devices › Pair a device › Show my code. Use the same network.";
-        font-size: 14px; color: Flow.t.secondary;
+        font-size: TypeScale.control; color: Flow.t.secondary;
     }
     if !Session.show-code: Rectangle {
-        y: 120px; height: 178px + root.scan-height;
-        Toggle { y: 0; title: "Pair both ways"; on: Session.both-ways;
+        height: submit.y + submit.height;
+        both := Toggle { y: 0; title: "Pair both ways"; on: Session.both-ways;
             note: "Let the other device start downloads here too.";
             change => { Session.both-ways = !Session.both-ways; } }
         if Session.mobile-storage: Rectangle {
-            y: 78px; height: 88px;
-            Action { y: 0; width: parent.width; height: 48px; border-radius: 24px;
+            y: both.height; height: root.scan-height;
+            Action { y: 0; width: parent.width; height: Size.large; border-radius: self.height / 2;
                 icon: Icons.scan; caption: "Scan the code"; base: Flow.t.chrome; tint: Flow.t.on-chrome;
                 enabled: !Session.network-busy; clicked => { Session.network("scan",""); } }
-            Label { y: 54px; height: 26px; text: "or paste it"; font-size: 13px; color: Flow.t.mute; }
+            Label { y: 54px; height: 26px; text: "or paste it"; font-size: TypeScale.label; color: Flow.t.mute; }
         }
-        field := Field { x: 0; y: 78px + root.scan-height; width: parent.width - 52px; hint: "BODO1 …"; value <=> Session.code;
-            submitted => { if (!Session.network-busy) { field.commit(); Session.network("pair",Session.code); } } }
-        Action { y: field.y; x: parent.width - 44px; height: 44px; icon: Icons.clipboard; label: "Paste code";
-            base: Flow.fill; clicked => { field.paste-link(); } }
-        Pill { y: field.y + 58px; width: parent.width; height: 44px; base: Flow.t.chrome; tint: Flow.t.on-chrome;
+        code := InputRow {
+            y: both.height + root.scan-height;
+            field := Field { min-width: 0px; horizontal-stretch: 1; hint: "BODO1 …"; value <=> Session.code;
+                submitted => { if (!Session.network-busy) { field.commit(); Session.network("pair",Session.code); } } }
+            Action { height: Size.touch; icon: Icons.clipboard; label: "Paste code";
+                base: Flow.fill; clicked => { field.paste-link(); } }
+        }
+        submit := Pill { y: code.y + code.height + Space.field; width: parent.width; height: Size.touch; base: Flow.t.chrome; tint: Flow.t.on-chrome;
             hoverable: false; caption: Session.network-busy ? "Pairing…" : "Pair device";
             enabled: Session.code != "" && !Session.network-busy;
             clicked => { field.commit(); Session.network("pair",Session.code); } }
     }
     if Session.show-code: Rectangle {
-        y: 116px; height: 370px;
-        Rectangle { y: 0; width: 238px; height: 238px; background: white; border-radius: 22px;
+        height: reuse.y + reuse.height + Space.xs;
+        Rectangle { y: 0; width: 238px; height: 238px; background: Paint.qr-paper; border-radius: Radius.dialog;
             if Session.invite != "": Image { width: 224px; height: 224px; source: Session.qr; image-rendering: pixelated; }
             if Session.invite == "": Pill { caption: Session.network-busy ? "Preparing…" : "Try again";
                 enabled: !Session.network-busy; clicked => { Session.network("invite",""); } }
         }
-        Label { y: 243px; x: parent.width / 2 - 108px; height: 38px; text: "Expires in " + Session.expires + " s"; font-size: 13px; }
+        Label { y: 243px; x: parent.width / 2 - 108px; height: Size.tile; text: "Expires in " + Session.expires + " s"; font-size: TypeScale.label; }
         Action { y: 243px; x: parent.width / 2 + 68px; icon: Icons.copy; label: "Copy code"; base: Flow.fill;
             enabled: Session.invite != ""; clicked => { Session.copy(Session.invite); } }
-        Toggle { y: 288px; title: "Let it reuse files already here"; on: Session.allow-copy;
+        reuse := Toggle { y: 288px; title: "Let it reuse files already here"; on: Session.allow-copy;
             note: "Share matching completed downloads.";
             change => { Session.allow-copy = !Session.allow-copy; Session.invite = ""; Session.network("invite",""); } }
         Timer { running: Session.opened && Session.invite != ""; interval: 1000ms;
@@ -151,17 +156,17 @@ export component PairDevice inherits Rectangle {
 }
 
 export component SentJobs inherits Reveal {
-    extent: Session.sent.length == 0 ? 0px : 38px + Session.sent.length * 74px + (Flow.phone ? 14px : 20px);
+    extent: Session.sent.length == 0 ? 0px : 38px + Session.sent.length * (Size.phone-transfer + Space.sm) + (Flow.phone ? 14px : 20px);
     fade: false;
-    if Session.sent.length > 0: Label { x: 12px; y: 4px; text: "On your other devices   " + Session.sent.length;
-        font-size: 13px; font-weight: 600; color: Flow.t.secondary; }
+    if Session.sent.length > 0: Label { x: Space.md; y: Space.xs; text: "On your other devices   " + Session.sent.length;
+        font-size: TypeScale.label; font-weight: Weight.strong; color: Flow.t.secondary; }
     for item[i] in Session.sent: Rectangle {
-        y: 38px + i * 74px; height: 66px; background: Flow.t.surface; border-radius: 18px; clip: true;
+        y: 38px + i * (Size.phone-transfer + Space.sm); height: Size.phone-transfer; background: Flow.t.surface; border-radius: Radius.card; clip: true;
         Rectangle { x: 0; width: parent.width * item.percent; background: Flow.t.accent.with-alpha(0.36);
-            animate width { duration: Flow.reduced ? 0ms : 900ms; easing: linear; } }
-        Glyph { x: 16px; source: Icons.laptop; }
-        Label { x: 52px; y: 13px; text: item.title; width: parent.width - 104px; font-weight: 600; }
-        Label { x: 52px; y: 36px; text: item.note; width: parent.width - 104px; font-size: 12px; color: Flow.t.secondary; }
+            animate width { duration: Flow.reduced ? 0ms : Flow.progress; easing: linear; } }
+        Glyph { x: Space.lg; source: Icons.laptop; }
+        Label { x: 52px; y: 13px; text: item.title; width: parent.width - 104px; font-weight: Weight.strong; }
+        Label { x: 52px; y: 36px; text: item.note; width: parent.width - 104px; font-size: TypeScale.caption; color: Flow.t.secondary; }
         Action { x: parent.width - 46px; label: "Dismiss"; icon: Icons.close; clicked => { Session.network("hide",item.id); } }
     }
     Timer { running: Session.track-sent && !Session.polling; interval: 2000ms; triggered => { Session.network("poll",""); } }

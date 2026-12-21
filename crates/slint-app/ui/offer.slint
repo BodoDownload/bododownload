@@ -1,67 +1,67 @@
+import { Tracking, Space, Size, TypeScale, Weight } from "flow.slint";
 import { ContentScroll } from "motion.slint";
 import { Flow, Icons } from "flow.slint";
 import { Session } from "state.slint";
-import { FileConnections } from "settings-controls.slint";
-import { Label, DestinationField, Pill, Action, Tile, Field } from "controls.slint";
+import { BrandIcon, Wordmark } from "header.slint";
+import { FormRow, DestinationRow, FilePreview, OptionsToggle, DownloadOptions } from "download-form.slint";
+import { Label, Pill, Action, Field } from "controls.slint";
 
 export component BrowserOffer inherits Rectangle {
     background: Flow.t.bg;
     property <bool> open: Session.more-options;
-    property <length> pad: 20px;
-    Image {
-        x: root.pad; y: 12px; width: 40px; height: 40px;
-        source: Flow.theme.mono ? @image-url("../../../design/brand/app-icon-mono.svg") : @image-url("../../../design/brand/app-icon.svg");
+    property <length> pad: Space.xl;
+    mark := BrandIcon { x: root.pad; y: Space.md; height: Size.compact; }
+    Wordmark {
+        x: mark.x + mark.width + Space.compact; y: mark.y; height: mark.height;
+        size: TypeScale.brand; tracking: Tracking.brand; suffix-color: Flow.t.mute;
     }
-    word := Label { x: 70px; y: 12px; height: 40px; text: "Bodo"; font-size: 17px; font-weight: 700; letter-spacing: -0.17px; }
-    Label { x: word.x + word.preferred-width; y: 12px; height: 40px; text: "Download"; font-size: 17px; color: Flow.t.mute; letter-spacing: -0.17px; }
-    Label { x: root.pad; y: 68px; text: "New download"; font-size: 22px; font-weight: 600; letter-spacing: -0.5px; }
+    Label { x: root.pad; y: 68px; text: "New download"; font-size: TypeScale.figure; font-weight: Weight.strong; letter-spacing: Tracking.sheet; }
     Action { x: parent.width - root.pad - 36px; y: 65px; icon: Icons.close; label: "Close"; base: Flow.fill;
         enabled: !Session.busy; clicked => { Session.browser("cancel"); } }
     ContentScroll {
-        x: root.pad - 2px; y: 112px; width: parent.width - 2 * self.x;
+        x: root.pad - Space.hair; y: 112px; width: parent.width - 2 * self.x;
         height: parent.height - 194px; content-width: self.width;
         content-height: max(self.height, form.height + 4px);
-        form := Rectangle {
-            x: 2px; y: 2px; width: parent.width - 4px;
-            height: more.y + (root.open ? 210px : 38px);
-            if root.open: Rectangle {
-                y: 0; height: 68px;
-                Label { x: 0; y: 0; text: "Download URL"; color: Flow.t.secondary; font-size: 13px; font-weight: 600; }
-                Field { y: 24px; value: Session.offer-url; locked: true; hint: "Download URL"; }
+        form := VerticalLayout {
+            x: Space.hair; y: Space.hair; width: parent.width - 4px; height: self.preferred-height;
+            alignment: start; spacing: Space.sm; padding-bottom: root.open ? Space.panel : Space.hair;
+            if root.open: FormRow {
+                title: "Download URL";
+                Field { min-width: 0px; horizontal-stretch: 1; value: Session.offer-url; locked: true; hint: "Download URL"; }
             }
-            file := Rectangle {
-                y: root.open ? 76px : 0px; height: 60px; border-radius: 12px; background: Flow.fill;
-                Tile { x: 10px; height: 36px; kind: Session.preview-kind; }
-                Label { x: 56px; y: 9px; width: parent.width - 66px; font-weight: 600; font-size: 14px;
-                    text: Session.filename == "" ? Session.preview-name : Session.filename; }
-                Label { x: 56px; y: 32px; width: parent.width - 66px; color: Flow.t.mute; font-size: 12.5px;
-                    text: Session.offer-size + "    " + (Session.from-browser && !Session.busy ?
-                        "Chrome resumes in " + Session.browser-seconds + "s" : "From Chrome"); }
+            FilePreview {
+                height: 60px;
+                kind: Session.preview-kind; name: Session.filename == "" ? Session.preview-name : Session.filename;
+                note-color: Flow.t.mute;
+                note: Session.offer-size + "    " + (Session.from-browser && !Session.busy ?
+                    "Chrome resumes in " + Session.browser-seconds + "s" : "From Chrome");
             }
-            if root.open: Rectangle {
-                y: file.y + 76px; height: 68px;
-                Label { x: 0; y: 0; text: Session.destination-label; color: Flow.t.secondary; font-size: 13px; font-weight: 600; }
-                DestinationField { x: 0; y: 24px; width: parent.width - 106px; }
-                Action { x: parent.width - 98px; y: 24px; width: 98px; height: 44px; icon: Icons.folder;
-                    base: Flow.fill; caption: "Browse"; enabled: !Session.busy; clicked => { Session.browser("browse"); } }
+            if root.open: VerticalLayout {
+                padding-top: Space.sm;
+                DestinationRow {
+                    enabled: !Session.busy;
+                    browse => { Session.browser("browse"); }
+                }
             }
-            more := Action {
-                x: -6px; y: file.y + (root.open ? 156px : 70px);
-                width: 158px; icon: root.open ? Icons.down : Icons.chevron; caption-size: 13px; icon-size: 16px;
-                caption: "Download options"; clicked => { Session.browser("expand"); }
+            Rectangle {
+                height: more.y + more.height;
+                more := OptionsToggle {
+                    x: -Space.tight; y: root.open ? Space.xs : Space.hair;
+                    expanded: root.open; caption-size: TypeScale.label;
+                    clicked => { Session.browser("expand"); }
+                }
+                if !root.open: Label {
+                    x: more.x + more.width; y: more.y; height: more.height; width: parent.width - self.x;
+                    font-size: TypeScale.label; color: Flow.t.mute; horizontal-alignment: right; text: Session.save-summary;
+                }
             }
-            if !root.open: Label { x: more.x + more.width; y: more.y; height: more.height; width: parent.width - self.x;
-                font-size: 13px; color: Flow.t.mute; horizontal-alignment: right; text: Session.save-summary; }
-            if root.open: Rectangle {
-                y: more.y + 44px; height: 164px;
-                Label { x: 0; y: 0; text: "File name (optional)"; color: Flow.t.secondary; font-size: 13px; font-weight: 600; }
-                Field { y: 24px; value <=> Session.filename; hint: Session.preview-name; submitted => { Session.browser("accept"); } }
-                FileConnections { y: 86px; }
+            if root.open: DownloadOptions {
+                submitted => { Session.browser("accept"); }
             }
         }
     }
     Label { x: root.pad; y: parent.height - 92px; height: 30px; width: parent.width - 2 * root.pad;
-        text: Session.message; color: Flow.t.danger-ink; font-size: 12.5px; wrap: word-wrap; }
+        text: Session.message; color: Flow.t.danger-ink; font-size: TypeScale.meta; wrap: word-wrap; }
     Pill { x: parent.width - 304px; y: parent.height - 58px; caption: "Cancel"; enabled: !Session.busy;
         clicked => { Session.browser("cancel"); } }
     Pill { x: parent.width - 180px; y: parent.height - 58px; width: 160px; base: Flow.t.chrome;

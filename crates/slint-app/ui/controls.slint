@@ -1,9 +1,10 @@
+import { Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius } from "flow.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session, Transfer } from "state.slint";
 
 export component Label inherits Text {
-    font-size: 15px;
-    font-weight: 500;
+    font-size: TypeScale.body;
+    font-weight: Weight.medium;
     color: Flow.t.ink;
     vertical-alignment: center;
     wrap: no-wrap;
@@ -11,7 +12,7 @@ export component Label inherits Text {
 }
 
 export component Glyph inherits Image {
-    in property <length> size: 18px;
+    in property <length> size: IconSize.normal;
     width: size;
     height: size;
     colorize: Flow.t.ink;
@@ -20,11 +21,11 @@ export component Glyph inherits Image {
 
 export component Action inherits Rectangle {
     in property <image> icon;
-    in property <length> icon-size: 18px;
+    in property <length> icon-size: IconSize.normal;
     in property <string> caption;
     in property <bool> tabular;
     in property <bool> trailing-icon;
-    in property <length> caption-size: 14px;
+    in property <length> caption-size: TypeScale.control;
     in property <string> label: caption;
     in property <string> tip: caption == "" ? label : "";
     in property <bool> enabled: true;
@@ -37,28 +38,28 @@ export component Action inherits Rectangle {
     accessible-enabled: enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     forward-focus: focus;
-    height: 36px;
+    height: Size.action;
     width: self.height;
     background: !Flow.phone && hoverable && area.has-hover ? Flow.hover : base;
     border-radius: self.height / 2;
     border-color: Flow.t.ink;
-    border-width: focus.has-focus && Flow.keyboard ? 2px : 0;
+    border-width: focus.has-focus && Flow.keyboard ? Size.focus : 0;
     opacity: enabled ? 1 : 0.45;
     transform-scale: area.pressed && !Flow.reduced ? 0.95 : 1;
     animate transform-scale { duration: Flow.press; easing: Curves.ease-out; }
     animate background { duration: Flow.press; easing: ease; }
     if icon-size > 0px: Glyph {
-        private property <length> start: max(6px, (parent.width - self.width - text.preferred-width - 6px) / 2);
+        private property <length> start: max(Space.tight, (parent.width - self.width - text.preferred-width - Space.tight) / 2);
         x: root.caption == "" ? (parent.width - self.width) / 2 : root.trailing-icon ? parent.width - self.width - start : start;
         y: (parent.height - self.height) / 2;
         source: root.icon; size: root.icon-size; colorize: root.tint;
     }
     text := Label {
-        private property <length> space: root.icon-size > 0px ? root.icon-size + 6px : 0px;
-        x: root.trailing-icon ? 6px : 6px + space;
-        width: max(0px, parent.width - space - 12px); height: parent.height;
-        font-family: root.tabular ? "Geist Tabular" : "Geist";
-        text: root.caption; font-size: root.caption-size; font-weight: 600;
+        private property <length> space: root.icon-size > 0px ? root.icon-size + Space.tight : 0px;
+        x: root.trailing-icon ? Space.tight : Space.tight + space;
+        width: max(0px, parent.width - space - 2 * Space.tight); height: parent.height;
+        font-family: root.tabular ? Face.tabular : Face.body;
+        text: root.caption; font-size: root.caption-size; font-weight: Weight.strong;
         horizontal-alignment: center; color: root.tint;
     }
     focus := FocusScope {
@@ -104,8 +105,8 @@ export component Checkable inherits Rectangle {
     accessible-role: checkbox; accessible-label: title; accessible-checked: on;
     accessible-action-default => { if (root.enabled) { root.change(); } }
     forward-focus: focus;
-    border-radius: 10px; border-color: Flow.t.ink;
-    border-width: focus.has-focus && Flow.keyboard ? 2px : 0;
+    border-radius: Radius.focus; border-color: Flow.t.ink;
+    border-width: focus.has-focus && Flow.keyboard ? Size.focus : 0;
     focus := FocusScope {
         enabled: root.enabled;
         key-pressed(e) => {
@@ -119,13 +120,13 @@ export component Checkable inherits Rectangle {
 }
 
 export component FormCheckbox inherits Checkable {
-    height: 44px;
+    height: Size.touch;
     box := Rectangle {
-        x: 0; width: 20px; height: self.width; border-radius: 5px;
-        border-width: 1.5px;
+        x: 0; width: Size.mark; height: self.width; border-radius: Radius.check;
+        border-width: Size.outline;
         border-color: root.on ? Flow.t.chrome : Flow.t.ink.with-alpha(0.45);
         background: root.on ? Flow.t.chrome : transparent;
-        Glyph { source: Icons.check; size: 16px; colorize: Flow.t.on-chrome;
+        Glyph { source: Icons.check; size: IconSize.inline; colorize: Flow.t.on-chrome;
             opacity: root.on ? 1 : 0;
             animate opacity { duration: Session.instant ? 0ms : Flow.press; easing: Curves.ease-out; }
         }
@@ -171,24 +172,40 @@ export component SheetHandle inherits TouchArea {
     }
 }
 
+// All single-line editors share selection, text metrics and alignment.
+// Containers own the hit area and the focus ring, never the text padding.
+export component InputText inherits TextInput {
+    vertical-alignment: center; single-line: true;
+    font-size: TypeScale.body; font-weight: Weight.medium;
+    color: Flow.t.ink;
+    selection-background-color: Flow.t.accent;
+    selection-foreground-color: Flow.t.on-accent;
+}
+
+export component InputRow inherits HorizontalLayout {
+    height: Size.touch;
+    spacing: Space.sm;
+    @children
+}
+
 export component Field inherits Rectangle {
     in-out property <string> value;
     in property <string> hint;
     out property <bool> composing: edit.preedit-text != "";
     out property <bool> has-text: value != "" || composing;
     in property <bool> locked;
-    in property <length> pad: 14px;
-    in property <length> trailing: 14px;
+    in property <length> pad: Space.field;
+    in property <length> trailing: Space.field;
     callback submitted;
     callback edited;
     public function commit() { edit.clear-focus(); }
     public function paste-link() { edit.focus(); edit.select-all(); edit.paste(); }
     forward-focus: edit;
-    height: 44px;
-    border-radius: 12px;
+    height: Size.touch;
+    border-radius: Radius.md;
     background: Flow.t.surface;
     Rectangle {
-        private property <length> ring: edit.has-focus ? 2px : 1px;
+        private property <length> ring: edit.has-focus ? Size.focus : Size.line;
         x: -ring; y: -ring; width: root.width + 2 * ring; height: root.height + 2 * ring;
         border-radius: root.border-radius + ring; border-width: ring;
         border-color: edit.has-focus ? Flow.t.ink : Flow.line;
@@ -197,12 +214,9 @@ export component Field inherits Rectangle {
     }
     Label { x: root.pad; width: edit.width; height: parent.height;
         color: Flow.t.mute; text: root.has-text ? "" : root.hint; }
-    edit := TextInput {
+    edit := InputText {
         x: root.pad; width: max(0px, parent.width - root.pad - root.trailing);
-        height: parent.height; vertical-alignment: center;
-        single-line: true; font-size: 15px; font-weight: 500;
-        color: Flow.t.ink; selection-background-color: Flow.t.accent;
-        selection-foreground-color: Flow.t.on-accent;
+        height: parent.height;
         accessible-label: root.hint;
         // URLs, paths and pairing codes must keep the characters typed.
         input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
@@ -246,39 +260,39 @@ export component Tile inherits Rectangle {
     in property <bool> checked;
     in property <bool> selecting;
     callback clicked;
-    height: Flow.phone ? 40px : 44px; width: self.height;
-    border-radius: 12px;
-    border-color: bare ? transparent : Flow.t.ink.with-alpha(0.10); border-width: 1px;
+    height: Flow.phone ? Size.compact : Size.touch; width: self.height;
+    border-radius: Radius.md;
+    border-color: bare ? transparent : Flow.t.ink.with-alpha(0.10); border-width: Size.line;
     background: bare ? transparent : checked ? Flow.t.chrome : filled ? Flow.t.surface.with-alpha(0.62) : Session.kind-color(kind);
     property <float> show-check: checked || selecting || (!Flow.phone && hit.has-hover) ? 1 : 0;
     animate show-check { duration: Flow.press; easing: ease; }
     Rectangle {
         opacity: 1 - root.show-check;
         if root.has-icon: Rectangle {
-            width: Flow.phone ? 32px : 36px; height: self.width;
-            clip: true; border-radius: 8px;
+            width: Flow.phone ? 32px : Size.action; height: self.width;
+            clip: true; border-radius: Radius.inline;
             Image { source: root.artwork[0]; width: 100%; height: 100%; image-fit: contain; }
         }
         if !root.has-icon: Glyph {
-            source: Session.kind-icon(root.kind); size: 22px;
-            y: (parent.height - self.height) / 2 - (root.item.extension == "" ? 0px : 3px);
+            source: Session.kind-icon(root.kind); size: IconSize.file;
+            y: (parent.height - self.height) / 2 - (root.item.extension == "" ? 0px : Space.stack);
         }
         if root.item.extension != "": Rectangle {
             width: max(30px, tag.preferred-width + 12px);
             height: 16px; border-radius: self.height / 2;
             y: parent.height - self.height + 5px;
             background: Session.kind-color(root.kind).mix(Flow.t.surface, 0.45);
-            border-color: Flow.t.surface; border-width: 1.5px;
+            border-color: Flow.t.surface; border-width: Size.outline;
             tag := Label {
-                text: root.item.extension; font-weight: 650;
-                font-size: 9.5px; letter-spacing: 0.1px; horizontal-alignment: center;
+                text: root.item.extension; font-weight: Weight.badge;
+                font-size: TypeScale.badge; letter-spacing: Tracking.badge; horizontal-alignment: center;
             }
         }
     }
     Rectangle {
-        width: 22px; height: 22px; border-radius: 6px; border-width: 1.5px;
+        width: 22px; height: 22px; border-radius: Radius.xs; border-width: Size.outline;
         opacity: root.show-check; border-color: root.checked ? Flow.t.on-chrome : Flow.t.ink;
-        if root.checked: Glyph { source: Icons.check; colorize: Flow.t.on-chrome; size: 17px; }
+        if root.checked: Glyph { source: Icons.check; colorize: Flow.t.on-chrome; size: IconSize.compact; }
     }
     accessible-role: checkbox;
     accessible-checked: checked;
@@ -316,22 +330,22 @@ export component Tile inherits Rectangle {
 export component Filename inherits Rectangle {
     in property <string> stem;
     in property <string> tail;
-    in property <length> size: 15px;
-    in property <length> tracking: -0.15px;
-    height: 20px;
+    in property <length> size: TypeScale.body;
+    in property <length> tracking: Tracking.filename;
+    height: Size.mark;
     clip: true;
     Label {
         x: 0; text: root.stem; height: parent.height;
-        font-size: root.size; letter-spacing: root.tracking; font-weight: 600;
+        font-size: root.size; letter-spacing: root.tracking; font-weight: Weight.strong;
         width: max(0px, parent.width - suffix.preferred-width);
     }
     suffix := Label {
         x: max(0px, min(parent.width - self.preferred-width, full.preferred-width));
         text: root.tail; height: parent.height;
-        font-size: root.size; letter-spacing: root.tracking; font-weight: 600;
+        font-size: root.size; letter-spacing: root.tracking; font-weight: Weight.strong;
     }
     full := Label {
         visible: false; text: root.stem; font-size: root.size;
-        letter-spacing: root.tracking; font-weight: 600;
+        letter-spacing: root.tracking; font-weight: Weight.strong;
     }
 }

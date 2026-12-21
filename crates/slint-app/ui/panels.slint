@@ -1,14 +1,12 @@
+import { Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius, Paint } from "flow.slint";
 import { ContentScroll, Motion, Reveal } from "motion.slint";
 import { Flow, Icons, Outlines, Curves } from "flow.slint";
 import { Session, Setting } from "state.slint";
-import { Action, Label, Field, DestinationField, Pill, Tile, Filename, FormCheckbox } from "controls.slint";
+import { Action, Label, Field, Pill, Tile, Filename, FormCheckbox } from "controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
-import { SettingsStyle, PickerRow, FileConnections } from "settings-controls.slint";
+import { SettingsStyle, PickerRow } from "settings-controls.slint";
 import { PairDevice, RemovePeer } from "devices.slint";
-
-component FormLabel inherits Label {
-    font-size: 13px; font-weight: 600; color: Flow.t.secondary; x: 0;
-}
+import { FormLabel, FormRow, DestinationRow, FilePreview, OptionsToggle, DownloadOptions } from "download-form.slint";
 
 struct LinkSummary { name: string, kind: string, note: string }
 
@@ -17,7 +15,6 @@ component NewDownload inherits Rectangle {
     in property <bool> refresh;
     private property <bool> expanded;
     height: submit.y + submit.height;
-    FormLabel { y: 0; text: "Download URL"; }
     private property <bool> entering: Session.opened;
     function focus-empty-link() {
         // Prefilled shares are ready to review. Don't start a composing
@@ -26,10 +23,13 @@ component NewDownload inherits Rectangle {
     }
     changed entering => { if (entering) { root.expanded = false; root.focus-empty-link(); } }
     init => { root.focus-empty-link(); }
-    url := Field { x: 0; y: 24px; width: parent.width - 52px; value <=> root.link; hint: "https://example.com/file.zip";
-        submitted => { Session.submit(); } }
-    Action { y: 24px; x: parent.width - 44px; height: 44px; icon: Icons.clipboard; icon-size: 20px;
-        label: "Paste link"; base: Flow.fill; clicked => { url.paste-link(); } }
+    link-row := FormRow {
+        y: 0; title: "Download URL";
+        url := Field { min-width: 0px; horizontal-stretch: 1; value <=> root.link; hint: "https://example.com/file.zip";
+            submitted => { Session.submit(); } }
+        Action { height: Size.touch; icon: Icons.clipboard; icon-size: IconSize.action;
+            label: "Paste link"; base: Flow.fill; clicked => { url.paste-link(); } }
+    }
     private property <string> checked-link: url.composing || refresh ? "" : root.link + "|" + Session.target;
     changed checked-link => { Session.check-link(url.composing); }
     private property <LinkSummary> current: {
@@ -39,63 +39,51 @@ component NewDownload inherits Rectangle {
     changed current => { if (self.current.note != "") { self.displayed = self.current; } }
     private property <bool> preview: !refresh && current.note != "" && Session.target == "";
     summary := Reveal {
-        y: 78px; expanded: root.preview; extent: 68px;
-        Rectangle {
-            y: 0px; height: 58px; border-radius: 12px; background: Flow.fill;
-            if root.displayed.name != "": Tile { x: 10px; height: 36px; kind: root.displayed.kind; }
-            Label { x: 58px; y: 8px; width: parent.width - 70px; font-size: 14px; font-weight: 600; text: root.displayed.name; }
-            Label { x: root.displayed.name == "" ? 12px : 58px; y: root.displayed.name == "" ? 8px : 30px;
-                width: parent.width - self.x - 10px; height: root.displayed.name == "" ? 42px : 20px;
-                font-size: 12.5px; wrap: word-wrap; color: Flow.t.secondary; text: root.displayed.note; }
+        y: link-row.height + Space.compact; expanded: root.preview; extent: card.height + 10px;
+        card := FilePreview {
+            y: 0; name: root.displayed.name; kind: root.displayed.kind; note: root.displayed.note;
         }
     }
-    private property <length> below: summary.height;
     private property <bool> devices: !refresh && Session.targets.length > 0;
-    private property <length> destination-y: root.below + 86px +
+    private property <length> destination-y: target.y +
         (root.devices ? target.height + 18px + (Session.target != "" ? 42px : 0px) : 0px);
     target := PickerRow {
-        visible: root.devices; y: 86px + root.below;
+        visible: root.devices; y: link-row.height + summary.height + Space.content;
         kind: download-on; icon: Outlines.devices;
         value: Session.target != "" ? Session.target-name : Session.mobile-storage ? "This device" : "This computer";
     }
     if devices && Session.target != "": Label {
-        x: 0; y: target.y + target.height + 4px; width: parent.width; height: 38px; wrap: word-wrap;
-        font-size: 12.5px; color: Flow.t.mute; text: Session.target-name + " saves the file. You can follow it here.";
+        x: 0; y: target.y + target.height + Space.xs; width: parent.width; height: Size.tile; wrap: word-wrap;
+        font-size: TypeScale.meta; color: Flow.t.mute; text: Session.target-name + " saves the file. You can follow it here.";
     }
-    if !refresh && Session.target == "" && !Session.mobile-storage: Rectangle {
-        y: root.destination-y; height: 68px;
-        FormLabel { y: 0; width: parent.width; text: Session.destination-label; }
-        DestinationField { x: 0; y: 24px; width: parent.width - 108px; }
-        Action { x: parent.width - 100px; y: 24px; width: 100px; height: 44px;
-            base: Flow.fill; caption: "Browse"; icon: Icons.folder; clicked => { Session.act("browse",""); } }
+    if !refresh && Session.target == "" && !Session.mobile-storage: DestinationRow {
+        y: root.destination-y;
+        browse => { Session.act("browse",""); }
     }
     if !refresh && Session.target == "" && Session.mobile-storage: Rectangle {
         y: root.destination-y; height: 100px;
         FormLabel { y: 0; text: "Destination"; }
-        Label { x: 0; y: 22px; width: parent.width; font-weight: 600;
+        Label { x: 0; y: 22px; width: parent.width; font-weight: Weight.strong;
             text: (Session.ios ? "Files / BodoDownload" : "Downloads / BodoDownload") +
                 (Session.suggested-category != "" ? " / " + Session.suggested-category : ""); }
-        Label { x: 0; y: 46px; width: parent.width; height: 52px; vertical-alignment: top;
+        Label { x: 0; y: 46px; width: parent.width; height: Size.bar; vertical-alignment: top;
             text: (Session.ios ? "Keep BodoDownload open during transfers. " : "") + "Files are saved automatically by type.";
-            font-size: 12.5px; wrap: word-wrap; color: Flow.t.mute; }
+            font-size: TypeScale.meta; wrap: word-wrap; color: Flow.t.mute; }
     }
-    more := Action {
-        visible: !root.refresh;
-        x: 0; y: root.destination-y + (Session.target != "" ? 0px : Session.mobile-storage ? 110px : 86px); width: 158px; height: 36px;
-        icon: root.expanded ? Icons.down : Icons.chevron; icon-size: 16px;
-        caption: "Download options"; clicked => { root.expanded = !root.expanded; }
+    more := OptionsToggle {
+        visible: !root.refresh; expanded: root.expanded;
+        x: 0; y: root.destination-y + (Session.target != "" ? 0px : Session.mobile-storage ? 110px : link-row.height + Space.content);
+        clicked => { root.expanded = !root.expanded; }
     }
     options := Reveal {
-        y: more.y + 48px; expanded: !root.refresh && root.expanded; extent: 162px;
-        FormLabel { y: 0; text: "File name (optional)"; }
-        Field { y: 24px; value <=> Session.filename; hint: Session.preview-name == "" ? "File name" : Session.preview-name; submitted => { Session.submit(); } }
-        FileConnections { y: 86px; }
+        y: more.y + more.height + Space.md; expanded: !root.refresh && root.expanded; extent: fields.height + 20px;
+        fields := DownloadOptions { y: 0; submitted => { Session.submit(); } }
     }
     if !Flow.phone: Pill { x: 0; y: submit.y; height: submit.height; caption: "Cancel"; clicked => { Session.dismiss(); } }
     submit := Pill {
-        y: root.refresh ? 96px : more.y + 60px + options.height;
+        y: root.refresh ? 96px : options.y + options.height + Space.md;
         width: Flow.phone ? parent.width : Session.target == "" ? 176px : parent.width - 124px; x: parent.width - self.width;
-        height: Flow.phone ? 52px : 44px; base: Flow.t.chrome; tint: Flow.t.on-chrome;
+        height: Flow.phone ? Size.bar : Size.touch; base: Flow.t.chrome; tint: Flow.t.on-chrome;
         hoverable: false; caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(root.link) ? "Review links" : "Start download";
         enabled: !Session.busy;
         clicked => { Session.submit(); }
@@ -103,7 +91,7 @@ component NewDownload inherits Rectangle {
 }
 
 component Heading inherits Label {
-    x: 0; color: Flow.t.mute; font-size: 12px; font-weight: 600; letter-spacing: 0.72px;
+    x: 0; color: Flow.t.mute; font-size: TypeScale.caption; font-weight: Weight.strong; letter-spacing: Tracking.section;
 }
 
 component Fact inherits Rectangle {
@@ -111,16 +99,16 @@ component Fact inherits Rectangle {
     in property <string> value;
     in property <bool> path;
     height: path ? max(26px, data.preferred-height + 6px) : 26px;
-    label := Label { x: 0; text: root.title; font-size: 13.5px; color: Flow.t.mute; }
-    data := Label { x: root.path ? label.preferred-width + 12px : 124px; width: parent.width - self.x;
-        wrap: root.path ? word-wrap : no-wrap; font-size: 13.5px; font-weight: 600;
-        font-family: "Geist Tabular"; text: root.value; horizontal-alignment: right; }
+    label := Label { x: 0; text: root.title; font-size: TypeScale.compact; color: Flow.t.mute; }
+    data := Label { x: root.path ? label.preferred-width + Space.md : 124px; width: parent.width - self.x;
+        wrap: root.path ? word-wrap : no-wrap; font-size: TypeScale.compact; font-weight: Weight.strong;
+        font-family: Face.tabular; text: root.value; horizontal-alignment: right; }
 }
 
 component Details inherits Rectangle {
     height: facts.y + facts.height + (Session.batch-count > 1 ? 60px : 0px);
     if Session.batch-count > 1: Pill {
-        y: facts.y + facts.height + 12px; height: 44px; width: parent.width;
+        y: facts.y + facts.height + Space.md; height: Size.touch; width: parent.width;
         caption: "Select " + Session.batch-count + " files in this batch";
         clicked => { Session.act("select-batch",Session.detail.id); }
     }
@@ -128,19 +116,19 @@ component Details inherits Rectangle {
     property <bool> stopped: Session.detail.state == "Paused" || Session.detail.state == "Failed";
     Tile { x: 0; y: 0; item: Session.detail; checked: Session.detail.selected;
         clicked => { Session.act("toggle", Session.detail.id); } }
-    Label { x: 58px; y: 0; width: parent.width - 58px; text: Session.detail.title + Session.detail.tail; font-weight: 600; }
+    Label { x: 58px; y: 0; width: parent.width - 58px; text: Session.detail.title + Session.detail.tail; font-weight: Weight.strong; }
     Rectangle {
-        x: 58px; y: 24px; height: 22px; width: status.preferred-width + 18px; border-radius: 11px;
+        x: 58px; y: Space.panel; height: 22px; width: status.preferred-width + 18px; border-radius: self.height / 2;
         background: root.completed ? Flow.t.accent.with-alpha(0.4) : Session.detail.state == "Failed" ? Flow.t.tint : Flow.fill;
-        status := Label { font-size: 12px; font-weight: 600; text: Session.detail.state;
+        status := Label { font-size: TypeScale.caption; font-weight: Weight.strong; text: Session.detail.state;
             color: Session.detail.state == "Failed" ? Flow.t.danger-ink : Flow.t.ink; }
     }
     if Session.detail.state == "Failed": Label { x: 0; y: 54px; height: 42px; width: parent.width;
         color: Flow.t.danger-ink; text: Session.detail.error; wrap: word-wrap; }
     actions := Rectangle {
-        y: Session.detail.state == "Failed" ? 108px : 66px; height: 44px;
+        y: Session.detail.state == "Failed" ? 108px : 66px; height: Size.touch;
         Pill {
-            x: 0; width: root.completed ? min(144px,parent.width - 150px) : min(166px, parent.width - 110px); height: 44px;
+            x: 0; width: root.completed ? min(144px,parent.width - 150px) : min(166px, parent.width - 110px); height: Size.touch;
             caption: root.completed ? "Open" :
                 Session.detail.expired ? "Use a fresh link" : Session.detail.state == "Failed" ? "Retry" :
                 root.stopped ? "Resume" : "Pause";
@@ -164,39 +152,39 @@ component Details inherits Rectangle {
         y: actions.y + 74px + (root.can-continue ? 64px : 0px); height: file.y + file.height;
         Heading { y: 0; text: "BYTE COVERAGE"; }
         Heading { y: 0; x: parent.width - self.preferred-width; text: Session.detail.percent < 0 ? "" : Session.detail.percent + "%"; }
-        Label { y: 25px; x: 0; text: Session.detail.received; font-size: 14px; color: Flow.t.secondary; }
-        if Session.coverage.length == 0: Label { x: 0; y: 53px; font-size: 14px; color: Flow.t.mute; text: "The file size is unknown."; }
+        Label { y: 25px; x: 0; text: Session.detail.received; font-size: TypeScale.control; color: Flow.t.secondary; }
+        if Session.coverage.length == 0: Label { x: 0; y: 53px; font-size: TypeScale.control; color: Flow.t.mute; text: "The file size is unknown."; }
         for cell[i] in Session.coverage: Rectangle {
-            width: (parent.width + 2px) / 42 - 2px; height: 12px; border-radius: 2px;
-            x: mod(i,42) * (self.width + 2px); y: 56px + floor(i / 42) * 14px;
+            width: (parent.width + 2px) / 42 - 2px; height: 12px; border-radius: Radius.segment;
+            x: mod(i,42) * (self.width + Space.hair); y: 56px + floor(i / 42) * Space.field;
             background: cell == 1 ? Flow.t.ink : cell == 2 ? Flow.t.accent : Flow.hover;
         }
         if Session.coverage.length > 0: HorizontalLayout {
-            x: 0; y: 94px; height: 18px; alignment: start; spacing: 12px;
+            x: 0; y: 94px; height: 18px; alignment: start; spacing: Space.md;
             for title[i] in ["Received","In progress","Remaining"]: Rectangle {
                 width: i == 1 && Session.detail.state != "Downloading" ? 0px : caption.preferred-width + 14px;
                 visible: self.width > 0px;
-                Rectangle { x: 0; width: 9px; height: 9px; border-radius: 3px;
+                Rectangle { x: 0; width: 9px; height: 9px; border-radius: Radius.dot;
                     background: i == 0 ? Flow.t.ink : i == 1 ? Flow.t.accent : Flow.hover; }
-                caption := Label { x: 14px; text: title; font-size: 12px; color: Flow.t.mute; }
+                caption := Label { x: Space.field; text: title; font-size: TypeScale.caption; color: Flow.t.mute; }
             }
         }
         transfer := Rectangle {
             y: Session.coverage.length > 0 ? 140px : 100px; height: Session.detail.remaining == "" ? 102px : 128px;
             Heading { y: 0; text: "TRANSFER"; }
-            Fact { y: 24px; title: "Request mode"; value: Session.detail.request-mode; }
+            Fact { y: Space.panel; title: "Request mode"; value: Session.detail.request-mode; }
             Fact { y: 50px; title: "Active requests"; value: Session.detail.connections; }
             Fact { y: 76px; title: "Speed"; value: Session.detail.rate == "" ? "—" : Session.detail.rate; }
             if Session.detail.remaining != "": Fact { y: 102px; title: "Time left"; value: Session.detail.remaining; }
         }
         file := Rectangle {
-            y: transfer.y + transfer.height + 28px; height: saved.y + saved.height + (Session.detail.state == "Queued" ? 72px : 12px);
+            y: transfer.y + transfer.height + Space.section-wide; height: saved.y + saved.height + (Session.detail.state == "Queued" ? Space.hero : Space.md);
             Heading { y: 0; text: "FILE"; }
-            Fact { y: 24px; title: "Kind"; value: Session.detail.kind; }
+            Fact { y: Space.panel; title: "Kind"; value: Session.detail.kind; }
             Fact { y: 50px; title: "From"; value: Session.detail.host; }
             saved := Fact { y: 76px; path: true; title: "Saved to"; value: Session.detail.location; }
             if Session.detail.state == "Queued": Rectangle {
-                y: saved.y + saved.height + 24px; height: 40px;
+                y: saved.y + saved.height + Space.panel; height: Size.compact;
                 Pill { x: 0; caption: "Move to front"; clicked => { Session.act("front",Session.detail.id); } }
                 Pill { x: parent.width - self.width; caption: "Move to back"; clicked => { Session.act("back",Session.detail.id); } }
             }
@@ -209,14 +197,14 @@ component Confirm inherits Rectangle {
     if Session.deleting == 1: Filename {
         x: 0; y: 0; width: parent.width; stem: Session.detail.title; tail: Session.detail.tail;
     }
-    if Session.deleting != 1: Label { x: 0; y: 0; width: parent.width; font-weight: 600;
+    if Session.deleting != 1: Label { x: 0; y: 0; width: parent.width; font-weight: Weight.strong;
         text: Session.deleting + " downloads"; }
     FormCheckbox { y: 38px; x: 0; width: parent.width;
         title: "Also delete the files"; on: Session.delete-files;
         change => { Session.delete-files = !Session.delete-files; } }
     private property <length> action-width: min(112px, (self.width - 12px) / 2);
-    Pill { y: 112px; x: 0; width: root.action-width; caption: "Cancel"; height: 44px; clicked => { Session.dismiss(); } }
-    Pill { y: 112px; x: parent.width - self.width; width: root.action-width; height: 44px; tint: Flow.t.danger-ink;
+    Pill { y: 112px; x: 0; width: root.action-width; caption: "Cancel"; height: Size.touch; clicked => { Session.dismiss(); } }
+    Pill { y: 112px; x: parent.width - self.width; width: root.action-width; height: Size.touch; tint: Flow.t.danger-ink;
         caption: !Session.delete-files ? "Remove" : Session.deleting == 1 ? "Delete file" : "Delete files";
         base: Flow.t.tint; clicked => { Session.act("confirm", ""); } }
 }
@@ -248,46 +236,46 @@ export component Panels inherits Rectangle {
         }
     }
     Rectangle {
-        background: #00000047; opacity: root.shade;
+        background: Paint.scrim; opacity: root.shade;
         TouchArea { clicked => { Session.dismiss(); } } }
     panel := Rectangle {
         width: root.page ? parent.width : root.drawer ? min(parent.width, 420px) :
             min(Session.panel == "New download" ? 520px : 460px, parent.width - 32px);
-        height: root.sliding ? parent.height : min(parent.height - 48px, contents.height + 104px);
+        height: root.sliding ? parent.height : min(parent.height - 2 * Space.panel, contents.height + 104px);
         x: root.sliding ? parent.width - self.width * (Flow.reduced ? 1 : root.progress) : (parent.width - self.width) / 2;
         opacity: Flow.reduced || !root.sliding ? root.progress : 1;
         transform-scale: Flow.reduced || root.sliding ? 1 : 0.97 + root.progress * 0.03;
-        border-radius: root.sliding ? 0px : 22px; clip: true;
+        border-radius: root.sliding ? 0px : Radius.dialog; clip: true;
         background: root.paper;
-        drop-shadow-color: root.drawer && !root.page ? #00000024 : transparent;
+        drop-shadow-color: root.drawer && !root.page ? Paint.drawer-shadow : transparent;
         drop-shadow-offset-x: -24px; drop-shadow-blur: 48px;
-        private property <length> pad: root.page ? 16px : 24px;
+        private property <length> pad: root.page ? Space.lg : Space.panel;
         TouchArea {}
         navigation := Action {
             enabled: Session.setting == Setting.none; opacity: 1;
-            x: root.page ? panel.pad : parent.width - 54px; y: root.page ? 12px : 18px;
-            height: root.page ? 44px : 36px; base: Flow.fill;
+            x: root.page ? panel.pad : parent.width - 54px; y: root.page ? Space.md : Space.content;
+            height: root.page ? Size.touch : Size.action; base: Flow.fill;
             label: root.page ? "Back" : "Close"; icon: root.page ? Icons.back : Icons.close;
             clicked => { Session.dismiss(); }
         }
         Label {
             x: root.page ? 70px : panel.pad;
             y: (root.page ? 34px : 36px) - self.height / 2;
-            height: max(38px, self.preferred-height); width: parent.width - self.x - (root.page ? panel.pad : 62px);
+            height: max(Size.tile, self.preferred-height); width: parent.width - self.x - (root.page ? panel.pad : 62px);
             wrap: Session.panel == "Delete downloads?" ? word-wrap : no-wrap;
             text: Session.panel != "Delete downloads?" ? Session.panel :
                 Session.delete-files ? (Session.deleting == 1 ? "Delete file?" : "Delete files?") :
                 Session.deleting == 1 ? "Remove download?" : "Remove downloads?";
-            font-size: !root.page && (root.drawer || (Session.panel == "Delete downloads?" && panel.width < 320px)) ? 20px : 22px;
-            letter-spacing: -0.02 * self.font-size; font-weight: 600;
+            font-size: !root.page && (root.drawer || (Session.panel == "Delete downloads?" && panel.width < Size.narrow)) ? TypeScale.panel : TypeScale.figure;
+            letter-spacing: -0.02 * self.font-size; font-weight: Weight.strong;
         }
         scroll := ContentScroll {
             interactive: Session.setting == Setting.none;
-            x: panel.pad - 4px; y: root.page ? 70px : root.settings ? 66px : 76px;
+            x: panel.pad - Space.xs; y: root.page ? 70px : root.settings ? 66px : 76px;
             width: parent.width - 2 * self.x; height: parent.height - self.y;
             content-width: self.width; content-height: max(self.height, contents.height + (root.page ? 40px : 28px));
             contents := VerticalLayout {
-                x: 4px; y: 0; width: scroll.width - 8px; height: self.preferred-height;
+                x: Space.xs; y: 0; width: scroll.width - 8px; height: self.preferred-height;
                 if root.settings: Settings {}
                 if Session.panel == "Pair a device": PairDevice {}
                 if Session.panel == "Remove device?": RemovePeer {}

@@ -1,11 +1,12 @@
+import { Space, Size, TypeScale, Radius, Paint } from "flow.slint";
 import { Flow, Icons, Curves } from "flow.slint";
 import { Session, Setting } from "state.slint";
 import { Label, Glyph } from "controls.slint";
 
 export component ThemePicker inherits Rectangle {
     // Reserve the selection ring on all four sides inside the scroll viewport.
-    private property <length> ring: 4px;
-    private property <length> spacing: 11px;
+    private property <length> ring: Space.xs;
+    private property <length> spacing: Space.swatch;
     private property <length> available: self.width - 2 * ring;
     private property <int> columns: max(1, floor((available + spacing) / (44px + spacing)));
     private property <length> tile: min(54px, (available + spacing) / columns - spacing);
@@ -14,7 +15,7 @@ export component ThemePicker inherits Rectangle {
     height: caption.y + caption.height;
     caption := Label {
         x: root.ring; y: root.ring + ceil(Flow.themes.length / root.columns) * (root.tile + root.spacing);
-        text: Session.setting != Setting.theme || root.hovered == "" ? Flow.theme.name : root.hovered; font-size: 13px; color: Flow.t.secondary;
+        text: Session.setting != Setting.theme || root.hovered == "" ? Flow.theme.name : root.hovered; font-size: TypeScale.label; color: Flow.t.secondary;
     }
     for theme[index] in Flow.themes: Rectangle {
         private property <bool> on: index == Flow.index;
@@ -22,9 +23,9 @@ export component ThemePicker inherits Rectangle {
         animate transform-scale { duration: Flow.press; easing: Curves.ease-out; }
         x: root.ring + mod(index, root.columns) * (root.tile + root.gap);
         y: root.ring + floor(index / root.columns) * (root.tile + root.spacing);
-        width: root.tile; height: root.tile; border-radius: 14px;
+        width: root.tile; height: root.tile; border-radius: Radius.lg;
         background: theme.wall;
-        border-color: Flow.t.ink.with-alpha(0.16); border-width: on ? 0px : 1px;
+        border-color: Flow.t.ink.with-alpha(0.16); border-width: on ? 0px : Size.line;
         accessible-role: button; accessible-label: theme.name;
         accessible-checkable: true; accessible-checked: on;
         function choose() {
@@ -47,11 +48,11 @@ export component ThemePicker inherits Rectangle {
         if on || (focus.has-focus && Flow.keyboard): Rectangle {
             x: -root.ring; y: -root.ring; width: parent.width + 2 * root.ring;
             height: self.width; border-radius: parent.border-radius + root.ring;
-            border-width: 2px; border-color: Flow.t.ink;
+            border-width: Size.focus; border-color: Flow.t.ink;
         }
         Rectangle {
-            x: parent.width - 19.5px; y: self.x; width: 15px; height: 15px; border-radius: 7.5px;
-            border-color: #ffffffe6; border-width: 1.5px; background: theme.colors.accent;
+            x: parent.width - 19.5px; y: self.x; width: 15px; height: 15px; border-radius: self.height / 2;
+            border-color: Paint.swatch-ring; border-width: Size.outline; background: theme.colors.accent;
         }
         if on: Glyph { source: Icons.check; colorize: theme.colors.ink; }
         hit := TouchArea {

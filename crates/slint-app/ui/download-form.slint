@@ -1,0 +1,74 @@
+import { Space, Size, IconSize, TypeScale, Weight, Radius } from "flow.slint";
+import { Flow, Icons } from "flow.slint";
+import { Session } from "state.slint";
+import { Action, Label, Tile, Field, InputRow, DestinationField } from "controls.slint";
+import { FileConnections } from "settings-controls.slint";
+
+// Both entry points use the same labeled field and optional trailing action.
+// The field takes the space remaining after the button and the gap.
+export component FormLabel inherits Label {
+    font-size: TypeScale.label; font-weight: Weight.strong; color: Flow.t.secondary; x: 0;
+}
+
+export component FormRow inherits Rectangle {
+    in property <string> title;
+    height: controls.y + controls.height;
+    FormLabel { y: 0; width: parent.width; text: root.title; }
+    controls := InputRow {
+        y: Space.panel;
+        @children
+    }
+}
+
+export component DestinationRow inherits FormRow {
+    in property <bool> enabled: true;
+    callback browse;
+    title: Session.destination-label;
+    DestinationField { min-width: 0px; horizontal-stretch: 1; }
+    Action {
+        width: 100px; height: Size.touch; enabled: root.enabled;
+        icon: Icons.folder; base: Flow.fill; caption: "Browse";
+        clicked => { root.browse(); }
+    }
+}
+
+export component FilePreview inherits Rectangle {
+    in property <string> name;
+    in property <string> kind;
+    in property <string> note;
+    in property <color> note-color: Flow.t.secondary;
+    height: Size.preview; border-radius: Radius.md; background: Flow.fill;
+    tile := Tile { visible: root.name != ""; x: Space.compact; height: Size.action; kind: root.kind; }
+    title := Label {
+        x: tile.visible ? tile.x + tile.width + Space.md : Space.md;
+        y: (parent.height - 42px) / 2; width: parent.width - self.x - 12px;
+        text: root.name; font-weight: Weight.strong; font-size: TypeScale.control;
+    }
+    Label {
+        x: title.x; y: title.y + (tile.visible ? 22px : 0px);
+        width: parent.width - self.x - 10px; height: parent.height - title.y - self.y;
+        text: root.note; color: root.note-color; font-size: TypeScale.meta; wrap: word-wrap;
+    }
+}
+
+export component OptionsToggle inherits Action {
+    in property <bool> expanded;
+    width: 158px; height: Size.action;
+    icon: expanded ? Icons.down : Icons.chevron; icon-size: IconSize.inline;
+    caption: "Download options";
+}
+
+export component DownloadOptions inherits Rectangle {
+    callback submitted;
+    height: connections.y + connections.height;
+    name := FormRow {
+        y: 0; title: "File name (optional)";
+        Field {
+            min-width: 0px; horizontal-stretch: 1;
+            value <=> Session.filename;
+            hint: Session.preview-name == "" ? "File name" : Session.preview-name;
+            submitted => { root.submitted(); }
+        }
+    }
+    connections := FileConnections { y: name.height + Space.content; }
+}

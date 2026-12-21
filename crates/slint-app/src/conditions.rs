@@ -132,7 +132,7 @@ fn bounds(start: &str, end: &str) -> Option<(Option<u16>, Option<u16>)> {
     (a != b).then_some((Some(a), Some(b)))
 }
 
-fn show_policy(s: &Session, p: TransferPolicy) {
+pub(crate) fn show_policy(s: &Session, p: TransferPolicy) {
     let time = |v: Option<u16>| {
         v.map(|n| format!("{:02}:{:02}", n / 60, n % 60))
             .unwrap_or_default()
@@ -143,10 +143,23 @@ fn show_policy(s: &Session, p: TransferPolicy) {
     s.set_plugged(p.charging_only);
 }
 
+pub(crate) fn connect_editor(s: &Session, commit: impl Fn(TransferPolicy) + 'static) {
+    s.on_valid_hours(|a, b| bounds(&a, &b).is_some());
+    s.on_schedule(move |start, end, wifi_only, charging_only| {
+        if let Some((start_minute, end_minute)) = bounds(&start, &end) {
+            commit(TransferPolicy {
+                start_minute,
+                end_minute,
+                wifi_only,
+                charging_only,
+            });
+        }
+    });
+}
+
 pub fn connect(app: &App, engine: Engine, native: bool) {
     let s = app.global::<Session>();
     show_policy(&s, engine.transfer_policy());
-    s.on_valid_hours(|a, b| bounds(&a, &b).is_some());
     #[cfg(target_os = "android")]
     let sample = {
         let get = crate::android::condition_reader();
@@ -157,16 +170,7 @@ pub fn connect(app: &App, engine: Engine, native: bool) {
     // Session owns the sender. Dropping a window cancels its sampler even when
     // the platform process survives and subsequently creates another window.
     let ui = weak.clone();
-    s.on_schedule(move |start, end, wifi_only, charging_only| {
-        let Some((start_minute, end_minute)) = bounds(&start, &end) else {
-            return;
-        };
-        let policy = TransferPolicy {
-            start_minute,
-            end_minute,
-            wifi_only,
-            charging_only,
-        };
+    connect_editor(&s, move |policy| {
         if let Some(app) = ui.upgrade() {
             show_policy(&app.global::<Session>(), policy);
         }

@@ -6,7 +6,8 @@ BodoDownload is ByBodo's download manager. Keep the visible workflow short: add 
 
 - `crates/engine` owns HTTP, transfer scheduling, destination files, local checkpoints, and the download lifecycle. Keep it usable without Tauri.
 - `src-tauri` owns the native window, folder display, and narrow command layer. Work in identifiers and metadata across that layer.
-- `src` owns the Svelte interface. Reuse shared controls, tokens, and state labels. The browser preview uses sample data, and the desktop App invokes Rust.
+- `crates/slint-app/ui` owns the shared Slint UI on desktop, Android and iOS. Use the [Flow components and tokens](design/README.md#native-flow). Check changes in `pnpm gallery:slint` and run `cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked`. Inspect visual differences before updating reference images.
+- `src` owns the Svelte browser preview. Reuse the shared design tokens and state labels.
 - `docs/` describes the desktop and mobile contracts, target architecture, and interface. Check the alpha status before relying on a roadmap capability.
 
 ## Octopus artwork

@@ -1,3 +1,4 @@
+import { Space, Size, TypeScale, Weight, Radius, Paint } from "flow.slint";
 import { Motion } from "motion.slint";
 import { Flow, Curves } from "flow.slint";
 import { Session } from "state.slint";
@@ -12,22 +13,22 @@ export component UpdatePrompt inherits Rectangle {
     private property <float> progress: Session.release-modal ? 1 : 0;
     animate progress { duration: Motion.duration(Flow.modal); easing: Curves.ease-out; }
     if root.progress > 0: Rectangle {
-        opacity: root.progress; background: #0005;
+        opacity: root.progress; background: Paint.modal-scrim;
         TouchArea { }
         Rectangle {
             width: min(parent.width - 32px, 440px); height: 226px;
-            border-radius: 24px; background: Flow.t.surface;
+            border-radius: Radius.modal; background: Flow.t.surface;
             transform-scale: Flow.reduced ? 1 : 0.96 + 0.04 * root.progress;
-            Label { x: 24px; y: 22px; font-size: 22px; font-weight: 600;
+            Label { x: Space.panel; y: 22px; font-size: TypeScale.figure; font-weight: Weight.strong;
                 text: "Update required"; }
-            Label { x: 24px; y: 58px; width: parent.width - 48px; height: 98px;
+            Label { x: Space.panel; y: 58px; width: parent.width - 2 * Space.panel; height: 98px;
                 vertical-alignment: top; wrap: word-wrap; color: Flow.t.secondary;
                 text: "Update to BodoDownload " + root.displayed + " to keep using the app. " +
                     (root.restart ? (root.waiting ? "Your downloads are still running. Once they finish, restart the app to continue." :
                     "Restart the app to finish installing the update.") : Session.release-action == "Open store" ?
                     "Open the store to install it." : "Download the installer, then open it to update.") + " " + Session.release-error;
             }
-            Pill { x: parent.width - self.width - 20px; y: 164px; width: 156px; height: 42px;
+            Pill { x: parent.width - self.width - Space.xl; y: 164px; width: 156px; height: Size.dialog-action;
                 caption: Session.release-action; base: Flow.t.chrome; tint: Flow.t.on-chrome; enabled: !root.waiting;
                 clicked => { Session.accept-release(); } }
         }

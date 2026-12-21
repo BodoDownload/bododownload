@@ -1,0 +1,108 @@
+import { Tracking, Space, Size, IconSize, TypeScale, Weight, Face } from "flow.slint";
+// Compiled as the entry point only with the gallery feature. Re-export the
+// app so both windows use precisely the same Slint components and globals.
+export * from "app.slint";
+import { Flow, Icons, ThemeTransition } from "flow.slint";
+import { Session, Setting } from "state.slint";
+import { Label, Pill, Tile, FormCheckbox } from "controls.slint";
+import { ContentScroll } from "motion.slint";
+import { Settings, SettingsSheet } from "settings.slint";
+import { SettingsStyle, Hint } from "settings-controls.slint";
+import { Schedule } from "automation.slint";
+import { DownloadOptions } from "download-form.slint";
+
+component Heading inherits Label {
+    font-size: TypeScale.sheet;
+    font-weight: Weight.strong;
+    letter-spacing: Tracking.sheet;
+}
+
+component Examples inherits VerticalLayout {
+    alignment: start;
+    spacing: Space.panel;
+    VerticalLayout {
+        spacing: Space.lg;
+        Heading { text: SettingsStyle.title(Setting.schedule); }
+        Schedule {}
+    }
+    VerticalLayout {
+        spacing: Space.lg;
+        Heading { text: "Download options"; }
+        DownloadOptions {}
+    }
+    VerticalLayout {
+        spacing: Space.md;
+        Heading { text: "File selection"; }
+        HorizontalLayout {
+            alignment: start; spacing: Space.md;
+            for name in ["Archive", "Audio", "Image", "Document", "Video"]: Tile {
+                kind: name;
+                clicked => { self.checked = !self.checked; }
+            }
+        }
+        FormCheckbox {
+            title: "Reduce motion"; on: Flow.reduced;
+            change => { Flow.reduced = !Flow.reduced; }
+        }
+    }
+}
+
+export component Gallery inherits Window {
+    title: "Flow · BodoDownload";
+    background: SettingsStyle.paper;
+    default-font-family: Face.body;
+    default-font-size: TypeScale.body;
+    min-width: 300px; min-height: 320px;
+    preferred-width: 920px; preferred-height: 820px;
+    private property <bool> narrow: self.width < Size.phone-breakpoint;
+    private property <length> pad: narrow ? Space.lg : Space.panel;
+    private property <length> gap: Space.wide;
+    private property <length> column: min(420px, narrow ? self.width - 2 * pad :
+        (self.width - 2 * pad - gap) / 2);
+    private property <length> span: narrow ? column : 2 * column + gap;
+
+    init => { Flow.phone = root.narrow; Session.swapping = false; }
+    changed narrow => { Flow.phone = root.narrow; }
+    ThemeTransition { immediate: Session.instant; }
+
+    FocusScope {
+        key-pressed(event) => {
+            Flow.keyboard = true;
+            if (event.text == Key.Escape && Session.setting != Setting.none) {
+                Session.cancel-setting(); return accept;
+            }
+            return reject;
+        }
+        ContentScroll {
+            content-width: self.width;
+            content-height: max(self.height, max(options.y + options.height, settings.y + settings.height) + root.pad);
+            bar := HorizontalLayout {
+                x: (root.width - root.span) / 2; y: root.pad; width: root.span;
+                height: Size.touch; spacing: Space.md;
+                Label {
+                    text: "Flow"; font-size: TypeScale.title; font-weight: Weight.strong; horizontal-stretch: 1;
+                }
+                Pill {
+                    caption: "Theme"; icon-size: IconSize.normal; icon: Flow.theme.dark ? Icons.moon : Icons.sun;
+                    height: Size.touch; clicked => { Session.setting = Setting.theme; }
+                }
+            }
+            options := Examples {
+                x: bar.x; y: bar.y + bar.height + root.pad;
+                width: root.column; height: self.preferred-height;
+            }
+            settings := VerticalLayout {
+                x: root.narrow ? bar.x : bar.x + root.column + root.gap;
+                y: root.narrow ? options.y + options.height + root.gap : options.y;
+                width: root.column; height: self.preferred-height; spacing: Space.lg;
+                Heading { text: "Settings"; }
+                Settings {}
+                Hint { text: "Changes reset when you close the gallery. Device pairing is offline."; }
+            }
+        }
+        SettingsSheet {
+            inset: root.pad;
+            sheet-width: min(root.width, 420px);
+        }
+    }
+}

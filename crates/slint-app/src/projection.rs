@@ -5,6 +5,10 @@ use bododownload_engine::{
 use chrono::{DateTime, Local};
 use std::collections::{BTreeMap, HashSet};
 
+pub(crate) mod metrics {
+    include!(concat!(env!("OUT_DIR"), "/list_metrics.rs"));
+}
+
 pub const GROUPS: [&str; 5] = [
     "Downloading",
     "Needs you",
@@ -489,7 +493,7 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
                     origin,
                     category.kind,
                 );
-                row.top = index as f32 * 64.;
+                row.top = index as f32 * metrics::FILE_ROW;
                 row.phone_top = row.top;
                 row
             })
@@ -500,8 +504,8 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
     for (i, entries) in groups.iter().enumerate().filter(|(_, g)| !g.is_empty()) {
         let count = if i == 4 { recent_count } else { entries.len() };
         if !page.sections.is_empty() {
-            page.height += 28.;
-            page.phone_height += 22.;
+            page.height += metrics::SECTION_GAP;
+            page.phone_height += metrics::PHONE_SECTION_GAP;
         }
         page.sections.push(Section {
             name: GROUPS[i].into(),
@@ -510,7 +514,12 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
             top: page.height,
             phone_top: page.phone_height,
         });
-        let header = if i == 0 || i == 3 { 46. } else { 38. };
+        let header = metrics::HEADER_GAP
+            + if i == 0 || i == 3 {
+                metrics::ACTION
+            } else {
+                metrics::CHIP
+            };
         page.height += header;
         page.phone_height += header;
         for (index, d) in entries.iter().enumerate() {
@@ -525,11 +534,11 @@ pub fn project(items: &[Download], settings: Settings, view: &View) -> Page {
             row.top = page.height;
             row.phone_top = page.phone_height;
             page.rows.push(row);
-            page.height += 80.;
-            page.phone_height += 74.;
+            page.height += metrics::TRANSFER + metrics::ROW_GAP;
+            page.phone_height += metrics::PHONE_TRANSFER + metrics::ROW_GAP;
         }
-        page.height -= 8.;
-        page.phone_height -= 8.;
+        page.height -= metrics::ROW_GAP;
+        page.phone_height -= metrics::ROW_GAP;
     }
     page
 }
@@ -581,7 +590,7 @@ mod tests {
         };
         let sorted = project(&items, Settings::default(), &view);
         assert_eq!(ids(&sorted), ["y", "c", "z", "x", "d"]);
-        assert_eq!(sorted.rows[4].top, 4. * 64.);
+        assert_eq!(sorted.rows[4].top, 4. * metrics::FILE_ROW);
         view.query = "B.EXAMple".to_owned();
         view.sort = "Name".to_owned();
         assert_eq!(

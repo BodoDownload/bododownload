@@ -454,7 +454,7 @@ export const THEMES: readonly Theme[] = [
       "accent": "#b8471f",
       "on-accent": "#ffffff",
       "danger": "#8f1d16",
-      "danger-ink": "#8f1d16"
+      "danger-ink": "#891c15"
     },
     "wall": "linear-gradient(150deg, #f6e7d2, #efcfae, #e2a98a)",
     "glass": true,

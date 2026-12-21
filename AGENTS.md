@@ -6,9 +6,16 @@ BodoDownload is ByBodo's download manager. Keep the visible workflow short: add 
 
 - `crates/engine` owns HTTP, transfer scheduling, destination files, local checkpoints, and the download lifecycle. Keep it usable without Tauri.
 - `src-tauri` owns the native window, folder display, and narrow command layer. Work in identifiers and metadata across that layer.
-- `crates/slint-app/ui` owns the shared Slint UI on desktop, Android and iOS. Use the [Flow components and tokens](design/README.md#native-flow). Check changes in `pnpm gallery:slint` and run `cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked`. Inspect visual differences before updating reference images.
+- `design/flow/index.slint` is the public [Flow UI library](design/README.md#native-flow) for all five installed apps. Import from `"@flow"`. Keep shared controls, layout rules, theme roles, focus and motion in the library. Pass data and callbacks from `crates/slint-app/ui`, where app state and navigation belong.
 - `src` owns the Svelte browser preview. Reuse the shared design tokens and state labels.
 - `docs/` describes the desktop and mobile contracts, target architecture, and interface. Check the alpha status before relying on a roadmap capability.
+
+## Interface changes
+
+- Reuse the component that owns the whole row or group. Let it measure children and set internal spacing. Do not compensate for a sizing bug with a screen-specific offset, duplicate a control or edit generated files. Change the shared component or a named token and exercise all callers.
+- Give actions accessible names, preserve focus and reduced motion, and check the narrowest phone and desktop layout. Add a regression case for the failing state, including hover, focus, or an intermediate animation frame when relevant.
+- Run `pnpm check` for Flow, ESLint, rule tests and Svelte diagnostics. Keep warnings at zero. Fix the cause of a violation and test new rules with both passing and failing examples.
+- Use `pnpm gallery:slint` for the live native controls. Run `cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked`. Review actual, expected and difference images before accepting an intentional change. Never refresh baselines just to pass CI.
 
 ## Octopus artwork
 

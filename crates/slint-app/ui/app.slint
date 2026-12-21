@@ -1,8 +1,7 @@
-import { Space, Size, TypeScale, Weight, Face, Radius, Paint } from "flow.slint";
-import { ContentScroll, Motion, RisingBar } from "motion.slint";
-import { Flow, Icons, Curves, ThemeTransition } from "flow.slint";
+import { Flow, Icons, Curves, Space, Size, TypeScale, Weight, Paint, Face } from "@flow";
+import { Radius, Interaction, FlowWindow, TooltipLayer, Label, Glyph, Action, Pill, Motion } from "@flow";
+import { RisingBar, ContentScroll } from "@flow";
 import { Notice, Session, Setting, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command } from "state.slint";
-import { Label, Action, Glyph, Pill } from "controls.slint";
 import { Tabs, TopBar, Hero, Paste } from "header.slint";
 import { Queue } from "queue.slint";
 import { Ready } from "ready.slint";
@@ -12,7 +11,7 @@ import { SettingsSheet } from "settings.slint";
 import { BrowserOffer } from "offer.slint";
 import { UpdatePrompt } from "update.slint";
 import { Commands } from "commands.slint";
-export { Flow, Session, Setting, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command }
+export { Flow, Interaction, Session, Setting, Transfer, ProgressSegment, Section, Filter, Pending, Peer, Sent, Command }
 
 struct SelectionState { count: int, pause: bool, resume: bool }
 
@@ -20,7 +19,7 @@ component SelectionAction inherits Action {
     in property <bool> available;
     in property <bool> settled;
     height: Size.touch; width: available ? self.height : 0px;
-    animate width { enabled: root.settled && !Session.instant && !Flow.reduced; duration: Flow.toggle; easing: Curves.ease-out; }
+    animate width { enabled: root.settled && !Interaction.instant && !Flow.reduced; duration: Flow.toggle; easing: Curves.ease-out; }
     opacity: self.width / self.height;
     visible: self.width > 0px;
     enabled: available && Session.chosen > 0;
@@ -47,21 +46,18 @@ component NoticeBar inherits RisingBar {
     measure := Label { visible: false; text: root.displayed.message; font-size: TypeScale.control; }
     Label { x: 46px; width: parent.width - (root.displayed.undo ? 124px : 60px); height: parent.height;
         color: Flow.t.on-chrome; font-size: TypeScale.control; text: root.displayed.message; wrap: word-wrap; }
-    if root.displayed.undo: Pill { x: parent.width - 76px; width: 68px; caption: "Undo"; tint: Flow.t.on-chrome;
+    if root.displayed.undo: Pill { x: parent.width - self.width - Space.sm; width: 68px; caption: "Undo"; tint: Flow.t.on-chrome;
         enabled: root.showing && Session.undo; opacity: 1;
         clicked => { if (root.showing) { Session.act("undo",""); } } }
 }
 
-export component App inherits Window {
+export component App inherits FlowWindow {
     title: "BodoDownload";
     // Android 11+ reports the presented IME frame separately from layout insets.
     in property <int> keyboard-inset-px: -1;
     private property <length> keyboard-height: keyboard-inset-px < 0
         ? self.virtual-keyboard-size.height : keyboard-inset-px * 1phx;
     icon: @image-url("../../../design/brand/app-icon.svg");
-    background: palette.wall;
-    default-font-family: Face.body;
-    default-font-size: TypeScale.body;
     preferred-width: 1240px; preferred-height: 820px;
     min-width: 300px; min-height: 320px;
     private property <bool> phone: !Session.compact && self.width < Size.phone-breakpoint;
@@ -74,11 +70,6 @@ export component App inherits Window {
     callback reindex-rows(bool);
     changed viewport-top => { root.reindex-rows(false); }
     changed viewport-height => { root.reindex-rows(false); }
-    private property <int> last-key: Session.key-press;
-    changed last-key => { key-timeout.restart(); }
-    key-timeout := Timer { running: Session.keyed; interval: 120ms; triggered => { Session.keyed = false; } }
-    function swap-layout() { Session.swapping = true; restore-motion.restart(); }
-    restore-motion := Timer { running: Session.swapping; interval: 34ms; triggered => { Session.swapping = false; } }
     init => { Flow.phone = root.phone; keys.focus(); }
     Timer { running: Session.browser-pending; interval: 300ms; triggered => { Session.browser("poll"); } }
     Timer { running: Session.shared-link != "" && !Session.opened && !Session.busy;
@@ -103,7 +94,6 @@ export component App inherits Window {
         Session.link = clipboard.text;
         clipboard.text = "";
     }
-    palette := ThemeTransition { immediate: Session.instant; }
     clipboard := TextInput { width: 0; height: 0; single-line: true; }
     copy := TextInput { width: 0; height: 0; read-only: true; }
     if Session.compact: FocusScope {
@@ -123,7 +113,7 @@ export component App inherits Window {
     keys := FocusScope {
         visible: !Session.compact;
         key-pressed(event) => {
-            Session.keyboard-action();
+            Interaction.keyboard-action();
             if (Session.release-modal) { return accept; }
             if (event.text == Key.Escape) {
                 if (Session.tracking) { Session.end-drag(true); }
@@ -276,20 +266,7 @@ export component App inherits Window {
                 sheet-width: Flow.phone ? self.width : min(self.width, 420px);
             }
             UpdatePrompt { }
-            if !Flow.phone: Rectangle {
-                private property <string> message: Session.tooltip;
-                private property <string> content;
-                changed message => { if (self.message != "") { self.content = self.message; } }
-                private property <float> shown: message == "" ? 0 : 1;
-                animate shown { duration: Flow.tooltip; easing: Curves.ease-out; }
-                visible: shown > 0; opacity: shown;
-                transform-scale: Flow.reduced ? 1 : 0.97 + 0.03 * shown;
-                width: min(parent.width - 16px, tip.preferred-width + 18px); height: 26px;
-                x: clamp(Session.tip-x - self.width / 2, Space.sm, parent.width - self.width - Space.sm);
-                y: Session.tip-y + self.height > parent.height ? Session.tip-y - 78px : Session.tip-y;
-                background: Flow.t.chrome; border-radius: Radius.inline;
-                tip := Label { width: parent.width - 18px; text: parent.content; color: Flow.t.on-chrome; font-weight: Weight.strong; font-size: TypeScale.caption; }
-            }
+            TooltipLayer { available-width: parent.width; available-height: parent.height; }
         }
     }
 }

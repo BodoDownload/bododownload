@@ -1,9 +1,8 @@
-import { Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius, Paint } from "flow.slint";
-import { Reveal } from "motion.slint";
-import { Flow, Icons, Outlines, Curves } from "flow.slint";
+import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
+import { Tracking, Paint, Face, Radius, Interaction, Label, Glyph, Action, ActionGroup, Pill } from "@flow";
+import { Filename, Reveal } from "@flow";
 import { Session, Transfer, Section } from "state.slint";
-import { FilenameTip, Label, Action, Glyph, Pill, Filename } from "controls.slint";
-import { TransferTile, TransferActions } from "transfer-controls.slint";
+import { FilenameTip, TransferTile, TransferActions } from "transfer-controls.slint";
 import { PickerRow } from "settings-controls.slint";
 
 component Group inherits Rectangle {
@@ -175,7 +174,7 @@ export component Row inherits Rectangle {
                 x: 0; y: parent.multiline ? 32px : Space.panel;
                 source: Icons.alert; size: IconSize.small; colorize: Flow.t.danger-ink;
             }
-            if root.failed: Text {
+            if root.failed: Label {
                 x: Space.content; y: 22px; width: parent.width - 18px; height: parent.height - Space.xl;
                 vertical-alignment: top; overflow: elide;
                 wrap: word-wrap; text: root.item.error;
@@ -296,7 +295,7 @@ export component Queue inherits Rectangle {
         for link[i] in Session.pending: Rectangle {
             private property <bool> fresh: true;
             Timer { running: parent.fresh; interval: 1ms; triggered => { parent.fresh = false; } }
-            opacity: fresh && !Session.swapping ? 0 : 1;
+            opacity: fresh && !Interaction.swapping ? 0 : 1;
             animate opacity { duration: Flow.reduced ? Flow.fade : Flow.row-enter; easing: Curves.ease-out; }
             y: i * (self.height + Space.sm); height: Flow.phone ? Size.phone-transfer : Size.transfer;
             private property <bool> failed: link.error != "";
@@ -307,14 +306,16 @@ export component Queue inherits Rectangle {
             if !failed: Placeholder { x: Space.field; width: Size.compact; height: Size.compact; }
             if !failed: Placeholder { x: 66px; y: Space.lg; width: (parent.width - 90px) * 0.58; height: 14px; }
             if failed: Glyph { x: 22px; source: Icons.link-off; colorize: Flow.t.danger-ink; }
-            if failed: Label { x: 62px; y: Space.compact; width: parent.width - 178px;
+            if failed: Label { x: 62px; y: Space.compact; width: max(0px, recovery.x - self.x - Space.xs);
                 text: "Couldn’t add this link"; font-weight: Weight.strong; color: Flow.t.danger-ink; }
-            Meta { x: 64px; y: 34px; width: parent.width - (link.error != "" ? 178px : 82px);
+            Meta { x: 64px; y: 34px; width: max(0px, recovery.x - self.x - (parent.failed ? Space.hair : Space.content));
                 text: link.error == "" ? link.host + " · reading link…" : link.error; }
-            if failed: Pill { x: parent.width - 112px; width: 62px; caption: "Retry";
-                clicked => { Session.pending-action("retry",link.id); } }
-            if failed: Action { x: parent.width - 44px; icon: Icons.close; label: "Dismiss";
-                clicked => { Session.pending-action("dismiss",link.id); } }
+            recovery := ActionGroup {
+                placement: compact; height: Size.action;
+                visible: parent.failed; x: parent.width - self.width; width: self.visible ? self.preferred-width : 0px;
+                Pill { width: 62px; caption: "Retry"; clicked => { Session.pending-action("retry",link.id); } }
+                Action { icon: Icons.close; label: "Dismiss"; clicked => { Session.pending-action("dismiss",link.id); } }
+            }
         }
     }
     limit-slot := Reveal {
@@ -328,11 +329,11 @@ export component Queue inherits Rectangle {
         y: root.pending-height; height: parent.height - self.y;
         for group in Session.groups: Group {
             section: group; y: (Flow.phone ? group.phone-top : group.top) * 1px;
-            animate y { duration: Session.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
+            animate y { duration: Interaction.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
         }
         for row in (Session.ready ? [] : root.visible-rows): Row {
             item: row; y: (Flow.phone ? row.phone-top : row.top) * 1px;
-            animate y { duration: Session.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
+            animate y { duration: Interaction.swapping || Session.quiet || Flow.reduced ? 0ms : Flow.row-move; easing: Curves.ease-in-out; }
         }
         for row in Session.leaving: Row {
             item: row; exiting: true;

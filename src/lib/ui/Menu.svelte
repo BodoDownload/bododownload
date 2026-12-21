@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { Component } from 'svelte';
-  export type MenuItem = { label: string; icon: Component<any>; run: () => void; danger?: boolean; kbd?: string } | 'separator';
+  export type MenuItem = { label: string; icon: Component<{ size?: number }>; run: () => void; danger?: boolean; kbd?: string } | 'separator';
 </script>
 
 <!--
@@ -79,7 +79,7 @@
 
 <div class="menu" role="menu" aria-label={title} bind:this={menu} style:left={left + 'px'} style:top={top + 'px'} style:--origin={origin} transition:pop|global>
   <div class="title">{title}</div>
-  {#each items as item}
+  {#each items as item, index (index)}
     {#if item === 'separator'}<hr>{:else}
       <button type="button" role="menuitem" class:danger={item.danger} onclick={() => choose(item)}>
         <item.icon size={17} />{item.label}{#if item.kbd}<kbd>{item.kbd}</kbd>{/if}

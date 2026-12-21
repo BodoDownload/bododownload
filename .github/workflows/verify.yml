@@ -2,7 +2,7 @@ name: Verify
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, development]
     types: [opened, synchronize, reopened, ready_for_review]
     # The website builds in its own workflow.
     paths-ignore: ['site/**', '.github/workflows/site.yml', 'AGENTS.md']

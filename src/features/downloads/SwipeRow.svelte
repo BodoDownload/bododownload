@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { Component } from 'svelte';
-  export type SwipeAction = { label: string; icon: Component<any>; run: () => void };
+  export type SwipeAction = { label: string; icon: Component<{ size?: number }>; run: () => void };
 </script>
 
 <script lang="ts">

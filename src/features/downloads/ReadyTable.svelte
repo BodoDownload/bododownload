@@ -3,7 +3,7 @@
   import MidName from '$features/downloads/MidName.svelte';
   import KindTile from '$features/downloads/KindTile.svelte';
   import { IconFolder, IconSave, IconSearch, IconSortDown, IconSortUp, IconClose, KIND_ICON } from '$lib/icons';
-  import { KIND_LABEL, kindOf, middleTruncate, finishedText } from '$lib/format/flow';
+  import { KIND_LABEL, kindOf, finishedText } from '$lib/format/flow';
   import { sourceHost, units, type Download, isPhone, type RuntimePlatform } from '$lib/api/downloads';
   import type { Kind } from '$lib/design/theme';
 
@@ -84,7 +84,7 @@
 
 <div class="table" role="table" aria-label="Finished files">
   <div class="thead" role="row">
-    {#each COLUMNS as [key, label]}
+      {#each COLUMNS as [key, label] (key)}
       <span role="columnheader" aria-sort={sort === key ? (ascending ? 'ascending' : 'descending') : 'none'}>
         <button type="button" data-sorted={sort === key ? (ascending ? 'ascending' : 'descending') : undefined} onclick={() => sortBy(key)}>
           {label}

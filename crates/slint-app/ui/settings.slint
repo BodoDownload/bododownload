@@ -1,12 +1,11 @@
-import { Tracking, Space, Size, IconSize, TypeScale, Weight, Radius, Paint } from "flow.slint";
+import { Flow, Icons, Outlines, Space, Size, IconSize, TypeScale, Weight, Tracking } from "@flow";
+import { Paint, Radius, Label, Action, Pill, SheetHandle, SettingsInput, SheetContent, ChoiceList } from "@flow";
+import { SettingsGroup, ChoiceRow, Choice, Hint, SheetLayer, ContentScroll } from "@flow";
 import { Schedule, Handoff, Review } from "automation.slint";
-import { ContentScroll, SheetLayer } from "motion.slint";
-import { Flow, Icons, Outlines } from "flow.slint";
 import { Session, Setting } from "state.slint";
 import { ThemePicker } from "themes.slint";
 import { Devices } from "devices.slint";
-import { Action, Pill, Label, SheetHandle } from "controls.slint";
-import { SettingsStyle, SheetContent, SettingsInput, SettingsGroup, SettingRow, ChoiceList, ChoiceRow, Choice, Hint, ReadyOrder } from "settings-controls.slint";
+import { SettingsStyle, SettingRow, ReadyOrder } from "settings-controls.slint";
 
 export component Settings inherits VerticalLayout {
     alignment: start; spacing: Space.section;
@@ -181,6 +180,7 @@ component BrowserExtension inherits SheetContent {
 }
 
 export component SettingsSheet inherits SheetLayer {
+    dismissed => { Session.dismiss(); }
     in property <length> inset;
     in property <length> sheet-width: self.width;
     private property <Setting> active: Session.setting;

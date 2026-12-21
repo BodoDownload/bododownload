@@ -1,0 +1,130 @@
+//! Check the actual hit areas and editor, including widths between screenshot fixtures.
+#![cfg(debug_assertions)]
+use bododownload_slint::{App, Flow, Session};
+use i_slint_backend_testing::{
+    mock_elapsed_time, AccessibleRole, ElementHandle, TestingBackend, TestingBackendOptions,
+};
+use slint::{ComponentHandle, LogicalSize};
+use std::time::Duration;
+
+fn right(item: &ElementHandle) -> f32 {
+    item.absolute_position().x + item.size().width
+}
+
+fn center_y(item: &ElementHandle) -> f32 {
+    item.absolute_position().y + item.size().height / 2.
+}
+
+#[track_caller]
+fn near(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() <= 0.5,
+        "expected {expected}, got {actual}"
+    );
+}
+
+#[test]
+fn inline_and_dialog_actions_keep_their_spacing() {
+    slint::platform::set_platform(Box::new(TestingBackend::new(TestingBackendOptions {
+        renderer_name: Some("software".into()),
+        mock_time: true,
+        threading: true,
+        ..Default::default()
+    })))
+    .unwrap();
+    let app = App::new().unwrap();
+    let session = app.global::<Session>();
+    session.set_sample(true);
+    app.show().unwrap();
+    let render = |width, height| {
+        app.window().set_size(LogicalSize::new(width, height));
+        app.window().take_snapshot().unwrap();
+        mock_elapsed_time(Duration::from_millis(500));
+        app.window().take_snapshot().unwrap();
+    };
+    let button = |label: &str| {
+        ElementHandle::find_by_accessible_label(&app, label)
+            .find(|item| item.accessible_role() == Some(AccessibleRole::Button))
+            .unwrap_or_else(|| panic!("missing button {label}"))
+    };
+    let url = format!(
+        "https://example.invalid/{}.zip",
+        "long-file-name".repeat(40)
+    );
+    for width in [300., 320., 390., 839., 840., 841., 1200.] {
+        session.set_mobile_storage(width <= 390.);
+        for text in ["", url.as_str()] {
+            session.set_link(text.into());
+            let height = if width == 300. { 320. } else { 780. };
+            render(width, height);
+            assert_eq!(app.global::<Flow>().get_phone(), width < 840.);
+            let field = ElementHandle::find_by_element_id(&app, "App::paste")
+                .next()
+                .unwrap();
+            let edit = ElementHandle::find_by_accessible_label(&app, "Paste links")
+                .find(|item| item.accessible_role() == Some(AccessibleRole::TextInput))
+                .expect("missing editable paste field");
+            let more = button("More download options");
+            let download = button("Download");
+            if !text.is_empty() {
+                assert_eq!(edit.accessible_value().as_deref(), Some(text));
+            }
+            assert_eq!(download.accessible_enabled(), Some(!text.is_empty()));
+            near(field.absolute_position().x, width - right(&field));
+            assert!(field.absolute_position().x >= 0. && field.absolute_position().y >= 0.);
+            assert!(field.absolute_position().y + field.size().height <= height);
+            for item in [&edit, &more, &download] {
+                near(center_y(item), center_y(&field));
+                assert!(item.size().height <= field.size().height);
+            }
+            assert!(
+                edit.size().width >= 100.
+                    && edit.absolute_position().x > field.absolute_position().x
+            );
+            for (item, side) in [(&more, 36.), (&download, 44.)] {
+                near(item.size().height, side);
+                near(item.size().width, side);
+            }
+            near(more.absolute_position().x - right(&edit), 12.);
+            near(download.absolute_position().x - right(&more), 12.);
+            near(right(&field) - right(&download), 6.);
+        }
+    }
+
+    session.set_deleting(2);
+    session.set_delete_files(true);
+    session.invoke_show("Delete downloads?".into());
+    for width in [300., 390., 1200.] {
+        render(width, 690.);
+        let cancel = button("Cancel");
+        let delete = button("Delete files");
+        near(center_y(&cancel), center_y(&delete));
+        near(cancel.size().width, delete.size().width);
+        near(cancel.absolute_position().x, width - right(&delete));
+        assert!(delete.absolute_position().x - right(&cancel) >= 11.5);
+        assert!(cancel.size().height >= 44. && delete.size().height >= 44.);
+    }
+    button("Cancel").invoke_accessible_default_action();
+    assert!(!session.get_opened());
+
+    session.set_compact(true);
+    session.set_offer_url(url.into());
+    // The compact pair starts shrinking below 324px. Both edges must stay inset.
+    for width in [300., 320., 323., 324., 325., 360., 390., 420.] {
+        render(width, 644.);
+        let cancel = button("Cancel");
+        let start = button("Start download");
+        near(center_y(&cancel), center_y(&start));
+        near(cancel.size().height, 36.);
+        near(start.size().height, 36.);
+        near(start.absolute_position().x - right(&cancel), 12.);
+        near(width - right(&start), 20.);
+        assert!(cancel.absolute_position().x >= 19.5);
+        assert!((100.0..=112.0).contains(&cancel.size().width));
+        assert!((144.0..=160.0).contains(&start.size().width));
+        if width >= 324. {
+            near(cancel.size().width, 112.);
+            near(start.size().width, 160.);
+        }
+    }
+}

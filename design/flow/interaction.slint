@@ -1,0 +1,23 @@
+import { Flow, Space } from "flow.slint";
+
+// One instance per window. Pointer feedback, focus and keyboard-triggered
+// motion are independent of the screen and the application model.
+export global Interaction {
+    in-out property <bool> swapping: true;
+    in-out property <bool> keyed;
+    in-out property <int> key-press;
+    out property <bool> instant: swapping || (keyed && Flow.keyboard);
+    public function keyboard-action() {
+        Flow.keyboard = true;
+        root.keyed = true;
+        root.key-press += 1;
+    }
+    in-out property <string> tooltip;
+    in-out property <length> tip-x;
+    in-out property <length> tip-y;
+    public function show-tip(text: string, center: length, bottom: length) {
+        root.tip-x = center;
+        root.tip-y = bottom + Space.tight;
+        root.tooltip = text;
+    }
+}

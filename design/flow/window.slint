@@ -1,0 +1,33 @@
+import { Flow, Space, Face, Radius, Weight, TypeScale, Curves, ThemeTransition } from "flow.slint";
+import { Interaction } from "interaction.slint";
+import { Label } from "controls.slint";
+
+export component FlowWindow inherits Window {
+    default-font-family: Face.body;
+    default-font-size: TypeScale.body;
+    background: palette.wall;
+    palette := ThemeTransition { immediate: Interaction.instant; }
+    private property <int> last-key: Interaction.key-press;
+    changed last-key => { key-timeout.restart(); }
+    key-timeout := Timer { running: Interaction.keyed; interval: Flow.press; triggered => { Interaction.keyed = false; } }
+    public function swap-layout() { Interaction.swapping = true; restore-motion.restart(); }
+    restore-motion := Timer { running: Interaction.swapping; interval: 34ms; triggered => { Interaction.swapping = false; } }
+    @children
+}
+
+export component TooltipLayer inherits Rectangle {
+    in property <length> available-width;
+    in property <length> available-height;
+    private property <string> message: Interaction.tooltip;
+    private property <string> content;
+    changed message => { if (self.message != "") { self.content = self.message; } }
+    private property <float> shown: message == "" ? 0 : 1;
+    animate shown { duration: Flow.tooltip; easing: Curves.ease-out; }
+    visible: !Flow.phone && shown > 0; opacity: shown;
+    transform-scale: Flow.reduced ? 1 : 0.97 + 0.03 * shown;
+    width: min(root.available-width - 2 * Space.sm, tip.preferred-width + Space.content); height: 26px;
+    x: clamp(Interaction.tip-x - self.width / 2, Space.sm, root.available-width - self.width - Space.sm);
+    y: Interaction.tip-y + self.height > root.available-height ? Interaction.tip-y - 3 * self.height : Interaction.tip-y;
+    background: Flow.t.chrome; border-radius: Radius.inline;
+    tip := Label { width: parent.width - Space.content; text: parent.content; color: Flow.t.on-chrome; font-weight: Weight.strong; font-size: TypeScale.caption; }
+}

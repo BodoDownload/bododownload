@@ -1,10 +1,8 @@
-import { Tracking, Space, Size, TypeScale, Weight } from "flow.slint";
-import { ContentScroll } from "motion.slint";
-import { Flow, Icons } from "flow.slint";
+import { Flow, Icons, Space, Size, TypeScale, Weight, Tracking, Label, Action } from "@flow";
+import { Field, FormRow, ContentScroll, DialogActions } from "@flow";
 import { Session } from "state.slint";
 import { BrandIcon, Wordmark } from "header.slint";
-import { FormRow, DestinationRow, FilePreview, OptionsToggle, DownloadOptions } from "download-form.slint";
-import { Label, Pill, Action, Field } from "controls.slint";
+import { DestinationRow, FilePreview, OptionsToggle, DownloadOptions } from "download-form.slint";
 
 export component BrowserOffer inherits Rectangle {
     background: Flow.t.bg;
@@ -16,7 +14,7 @@ export component BrowserOffer inherits Rectangle {
         size: TypeScale.brand; tracking: Tracking.brand; suffix-color: Flow.t.mute;
     }
     Label { x: root.pad; y: 68px; text: "New download"; font-size: TypeScale.figure; font-weight: Weight.strong; letter-spacing: Tracking.sheet; }
-    Action { x: parent.width - root.pad - 36px; y: 65px; icon: Icons.close; label: "Close"; base: Flow.fill;
+    Action { x: parent.width - root.pad - self.width; y: 65px; icon: Icons.close; label: "Close"; base: Flow.fill;
         enabled: !Session.busy; clicked => { Session.browser("cancel"); } }
     ContentScroll {
         x: root.pad - Space.hair; y: 112px; width: parent.width - 2 * self.x;
@@ -62,9 +60,11 @@ export component BrowserOffer inherits Rectangle {
     }
     Label { x: root.pad; y: parent.height - 92px; height: 30px; width: parent.width - 2 * root.pad;
         text: Session.message; color: Flow.t.danger-ink; font-size: TypeScale.meta; wrap: word-wrap; }
-    Pill { x: parent.width - 304px; y: parent.height - 58px; caption: "Cancel"; enabled: !Session.busy;
-        clicked => { Session.browser("cancel"); } }
-    Pill { x: parent.width - 180px; y: parent.height - 58px; width: 160px; base: Flow.t.chrome;
-        tint: Flow.t.on-chrome; hoverable: false; enabled: !Session.busy;
-        caption: Session.busy ? "Adding…" : "Start download"; clicked => { Session.browser("accept"); } }
+    DialogActions {
+        x: root.pad; y: parent.height - self.height - Space.section; width: parent.width - 2 * root.pad;
+        compact: true; enabled: !Session.busy; cancel-enabled: !Session.busy;
+        caption: Session.busy ? "Adding…" : "Start download";
+        canceled => { Session.browser("cancel"); }
+        accepted => { Session.browser("accept"); }
+    }
 }

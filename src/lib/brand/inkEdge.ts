@@ -14,7 +14,7 @@ function bearing(element: HTMLElement): number {
 }
 
 /** `use:inkEdge={[reference, text]}`: shift the node so its first letter's ink meets the reference's. */
-export function inkEdge(node: HTMLElement, [reference, _text]: [string, unknown]) {
+export function inkEdge(node: HTMLElement, [reference]: [string, unknown]) {
   const align = () => {
     const target = node.parentElement?.querySelector<HTMLElement>(reference);
     if (!target) return;

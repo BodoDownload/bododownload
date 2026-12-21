@@ -4,21 +4,51 @@ BodoDownload ships one Slint interface on macOS, Windows, Linux, Android and iOS
 
 | File | What it is |
 | --- | --- |
-| [`tokens.json`](tokens.json) | Every value the app uses: type, space, radius, elevation, easing, durations, gesture thresholds, and the 19 themes (colour roles and kind hues). |
+| [`tokens.json`](tokens.json) | Shared type, space, radius, elevation, easing, durations, gesture thresholds and 19 themes. |
 | [`brand/`](brand) | App icon (octopus on lime), one-colour icon, and the black template icon for the menu bar and tray. |
 
 ## Native Flow
+
+[Flow](flow/index.slint) is a Slint component library. The [build script](../crates/slint-app/build.rs) registers one public entry point using [Slint library paths](https://docs.rs/slint-build/1.19.1/slint_build/struct.CompilerConfiguration.html#method.with_library_paths). Import controls and design tokens from `"@flow"`. Screens supply content, state and callbacks. The library has no dependency on the download engine or `Session`.
 
 After [setting up the native build](../crates/slint-app/README.md#run-locally), run `pnpm gallery:slint` from the repository root. The gallery uses the shipping Slint controls and in-memory settings. Resize through the phone breakpoint, edit a time, try the completed file’s buttons, open a setting and change themes. Downloads and device networking stay disconnected. The gallery is a separate Cargo feature.
 
 | Where | Responsibility |
 | --- | --- |
 | [resources.py](../crates/slint-app/resources.py) | Generates `flow.slint` and Rust list metrics from `tokens.json` in Cargo's output directory. The native section extends the shared scales. |
-| [controls.slint](../crates/slint-app/ui/controls.slint) | Text, icons, actions, checkboxes, editable fields, input rows and file tiles. |
-| [settings-controls.slint](../crates/slint-app/ui/settings-controls.slint) | Grouped settings, choice lists, dividers, sheet spacing and inline editors. |
+| [controls](flow/controls.slint) | Labels, glyphs, checkboxes, action groups, text fields, filenames and form rows. |
+| [settings](flow/settings.slint) | Groups, navigation rows, choices, dividers and inline editing. [App wrappers](../crates/slint-app/ui/settings-controls.slint) supply titles and open the chosen setting. |
+| [dialog](flow/dialog.slint) | Cancel and primary buttons adapt to available width, including compact and destructive actions. |
+| [window](flow/window.slint) and [interaction](flow/interaction.slint) | Window typography, theme transitions, keyboard feedback and tooltip placement. |
+| [motion](flow/motion.slint) | Sheet and bar transitions, expanding content, scrolling and reduced motion. |
 | [download-form.slint](../crates/slint-app/ui/download-form.slint) | Labeled inputs, preview, destination and options for both download entry points. |
 | [transfer-controls.slint](../crates/slint-app/ui/transfer-controls.slint) | Shared file selection and action layout in Downloads and Ready. |
 | [gallery.slint](../crates/slint-app/ui/gallery.slint) | Live examples of those components with the app's themes and settings sheets. |
+
+### Choosing a control
+
+| Need | Use | Layout contract |
+| --- | --- | --- |
+| An icon button or related actions | `Action`, `Pill`, `ActionGroup` | Provide a label or caption. The group owns spacing and end padding. Let it measure visible buttons. |
+| Search or a link with actions | `IconField` with `FieldAction` children | The leading glyph and trailing group reserve the editable area. Buttons of different sizes share a center line. |
+| A labeled input with a sibling button | `FormRow`, `Field` | The text field takes the remaining width after the button and gap. Use `InputRow` for an unlabeled layout. |
+| A short value between dividers | `InlineRow`, `TimeInput` | The row leaves space above and below a full touch target. The placeholder sets the field width even while typing. |
+| A setting or a list of options | `SettingsGroup`, `NavigationRow`, `ChoiceList`, `Choice` | The opener owns focus restoration. Selection and dividers follow the shared row. |
+| A dialog footer | `DialogActions` | Provide the primary caption and callbacks. Use the compact or destructive variants where appropriate. |
+| A window, sheet or animated message | `FlowWindow`, `SheetLayer`, `RisingBar` | Reuse shared keyboard, motion and timing behavior. Keep the outgoing content until the transition finishes. |
+
+```slint
+import { FormRow, Field, Action, Icons, Size } from "@flow";
+
+component LinkEditor inherits FormRow {
+    title: "Download URL";
+    url := Field { hint: "Paste links"; min-width: 0px; horizontal-stretch: 1; }
+    Action {
+        icon: Icons.clipboard; label: "Paste link"; height: Size.touch;
+        clicked => { url.paste-link(); }
+    }
+}
+```
 
 ### Adding a control
 
@@ -28,13 +58,17 @@ Use `Space` for gaps and padding, `Size` for hit areas, `IconSize` for glyphs, `
 
 ### Reviewing changes
 
-Run `pnpm check` and `pnpm build` for the design rules and web assets. Run the same native suite as CI from the repository root.
+Run `pnpm lint` for the full source checks. `pnpm lint:flow` checks [native layout and import rules](../scripts/design/slint.mjs), design literals, generated assets and [theme contrast](../scripts/design/themes.mjs). For normal text the threshold is [4.5 to 1](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html). The test covers ink, muted and error text on the base wall, gradient stops, surfaces and sheets, plus text on accent fills. It composites transparent surfaces over each tested backdrop. Check artwork and animated or overlapping layers visually.
+
+`pnpm lint:web` runs [ESLint](../eslint.config.mjs) on the preview, browser extension, Vite configuration, build scripts and native examples written in JavaScript. It checks shared imports, typed promises, browser and Node globals, and Svelte controls. The marketing site is a separate workspace.
+
+`pnpm check` runs both linters, the [rule tests](../scripts/design) and Svelte checks with zero warnings allowed. `pnpm build` rechecks Flow before building the web assets. Run the native suite from the repository root.
 
 ```sh
 cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked
 ```
 
-[Visual tests](../crates/slint-app/tests/visual.rs) use the software renderer, bundled fonts, sample data and a controlled clock on Linux, Windows and macOS. Phone sizes exercise the shared layout. These tests cannot measure OS keyboards, native pickers or GPU behavior. The schedule test measures the focused field against the divider. The file row test checks the gap between buttons and taps it to make sure no action fires.
+[Visual tests](../crates/slint-app/tests/visual.rs) use the software renderer, bundled fonts, sample data and a controlled clock on Linux, Windows and macOS. Phone sizes exercise the shared layout. These tests cannot measure OS keyboards, native pickers or GPU behavior. The [layout test](../crates/slint-app/tests/flow_layout.rs) measures text and action bounds at narrow widths and around the phone breakpoint. The schedule test measures the focused field against the divider. The file row test checks the gap between buttons and taps it to make sure no action fires.
 
 Compare [reference PNGs](../crates/slint-app/tests/visual) with actual images and red difference maps in `crates/slint-app/target/visual-diff` or the failed job's artifact. A size change or more than 32 pixels with a channel difference over 8 fails. To accept a reviewed change locally, set `BODO_UPDATE_VISUALS=1` for the native test command above with `--test visual`, inspect every changed PNG and rerun with the variable unset. CI refuses to update the references.
 
@@ -83,7 +117,7 @@ Views ask for a role; the theme answers with a value.
 | `danger` | Delete, failed | `#e5484d` | `#ff8a7a` |
 
 - Accent marks exactly one thing per area. It is never decoration.
-- Every text role passes 4.5:1 on every background in all 19 themes. Keep that check in CI.
+- CI checks the text and background combinations listed under [Reviewing changes](#reviewing-changes) across all themes.
 - **File kinds** colour the row's progress fill: video orange, disk image lime, data blue, audio violet, document red, archive yellow, image mint, other neutral. Themes remap them to their own four hues; mono themes use greys; E-ink uses hatching.
 
 ## Type

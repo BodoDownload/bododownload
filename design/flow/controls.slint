@@ -1,6 +1,6 @@
 import { Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius } from "flow.slint";
 import { Flow, Icons, Curves } from "flow.slint";
-import { Session, Transfer } from "state.slint";
+import { Interaction } from "interaction.slint";
 
 export component Label inherits Text {
     font-size: TypeScale.body;
@@ -66,7 +66,7 @@ export component Action inherits Rectangle {
         enabled: root.enabled;
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == " ") {
-                Session.keyboard-action(); root.clicked(); return accept;
+                Interaction.keyboard-action(); root.clicked(); return accept;
             }
             return reject;
         }
@@ -74,25 +74,40 @@ export component Action inherits Rectangle {
     area := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { Flow.keyboard = false; Session.tooltip = ""; root.clicked(); }
+        clicked => { Flow.keyboard = false; Interaction.tooltip = ""; root.clicked(); }
         changed has-hover => {
-            if (!self.has-hover && Session.tooltip == root.tip) { Session.tooltip = ""; }
+            if (!self.has-hover && Interaction.tooltip == root.tip) { Interaction.tooltip = ""; }
         }
     }
     Timer {
-        running: area.has-hover && root.tip != "" && Session.tooltip != root.tip && !Flow.phone;
+        running: area.has-hover && root.tip != "" && Interaction.tooltip != root.tip && !Flow.phone;
         interval: Flow.tooltip-delay;
         triggered => {
-            Session.tip-x = root.absolute-position.x + root.width / 2;
-            Session.tip-y = root.absolute-position.y + root.height + 6px;
-            Session.tooltip = root.tip;
+            Interaction.show-tip(root.tip, root.absolute-position.x + root.width / 2,
+                root.absolute-position.y + root.height);
         }
     }
 }
 
+// The placement determines both the inter-button gap and the outside inset.
+// Consumers cannot accidentally change the gap by hiding a button.
+export enum ActionPlacement { file, toolbar, field, secondary, compact }
+export component ActionGroup inherits HorizontalLayout {
+    in property <ActionPlacement> placement;
+    spacing: placement == ActionPlacement.compact ? Space.tight :
+        placement == ActionPlacement.secondary ? Space.field :
+        placement == ActionPlacement.toolbar ? Space.compact :
+        placement == ActionPlacement.field ? Space.md : Space.sm;
+    padding-right: placement == ActionPlacement.compact ? Space.sm :
+        placement == ActionPlacement.secondary ? Space.xs :
+        placement == ActionPlacement.toolbar ? Space.panel :
+        placement == ActionPlacement.field ? Space.tight : Flow.phone ? Space.compact : Space.field;
+    @children
+}
+
 export component Pill inherits Action {
     icon-size: 0px;
-    width: 112px;
+    width: Size.dialog-secondary;
     base: Flow.fill;
 }
 
@@ -111,7 +126,7 @@ export component Checkable inherits Rectangle {
         enabled: root.enabled;
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == " ") {
-                Session.keyboard-action(); root.change(); return accept;
+                Interaction.keyboard-action(); root.change(); return accept;
             }
             return reject;
         }
@@ -128,10 +143,10 @@ export component FormCheckbox inherits Checkable {
         background: root.on ? Flow.t.chrome : transparent;
         Glyph { source: Icons.check; size: IconSize.inline; colorize: Flow.t.on-chrome;
             opacity: root.on ? 1 : 0;
-            animate opacity { duration: Session.instant ? 0ms : Flow.press; easing: Curves.ease-out; }
+            animate opacity { duration: Interaction.instant ? 0ms : Flow.press; easing: Curves.ease-out; }
         }
     }
-    Label { x: box.width + 11px; width: parent.width - self.x;
+    Label { x: box.width + Space.swatch; width: parent.width - self.x;
         text: root.title; wrap: word-wrap; }
 }
 
@@ -227,102 +242,60 @@ export component Field inherits Rectangle {
     }
 }
 
-// The editable folder is the base until the user chooses an exact path.
-export component DestinationField inherits Field {
-    value <=> Session.destination;
-    hint: "Download folder";
-    edited => { Session.exact-folder = true; }
-}
-
-export component FilenameTip inherits Rectangle {
-    in property <bool> active;
-    in property <string> owner;
-    changed active => { if (!self.active && Session.tooltip == self.owner) { Session.tooltip = ""; } }
-    Timer {
-        running: root.active && !Flow.phone && !Session.dragging && !Session.opened && Session.tooltip != root.owner;
-        interval: Flow.tooltip-delay;
-        triggered => {
-            Session.tip-x = root.absolute-position.x + root.width / 2;
-            Session.tip-y = root.absolute-position.y + root.height + 6px;
-            Session.tooltip = root.owner;
-        }
-    }
-}
-
-export component Tile inherits Rectangle {
-    in property <Transfer> item;
-    in property <string> row-id;
-    in property <string> kind: item.kind;
-    private property <[image]> artwork: Session.artwork(item);
-    private property <bool> has-icon: artwork.length > 0;
-    private property <bool> bare: has-icon && show-check == 0;
-    in property <bool> filled;
-    in property <bool> checked;
-    in property <bool> selecting;
+// Each slot centers its button independently when the field mixes
+// a secondary action with a larger primary action.
+export component FieldAction inherits VerticalLayout {
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    in property <image> icon;
+    in property <string> label;
     callback clicked;
-    height: Flow.phone ? Size.compact : Size.touch; width: self.height;
-    border-radius: Radius.md;
-    border-color: bare ? transparent : Flow.t.ink.with-alpha(0.10); border-width: Size.line;
-    background: bare ? transparent : checked ? Flow.t.chrome : filled ? Flow.t.surface.with-alpha(0.62) : Session.kind-color(kind);
-    property <float> show-check: checked || selecting || (!Flow.phone && hit.has-hover) ? 1 : 0;
-    animate show-check { duration: Flow.press; easing: ease; }
-    Rectangle {
-        opacity: 1 - root.show-check;
-        if root.has-icon: Rectangle {
-            width: Flow.phone ? 32px : Size.action; height: self.width;
-            clip: true; border-radius: Radius.inline;
-            Image { source: root.artwork[0]; width: 100%; height: 100%; image-fit: contain; }
-        }
-        if !root.has-icon: Glyph {
-            source: Session.kind-icon(root.kind); size: IconSize.file;
-            y: (parent.height - self.height) / 2 - (root.item.extension == "" ? 0px : Space.stack);
-        }
-        if root.item.extension != "": Rectangle {
-            width: max(30px, tag.preferred-width + 12px);
-            height: 16px; border-radius: self.height / 2;
-            y: parent.height - self.height + 5px;
-            background: Session.kind-color(root.kind).mix(Flow.t.surface, 0.45);
-            border-color: Flow.t.surface; border-width: Size.outline;
-            tag := Label {
-                text: root.item.extension; font-weight: Weight.badge;
-                font-size: TypeScale.badge; letter-spacing: Tracking.badge; horizontal-alignment: center;
-            }
-        }
+    alignment: center;
+    Action {
+        icon: root.icon; label: root.label; enabled: root.enabled;
+        height: root.primary ? Size.touch : Size.action;
+        icon-size: root.primary ? IconSize.action : IconSize.normal;
+        base: root.primary ? Flow.t.accent : transparent;
+        tint: root.primary ? Flow.t.on-accent : Flow.t.ink;
+        hoverable: !root.primary;
+        clicked => { root.clicked(); }
     }
-    Rectangle {
-        width: 22px; height: 22px; border-radius: Radius.xs; border-width: Size.outline;
-        opacity: root.show-check; border-color: root.checked ? Flow.t.on-chrome : Flow.t.ink;
-        if root.checked: Glyph { source: Icons.check; colorize: Flow.t.on-chrome; size: IconSize.compact; }
+}
+
+// Leading artwork and trailing actions define the editable region. The
+// compact search field has no actions and keeps the default end inset.
+export component IconField inherits Field {
+    in property <image> leading;
+    in property <bool> compact;
+    height: compact ? (Flow.phone ? Size.touch : Size.compact) : (Flow.phone ? Size.bar : Size.row);
+    border-radius: self.height / 2;
+    pad: glyph.x + glyph.width + (compact ? Space.sm : Space.md);
+    trailing: max(Space.field, actions.width + Space.md);
+    glyph := Glyph {
+        x: root.compact ? Space.field : Space.content;
+        source: root.leading; size: root.compact ? IconSize.inline : IconSize.normal;
+        colorize: Flow.t.mute;
     }
-    accessible-role: checkbox;
-    accessible-checked: checked;
-    accessible-label: "Select " + kind;
-    accessible-action-default => { root.clicked(); }
-    hit := TouchArea {
-        property <bool> painted;
-        property <bool> wandered;
-        function paint() {
-            self.painted = true;
-            Session.start-drag(self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y,true,root.row-id);
-        }
-        pointer-event(e) => {
-            if (!Flow.phone || root.row-id == "") { return; }
-            if (e.kind == PointerEventKind.down) {
-                self.painted = false; self.wandered = false;
-                if (root.selecting) { self.paint(); }
-            } else if (e.kind == PointerEventKind.move && self.pressed) {
-                if (abs(self.mouse-y - self.pressed-y) > 8px || abs(self.mouse-x - self.pressed-x) > 8px) { self.wandered = true; }
-                if (self.painted) { Session.drag-to(self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y); }
-            } else if (self.painted && (e.kind == PointerEventKind.cancel || e.kind == PointerEventKind.up)) {
-                Session.end-drag(e.kind == PointerEventKind.cancel);
-            }
-        }
-        clicked => { if (!self.painted && !self.wandered) { root.clicked(); } }
+    actions := ActionGroup {
+        placement: field; width: self.preferred-width; x: parent.width - self.width;
+        height: parent.height;
+        @children
     }
-    Timer {
-        running: Flow.phone && hit.pressed && !hit.painted && !hit.wandered && root.row-id != "";
-        interval: Curves.long-press-ms * 1ms;
-        triggered => { hit.paint(); }
+}
+
+// Both entry points use the same labeled field and optional trailing action.
+// The field takes the space remaining after the button and the gap.
+export component FormLabel inherits Label {
+    font-size: TypeScale.label; font-weight: Weight.strong; color: Flow.t.secondary; x: 0;
+}
+
+export component FormRow inherits Rectangle {
+    in property <string> title;
+    height: controls.y + controls.height;
+    FormLabel { y: 0; width: parent.width; text: root.title; }
+    controls := InputRow {
+        y: Space.panel;
+        @children
     }
 }
 

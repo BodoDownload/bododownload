@@ -1,8 +1,7 @@
-import { Tracking, Space, Size, IconSize, TypeScale, Weight, Face, Radius } from "flow.slint";
-import { Flow, Icons, Outlines, Curves } from "flow.slint";
+import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
+import { Tracking, Face, Radius, Label, Glyph, Action, IconField, Filename } from "@flow";
 import { Session, Transfer } from "state.slint";
-import { FilenameTip, Label, Glyph, Action, Field, Filename } from "controls.slint";
-import { TransferTile, TransferActions } from "transfer-controls.slint";
+import { FilenameTip, TransferTile, TransferActions } from "transfer-controls.slint";
 import { PickerRow, ReadyOrder } from "settings-controls.slint";
 
 component Column inherits Rectangle {
@@ -108,12 +107,11 @@ export component Ready inherits Rectangle {
         text: Session.folder-view == "Private downloads" ? "BodoDownload" :
             Session.folder-view != "" ? (Session.ios ? "Files" : "Downloads") + " / BodoDownload / " + Session.folder-view :
             Session.complete + (Session.complete == 1 ? " file · " : " files · ") + Session.ready-size; }
-    query := Field {
+    query := IconField {
         width: Flow.phone ? parent.width : 240px; x: parent.width - self.width;
-        y: Flow.phone ? 82px : 30px; height: Flow.phone ? Size.touch : Size.compact;
-        border-radius: self.height / 2; pad: Size.search-lead; hint: "Search files"; value <=> Session.query;
+        y: Flow.phone ? 82px : 30px;
+        compact: true; leading: Icons.search; hint: "Search files"; value <=> Session.query;
         edited => { Session.act("filter", ""); }
-        Glyph { x: Space.field; source: Icons.search; size: IconSize.inline; colorize: Flow.t.mute; }
     }
     filters := Flickable {
         y: query.y + query.height + root.section-gap;

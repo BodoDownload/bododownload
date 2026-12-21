@@ -1,6 +1,6 @@
 //! Drive the actual drawer and phone pages using the controls' accessible labels.
 #![cfg(debug_assertions)]
-use bododownload_slint::{App, Flow, Peer, Section, Session, Setting, Transfer};
+use bododownload_slint::{App, Flow, Interaction, Peer, Section, Session, Setting, Transfer};
 use i_slint_backend_testing::{
     mock_elapsed_time, AccessibleRole, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -418,9 +418,9 @@ fn settings_controls_and_back_navigation() {
         s.set_resumable(false);
         settle();
         assert!(
-            s.get_tooltip().is_empty(),
+            app.global::<Interaction>().get_tooltip().is_empty(),
             "stale tooltip: {}",
-            s.get_tooltip()
+            app.global::<Interaction>().get_tooltip()
         );
         assert!(!ElementHandle::find_by_accessible_label(&app, "Resume all")
             .any(|el| el.accessible_role() == Some(AccessibleRole::Button)));

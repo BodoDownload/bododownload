@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// Fails when a component or stylesheet uses a raw colour or easing curve instead of a design token.
-// Values belong in design/tokens.json (or as a role in src/lib/design/base.css). A line that really
-// needs a literal (artwork, a QR code) ends with the comment `design-lint: allow <reason>`.
+// Enforce the Flow library boundary in Slint and design tokens across clients.
+// Only CSS and Svelte literals can opt out with `design-lint: allow <reason>`.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { slintProblems } from './slint.mjs';
 
@@ -26,16 +25,22 @@ function* files(dir) {
 }
 
 const problems = [];
-for (const path of files(join(ROOT, 'crates/slint-app/ui'))) {
-  if (!path.endsWith('.slint')) continue;
-  for (const { line, message } of slintProblems(readFileSync(path, 'utf8'))) {
-    problems.push(`${relative(ROOT, path)}:${line}  ${message}`);
+for (const dir of ['design/flow', 'crates/slint-app/ui']) {
+  const library = dir === 'design/flow';
+  const paths = [...files(join(ROOT, dir))].filter(path => path.endsWith('.slint'));
+  for (const group of Map.groupBy(paths, dirname).values()) {
+    const siblings = new Set(group.map(path => basename(path)));
+    for (const path of group) {
+      for (const { line, message } of slintProblems(readFileSync(path, 'utf8'), { library, siblings })) {
+        problems.push(`${relative(ROOT, path)}:${line}  ${message}`);
+      }
+    }
   }
 }
 for (const path of [...files(join(ROOT, 'src')), ...files(join(ROOT, 'browser/chrome'))]) {
   const rel = relative(ROOT, path).split(sep).join('/');
   if (SKIP.has(rel)) continue;
-  let text = readFileSync(path, 'utf8');
+  const text = readFileSync(path, 'utf8');
   // In Svelte files only the <style> block and style attributes are design; script logic is not.
   const lines = text.split('\n');
   let inScript = false;

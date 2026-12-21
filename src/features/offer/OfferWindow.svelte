@@ -31,7 +31,7 @@
       if (stored === 'auto' || stored === 'light' || stored === 'dark') appearance = stored;
       const limit = Number(localStorage.getItem('bododownload.connections'));
       if (Number.isInteger(limit) && limit >= 1 && limit <= 64) connections = limit;
-    } catch {}
+    } catch { /* Start with defaults if storage is unavailable. */ }
     applyTheme(resolveTheme(id, appearance, matchMedia('(prefers-color-scheme: dark)').matches));
   }
 

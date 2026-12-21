@@ -1,4 +1,4 @@
-import { Flow, Icons } from "flow.slint";
+import { Flow, Icons, Interaction } from "@flow";
 
 export struct Transfer {
     id: string, title: string, tail: string, extension: string, group: string, kind: string, state: string,
@@ -26,15 +26,6 @@ export struct Notice { id: int, message: string, undo: bool, in-panel: bool }
 export global Session {
     pure callback artwork(Transfer) -> [image];
     in-out property <bool> sample;
-    in-out property <bool> swapping: true;
-    in-out property <bool> keyed;
-    in-out property <int> key-press;
-    out property <bool> instant: swapping || (keyed && Flow.keyboard);
-    public function keyboard-action() {
-        Flow.keyboard = true;
-        root.keyed = true;
-        root.key-press += 1;
-    }
     callback check-updates();
     in-out property <string> update-title: "Check for updates";
     in-out property <string> update-status;
@@ -156,7 +147,7 @@ export global Session {
     out property <bool> has-bulk-action: root.bulk-action != "";
     // A removed button receives no hover-exit event. Clear its old tooltip
     // when the queue switches actions or finishes.
-    changed bulk-action => { root.tooltip = ""; }
+    changed bulk-action => { Interaction.tooltip = ""; }
     in-out property <int> active;
     in-out property <int> limit;
     in-out property <float> speed-limit;
@@ -203,7 +194,7 @@ export global Session {
     public function cancel-setting() {
         root.setting = Setting.none;
         root.setting-draft = -1;
-        root.tooltip = "";
+        Interaction.tooltip = "";
     }
     public function choose-number(n: float) {
         let kind = root.setting;
@@ -219,9 +210,6 @@ export global Session {
     in-out property <bool> opened;
     in-out property <bool> delete-files;
     in-out property <int> deleting;
-    in-out property <string> tooltip;
-    in-out property <length> tip-x;
-    in-out property <length> tip-y;
 
     // Keep the anchor in list coordinates while the viewport scrolls.
     in-out property <length> row-origin;
@@ -246,7 +234,7 @@ export global Session {
         root.paint-id = id;
         root.tracking = true;
         root.dragging = id != "";
-        root.tooltip = "";
+        Interaction.tooltip = "";
         root.select-box("begin", 0, 0, add, id);
         if (root.dragging) { root.drag-to(x,y); }
     }
@@ -315,7 +303,7 @@ export global Session {
             root.invite = ""; root.show-code = false; root.code = "";
             root.panel = "Settings";
             root.setting = Setting.devices;
-            root.tooltip = "";
+            Interaction.tooltip = "";
             return;
         }
         root.close-panel();
@@ -324,7 +312,7 @@ export global Session {
         if (root.busy) { return; }
         root.opened = false;
         root.check-link(false);
-        root.tooltip = "";
+        Interaction.tooltip = "";
     }
     public function tab(ready: bool) {
         root.ready = ready;

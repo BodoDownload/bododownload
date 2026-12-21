@@ -71,7 +71,7 @@
     }
     const resume = () => { if (!document.hidden) void check(); };
     void check();
-    const timer = setInterval(check, interval);
+    const timer = setInterval(() => void check(), interval);
     document.addEventListener('visibilitychange', resume);
     return () => {
       mounted = false;

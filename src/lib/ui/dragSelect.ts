@@ -156,7 +156,10 @@ function touchRange(root: HTMLElement, options: () => DragSelectOptions, start: 
     const under = list.find(({ el }) => { const r = el.getBoundingClientRect(); return y >= r.top && y < r.bottom; });
     if (under) last = under.id;
     const next = new Set(before);
-    for (const id of rangeOf(list.map(row => row.id), first, last)) value ? next.add(id) : next.delete(id);
+    for (const id of rangeOf(list.map(row => row.id), first, last)) {
+      if (value) next.add(id);
+      else next.delete(id);
+    }
     options().apply(next);
   };
   const begin = () => {

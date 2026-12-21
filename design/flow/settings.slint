@@ -1,0 +1,223 @@
+import { Flow, Icons, Outlines, Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius } from "flow.slint";
+import { Action, Label, Glyph, InputText } from "controls.slint";
+
+// Inline settings editors share the row height and selection styling.
+// Keep focus indicators inside the row, clear of neighboring dividers.
+export component SettingsInput inherits InputText {
+    font-size: TypeScale.input; font-weight: Weight.strong;
+}
+
+export component SheetContent inherits VerticalLayout {
+    spacing: Space.md;
+    alignment: start;
+}
+
+export component ListRow inherits Rectangle {
+    in property <bool> divider: true;
+    height: Size.choice;
+    @children
+    if divider: Rectangle {
+        x: Space.choice; y: 0; width: parent.width - 2 * self.x;
+        height: Size.line; background: Flow.line;
+    }
+}
+
+export component InlineRow inherits ListRow {
+    // Reserve the full touch target plus clearance for the painted focus state.
+    height: Size.touch + 2 * Space.tight;
+    HorizontalLayout {
+        alignment: start;
+        padding-left: Space.choice; padding-right: Space.choice;
+        padding-top: Space.tight; padding-bottom: Space.tight;
+        spacing: Space.sm;
+        @children
+    }
+}
+
+export component TimeInput inherits Rectangle {
+    in property <string> hint;
+    in property <string> field-label;
+    in property <bool> numeric-keyboard;
+    in-out property <string> value <=> edit.text;
+    callback edited;
+    callback editing-done;
+    callback submitted;
+    public function commit() { edit.clear-focus(); }
+    forward-focus: edit;
+    // Measure the complete placeholder, even while editing a partial time.
+    // An expanding editor would turn unused row width into blank space.
+    width: max(Size.touch, placeholder.preferred-width + 2 * Space.tight);
+    background: edit.has-focus ? Flow.hover : transparent;
+    border-radius: Radius.inline;
+    border-width: edit.has-focus && Flow.keyboard ? Size.focus : 0px;
+    border-color: Flow.t.ink;
+    placeholder := Label {
+        visible: edit.text == "" && edit.preedit-text == "";
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; text: root.hint;
+        font-family: edit.font-family; font-size: edit.font-size; font-weight: edit.font-weight;
+    }
+    edit := SettingsInput {
+        height: parent.height;
+        width: parent.width; horizontal-alignment: center;
+        font-family: Face.tabular;
+        input-type: root.numeric-keyboard ? InputType.number : InputType.text;
+        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+        accessible-label: root.field-label;
+        changed has-focus => {
+            if (self.has-focus) { self.select-all(); }
+            else { root.editing-done(); }
+        }
+        edited => { root.edited(); }
+        accepted => { root.submitted(); }
+    }
+}
+
+export component ChoiceList inherits Rectangle {
+    background: Flow.t.settings-surface;
+    border-radius: Radius.group; clip: true;
+    height: stack.height;
+    stack := VerticalLayout {
+        x: 0; y: 0; width: parent.width; height: self.preferred-height;
+        alignment: start;
+        @children
+    }
+}
+
+export component SettingsGroup inherits Rectangle {
+    in property <string> heading;
+    height: surface.y + surface.height;
+    Label {
+        x: Space.stack; y: 0; height: 18px;
+        text: root.heading; font-size: TypeScale.caption; font-weight: Weight.strong;
+        color: Flow.t.mute; letter-spacing: Tracking.group;
+    }
+    surface := ChoiceList { y: 27px; @children }
+}
+
+// A changing Image.colorize can require a fresh intermediate texture on
+// every animation frame. Draw these Tabler outlines with a live stroke.
+// Slint fits paths inside the stroke, so inset the 24-unit box by half of
+// Tabler's two-unit stroke to keep the original centerline coordinates.
+component SettingGlyph inherits Path {
+    in property <length> size;
+    in property <string> source;
+    width: size; height: size;
+    viewbox-x: 1; viewbox-y: 1; viewbox-width: 22; viewbox-height: 22;
+    stroke-width: size * 2 / 24;
+    stroke-line-cap: round; stroke-line-join: round;
+    commands: source;
+}
+
+export component NavigationRow inherits Rectangle {
+    in property <string> title;
+    in property <string> icon;
+    in property <string> value;
+    in property <bool> divider: true;
+    in property <bool> enabled: true;
+    in property <bool> opens-sheet;
+    in property <bool> expanded;
+    callback clicked();
+    // Several rows can open the same sheet. Restore focus only to its opener.
+    private property <bool> owner;
+    private property <bool> active: owner && expanded;
+    private property <length> arrow-size: IconSize.inline;
+    private property <bool> narrow: self.width < Size.narrow;
+    private property <length> inset: narrow ? Space.compact : Space.field;
+    height: max(Size.row, name.preferred-height + 2 * Space.sm);
+    changed active => {
+        if (!root.active && root.owner) {
+            root.owner = false;
+            header.focus();
+        }
+    }
+    if divider: Rectangle {
+        x: name.x; y: 0; width: parent.width - self.x - root.inset;
+        height: Size.line; background: Flow.line;
+    }
+    header := Action {
+        width: parent.width; height: parent.height;
+        label: root.title; tip: ""; icon-size: 0px; border-radius: Radius.focus;
+        accessible-description: root.value;
+        accessible-expandable: root.opens-sheet; accessible-expanded: root.active;
+        enabled: root.enabled;
+        opacity: 1;
+        clicked => {
+            if (root.opens-sheet) { root.owner = true; }
+            root.clicked();
+        }
+    }
+    glyph := SettingGlyph {
+        x: root.inset; size: root.narrow ? IconSize.compact : IconSize.setting;
+        source: root.icon; stroke: Flow.t.secondary;
+    }
+    name := Label {
+        x: glyph.x + glyph.width + (root.narrow ? Space.sm : Space.md);
+        width: summary.x - self.x - Space.sm; height: parent.height;
+        text: root.title; font-size: root.narrow ? TypeScale.compact : TypeScale.choice;
+        font-weight: Weight.strong; wrap: word-wrap;
+    }
+    summary := Label {
+        // A changing value can be wider than the label's previous text metric.
+        // Give it the unused space after the title before considering elision.
+        private property <length> edge: root.width - root.inset -
+            (root.opens-sheet ? root.arrow-size + (root.narrow ? 5px : 10px) : 0px);
+        x: edge - self.width;
+        width: min(root.width * 0.42, max(self.preferred-width, edge - name.x - name.preferred-width - Space.sm));
+        height: parent.height;
+        text: root.value; color: Flow.t.secondary;
+        horizontal-alignment: right; font-size: root.narrow ? TypeScale.meta : TypeScale.compact;
+    }
+    if root.opens-sheet: SettingGlyph {
+        x: root.width - root.inset - self.width;
+        source: Outlines.chevron-down; size: root.arrow-size; stroke: Flow.t.mute;
+    }
+}
+
+export component ChoiceMark inherits Rectangle {
+    in property <bool> selected;
+    width: Size.mark; height: self.width; border-radius: self.width / 2;
+    background: selected ? Flow.t.accent : transparent;
+    border-width: selected ? 0px : Size.outline; border-color: Flow.t.ink.with-alpha(0.26);
+    if selected: Glyph { source: Icons.check; colorize: Flow.t.on-accent; size: IconSize.small; }
+}
+
+export component ChoiceRow inherits ListRow {
+    in property <bool> selected;
+    out property <length> content-end: mark.x - Space.md;
+    @children
+    mark := ChoiceMark { x: parent.width - Space.choice - self.width; selected: root.selected; }
+}
+
+export component Choice inherits ChoiceRow {
+    in property <string> detail;
+    in property <string> title;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <bool> multiline;
+    height: multiline ? max(Size.choice, caption.preferred-height + Space.content) : Size.choice;
+    callback picked;
+    Action {
+        width: parent.width; height: parent.height; border-radius: Radius.inline;
+        label: root.title; accessible-description: root.detail; tip: ""; icon-size: 0px;
+        accessible-checkable: true; accessible-checked: root.selected;
+        enabled: root.enabled;
+        clicked => { root.picked(); }
+        if root.icon.width > 0: Glyph { x: Space.choice; source: root.icon; size: IconSize.inline; }
+        caption := Label {
+            x: Space.choice + (root.icon.width > 0 ? 27px : 0px);
+            width: root.detail == "" ? root.content-end - self.x : min(self.preferred-width, root.content-end - self.x);
+            wrap: root.multiline ? word-wrap : no-wrap;
+            text: root.title; font-size: TypeScale.choice; font-weight: root.selected ? Weight.strong : Weight.medium;
+        }
+        if root.detail != "": Label {
+            x: caption.x + caption.width + Space.sm + Space.tight;
+            width: max(0px, root.content-end - self.x);
+            text: root.detail; font-size: caption.font-size; font-weight: caption.font-weight;
+        }
+    }
+}
+
+export component Hint inherits Label {
+    font-size: TypeScale.label; wrap: word-wrap; color: Flow.t.secondary;
+}

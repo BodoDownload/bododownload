@@ -1,8 +1,6 @@
-import { Space, Size, TypeScale, Weight, Radius, Paint } from "flow.slint";
-import { Motion } from "motion.slint";
-import { Flow, Curves } from "flow.slint";
+import { Flow, Curves, Space, Size, TypeScale, Weight, Paint, Radius, Label } from "@flow";
+import { Pill, Motion } from "@flow";
 import { Session } from "state.slint";
-import { Label, Pill } from "controls.slint";
 
 export component UpdatePrompt inherits Rectangle {
     private property <string> version: Session.release-version;

@@ -1,12 +1,12 @@
-import { Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius, Paint } from "flow.slint";
-import { ContentScroll, Motion, Reveal } from "motion.slint";
-import { Flow, Icons, Outlines, Curves } from "flow.slint";
+import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
+import { Tracking, Paint, Face, Radius, Label, Action, ActionGroup, Pill, FormCheckbox, Field } from "@flow";
+import { FormLabel, FormRow, Filename, Motion, Reveal, ContentScroll, DialogActions } from "@flow";
 import { Session, Setting } from "state.slint";
-import { Action, Label, Field, Pill, Tile, Filename, FormCheckbox } from "controls.slint";
+import { Tile } from "transfer-controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
 import { SettingsStyle, PickerRow } from "settings-controls.slint";
 import { PairDevice, RemovePeer } from "devices.slint";
-import { FormLabel, FormRow, DestinationRow, FilePreview, OptionsToggle, DownloadOptions } from "download-form.slint";
+import { DestinationRow, FilePreview, OptionsToggle, DownloadOptions } from "download-form.slint";
 
 struct LinkSummary { name: string, kind: string, note: string }
 
@@ -79,14 +79,13 @@ component NewDownload inherits Rectangle {
         y: more.y + more.height + Space.md; expanded: !root.refresh && root.expanded; extent: fields.height + 20px;
         fields := DownloadOptions { y: 0; submitted => { Session.submit(); } }
     }
-    if !Flow.phone: Pill { x: 0; y: submit.y; height: submit.height; caption: "Cancel"; clicked => { Session.dismiss(); } }
-    submit := Pill {
+    submit := DialogActions {
         y: root.refresh ? 96px : options.y + options.height + Space.md;
-        width: Flow.phone ? parent.width : Session.target == "" ? 176px : parent.width - 124px; x: parent.width - self.width;
-        height: Flow.phone ? Size.bar : Size.touch; base: Flow.t.chrome; tint: Flow.t.on-chrome;
-        hoverable: false; caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(root.link) ? "Review links" : "Start download";
+        primary-only: Flow.phone; stretch-primary: Session.target != "";
+        caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(root.link) ? "Review links" : "Start download";
         enabled: !Session.busy;
-        clicked => { Session.submit(); }
+        canceled => { Session.dismiss(); }
+        accepted => { Session.submit(); }
     }
 }
 
@@ -128,7 +127,9 @@ component Details inherits Rectangle {
     actions := Rectangle {
         y: Session.detail.state == "Failed" ? 108px : 66px; height: Size.touch;
         Pill {
-            x: 0; width: root.completed ? min(144px,parent.width - 150px) : min(166px, parent.width - 110px); height: Size.touch;
+            x: 0; height: Size.touch;
+            width: min(root.completed ? 144px : 166px,
+                max(0px, other-actions.x - (root.completed ? Space.compact : Space.xl)));
             caption: root.completed ? "Open" :
                 Session.detail.expired ? "Use a fresh link" : Session.detail.state == "Failed" ? "Retry" :
                 root.stopped ? "Resume" : "Pause";
@@ -137,12 +138,15 @@ component Details inherits Rectangle {
             clicked => { Session.act(root.completed ? "open" : Session.detail.expired ? "fresh" :
                 root.stopped ? "resume" : "pause", Session.detail.id); }
         }
-        if root.completed: Action { x: parent.width - 140px; icon: Icons.folder; label: "Show in folder"; base: Flow.fill;
-            clicked => { Session.act("reveal",Session.detail.id); } }
-        Action { x: parent.width - 90px; icon: Icons.copy; label: "Copy link"; base: Flow.fill;
-            clicked => { Session.act("copy",Session.detail.id); } }
-        Action { x: parent.width - 40px; icon: Icons.trash; label: "Delete"; tint: Flow.t.danger-ink; base: Flow.t.tint;
-            clicked => { Session.act("delete",Session.detail.id); } }
+        other-actions := ActionGroup {
+            placement: secondary; x: parent.width - self.width; width: self.preferred-width; height: Size.action;
+            if root.completed: Action { icon: Icons.folder; label: "Show in folder"; base: Flow.fill;
+                clicked => { Session.act("reveal",Session.detail.id); } }
+            Action { icon: Icons.copy; label: "Copy link"; base: Flow.fill;
+                clicked => { Session.act("copy",Session.detail.id); } }
+            Action { icon: Icons.trash; label: "Delete"; tint: Flow.t.danger-ink; base: Flow.t.tint;
+                clicked => { Session.act("delete",Session.detail.id); } }
+        }
     }
     private property <bool> can-continue: Session.detail.state == "Paused" && Session.detail.has-bytes && Session.targets.length > 0;
     if can-continue: PickerRow {
@@ -193,7 +197,7 @@ component Details inherits Rectangle {
 }
 
 component Confirm inherits Rectangle {
-    height: 158px;
+    height: actions.y + actions.height + Space.hair;
     if Session.deleting == 1: Filename {
         x: 0; y: 0; width: parent.width; stem: Session.detail.title; tail: Session.detail.tail;
     }
@@ -202,11 +206,12 @@ component Confirm inherits Rectangle {
     FormCheckbox { y: 38px; x: 0; width: parent.width;
         title: "Also delete the files"; on: Session.delete-files;
         change => { Session.delete-files = !Session.delete-files; } }
-    private property <length> action-width: min(112px, (self.width - 12px) / 2);
-    Pill { y: 112px; x: 0; width: root.action-width; caption: "Cancel"; height: Size.touch; clicked => { Session.dismiss(); } }
-    Pill { y: 112px; x: parent.width - self.width; width: root.action-width; height: Size.touch; tint: Flow.t.danger-ink;
+    actions := DialogActions {
+        y: 112px; destructive: true;
         caption: !Session.delete-files ? "Remove" : Session.deleting == 1 ? "Delete file" : "Delete files";
-        base: Flow.t.tint; clicked => { Session.act("confirm", ""); } }
+        canceled => { Session.dismiss(); }
+        accepted => { Session.act("confirm", ""); }
+    }
 }
 
 export component Panels inherits Rectangle {
@@ -253,15 +258,16 @@ export component Panels inherits Rectangle {
         TouchArea {}
         navigation := Action {
             enabled: Session.setting == Setting.none; opacity: 1;
-            x: root.page ? panel.pad : parent.width - 54px; y: root.page ? Space.md : Space.content;
+            x: root.page ? panel.pad : parent.width - self.width - Space.content; y: root.page ? Space.md : Space.content;
             height: root.page ? Size.touch : Size.action; base: Flow.fill;
             label: root.page ? "Back" : "Close"; icon: root.page ? Icons.back : Icons.close;
             clicked => { Session.dismiss(); }
         }
         Label {
-            x: root.page ? 70px : panel.pad;
+            x: root.page ? navigation.x + navigation.width + Space.compact : panel.pad;
             y: (root.page ? 34px : 36px) - self.height / 2;
-            height: max(Size.tile, self.preferred-height); width: parent.width - self.x - (root.page ? panel.pad : 62px);
+            height: max(Size.tile, self.preferred-height);
+            width: max(0px, (root.page ? parent.width - panel.pad : navigation.x - Space.sm) - self.x);
             wrap: Session.panel == "Delete downloads?" ? word-wrap : no-wrap;
             text: Session.panel != "Delete downloads?" ? Session.panel :
                 Session.delete-files ? (Session.deleting == 1 ? "Delete file?" : "Delete files?") :

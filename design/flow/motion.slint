@@ -1,5 +1,5 @@
 import { Flow, Curves } from "flow.slint";
-import { Session } from "state.slint";
+import { Interaction } from "interaction.slint";
 
 // Use the drawer curve to enter. Replaying its fast start when closing
 // sends most of the surface off screen before the eye can follow it.
@@ -11,13 +11,14 @@ export global Motion {
         return Flow.reduced ? Flow.fade : normal;
     }
     public pure function duration(normal: duration) -> duration {
-        return Session.instant ? 0ms : root.feedback-duration(normal);
+        return Interaction.instant ? 0ms : root.feedback-duration(normal);
     }
 }
 
 // The backdrop and surface follow one timeline, including the remaining
 // distance after a drag. Keep the content mounted until the exit finishes.
 export component SheetLayer inherits Rectangle {
+    callback dismissed;
     in property <bool> showing;
     in property <bool> popover;
     in property <bool> dragging;
@@ -39,7 +40,7 @@ export component SheetLayer inherits Rectangle {
     Rectangle {
         background: root.scrim;
         opacity: root.progress * clamp(1 - root.offset / max(1px, root.sheet-height), 0, 1);
-        TouchArea { enabled: root.showing; clicked => { Session.dismiss(); } }
+        TouchArea { enabled: root.showing; clicked => { root.dismissed(); } }
     }
     @children
     if !showing: TouchArea {}
@@ -67,7 +68,7 @@ export component Reveal inherits Rectangle {
     in property <bool> fade: true;
     height: expanded ? extent : 0px;
     animate height {
-        enabled: !Session.instant && !Flow.reduced;
+        enabled: !Interaction.instant && !Flow.reduced;
         duration: Flow.row-enter; easing: Curves.ease-out;
     }
     clip: true;

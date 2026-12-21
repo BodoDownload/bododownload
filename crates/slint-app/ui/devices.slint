@@ -1,9 +1,8 @@
-import { Space, Size, IconSize, TypeScale, Tracking, Weight, Radius, Paint } from "flow.slint";
-import { Reveal } from "motion.slint";
-import { Flow, Icons, Curves } from "flow.slint";
-import { SettingsStyle, SheetContent, ChoiceList, Choice, Hint } from "settings-controls.slint";
+import { Flow, Icons, Curves, Space, Size, IconSize, TypeScale, Weight, Tracking } from "@flow";
+import { Paint, Radius, Label, Glyph, Action, Pill, Checkable, InputRow, Field } from "@flow";
+import { SheetContent, ChoiceList, Choice, Hint, Reveal, DialogActions } from "@flow";
+import { SettingsStyle } from "settings-controls.slint";
 import { Session } from "state.slint";
-import { Label, Action, Pill, Glyph, Field, InputRow, Checkable } from "controls.slint";
 
 component Toggle inherits Checkable {
     in property <string> note;
@@ -72,18 +71,20 @@ export component Devices inherits SheetContent {
         Glyph { x: 0; y: Space.xs; source: Icons.folder; }
         Label { x: 28px; y: Space.xs; text: Session.receive-folder == Session.default-dir ? "Save received files by type" : "Save received files to"; font-weight: Weight.strong; width: parent.width - 76px; }
         Label { x: 28px; y: 26px; text: Session.receive-folder; width: parent.width - 76px; font-size: TypeScale.label; color: Flow.t.mute; }
-        Action { x: parent.width - 40px; base: Flow.fill; icon: Icons.folder; label: "Choose folder";
+        Action { x: parent.width - self.width - Space.xs; base: Flow.fill; icon: Icons.folder; label: "Choose folder";
             clicked => { Session.network("folder",""); } }
     }
 }
 
 export component RemovePeer inherits Rectangle {
-    height: 116px;
+    height: actions.y + actions.height + Space.sm;
     Label { x: 0; y: 0; width: parent.width; height: Size.bar; wrap: word-wrap;
         text: "Remove " + Session.removing-peer.name + " from paired devices?"; }
-    Pill { x: 0; y: 72px; caption: "Cancel"; clicked => { Session.dismiss(); } }
-    Pill { x: parent.width - self.width; y: 72px; caption: "Remove"; tint: Flow.t.danger-ink; base: Flow.t.tint;
-        clicked => { Session.network("remove",Session.removing-peer.id); Session.dismiss(); } }
+    actions := DialogActions {
+        y: 72px; compact: true; destructive: true; caption: "Remove";
+        canceled => { Session.dismiss(); }
+        accepted => { Session.network("remove",Session.removing-peer.id); Session.dismiss(); }
+    }
 }
 
 export component PairDevice inherits VerticalLayout {
@@ -167,7 +168,7 @@ export component SentJobs inherits Reveal {
         Glyph { x: Space.lg; source: Icons.laptop; }
         Label { x: 52px; y: 13px; text: item.title; width: parent.width - 104px; font-weight: Weight.strong; }
         Label { x: 52px; y: 36px; text: item.note; width: parent.width - 104px; font-size: TypeScale.caption; color: Flow.t.secondary; }
-        Action { x: parent.width - 46px; label: "Dismiss"; icon: Icons.close; clicked => { Session.network("hide",item.id); } }
+        Action { x: parent.width - self.width - Space.compact; label: "Dismiss"; icon: Icons.close; clicked => { Session.network("hide",item.id); } }
     }
     Timer { running: Session.track-sent && !Session.polling; interval: 2000ms; triggered => { Session.network("poll",""); } }
 }

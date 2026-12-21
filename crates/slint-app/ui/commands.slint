@@ -1,10 +1,9 @@
-import { Space, Size, IconSize, TypeScale, Weight, Radius, Paint } from "flow.slint";
-import { SheetLayer } from "motion.slint";
-import { Flow, Icons, Curves } from "flow.slint";
+import { Flow, Icons, Curves, Space, Size, IconSize, TypeScale, Weight, Paint } from "@flow";
+import { Radius, Interaction, Label, Glyph, SheetHandle, SheetLayer } from "@flow";
 import { Session } from "state.slint";
-import { Glyph, Label, SheetHandle } from "controls.slint";
 
 export component Commands inherits SheetLayer {
+    dismissed => { Session.dismiss(); }
     showing: Session.opened && Session.panel == "Actions";
     private property <bool> bulk: !Flow.phone && Session.chosen > 1 && Session.detail.selected;
     // Acting on a selection can clear it while the menu is still visible.
@@ -27,7 +26,7 @@ export component Commands inherits SheetLayer {
     keys := FocusScope {
         key-pressed(e) => {
             if (!root.showing || Session.release-modal) { return reject; }
-            Session.keyboard-action();
+            Interaction.keyboard-action();
             if (e.text == Key.Escape) { Session.dismiss(); }
             else if (!Flow.phone && !Session.mobile-storage &&
                      (e.text == Key.Delete || e.text == Key.Backspace)) {

@@ -10,7 +10,7 @@ The IDM workflow reference is its single main list, a prominent way to add a URL
 
 ## Visual system
 
-The full spec lives in [design/README.md](../design/README.md), with every value and the 19 themes in [design/tokens.json](../design/tokens.json). The installed apps share the Slint controls in `crates/slint-app/ui`. The browser preview uses `src/lib/ui` and has a gallery at `/gallery.html` in `pnpm dev`.
+The full spec lives in [design/README.md](../design/README.md), with shared tokens and the 19 themes in [design/tokens.json](../design/tokens.json). Installed screens in `crates/slint-app/ui` consume the [native Flow library](../design/flow/index.slint) through `@flow`. The browser preview uses `src/lib/ui` and has a gallery at `/gallery.html` in `pnpm dev`.
 
 | Role | Direction |
 | --- | --- |
@@ -26,7 +26,7 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 
 ### Motion in the installed apps
 
-- Use [the shared motion components](../crates/slint-app/ui/motion.slint) for sheets, bottom bars, expanding sections and scroll bounds. Commit a selection immediately. Keep the outgoing content and its dimensions intact through the last visible frame. A drag follows the pointer in window coordinates.
+- Use [the shared motion components](../design/flow/motion.slint) for sheets, bottom bars, expanding sections and scroll bounds. Commit a selection immediately. Keep the outgoing content and its dimensions intact through the last visible frame. A drag follows the pointer in window coordinates.
 - Give each moving distance one owner. An expanding section controls its height and clips its content. Rows below it animate only their positions within the list. Keep the current scroll position whenever it still fits.
 - Use [the Slint model helpers](../crates/slint-app/src/models.rs) for recurring data refreshes. Match rows by stable identity, so progress updates preserve focus and running animations.
 - Sample intermediate frames with the Slint testing backend. [Settings](../crates/slint-app/tests/settings.rs) covers selection and reduced motion. [Transitions](../crates/slint-app/tests/transitions.rs) checks the selection bar, Undo and queue geometry. Run both with `cargo test --locked --manifest-path crates/slint-app/Cargo.toml --features production`.

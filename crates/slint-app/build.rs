@@ -109,7 +109,12 @@ fn main() {
         status.success(),
         "See crates/slint-app/README.md for resource prerequisites"
     );
-    let config = slint_build::CompilerConfiguration::new().with_include_paths(vec![out]);
+    // Register a file so that @flow has a single public entry point.
+    let flow = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../design/flow/index.slint");
+    let config = slint_build::CompilerConfiguration::new()
+        .with_include_paths(vec![out])
+        .with_library_paths([("flow".into(), flow)].into());
     // Let interaction tests find controls by their accessible labels.
     #[cfg(debug_assertions)]
     let config = config.with_debug_info(true);

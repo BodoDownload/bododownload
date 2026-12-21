@@ -7,13 +7,12 @@
   import { MAX_ACTIVE, type EngineSettings } from '$lib/api/downloads';
   import { browserConnector, openExtensionPage, type BrowserConnector } from '$lib/api/browser';
 
-  let { nativeQueue = $bindable(), themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, native, desktop, engine, onMaxActive, onSpeedLimit, onError }: {
+  let { nativeQueue = $bindable(), themeId = $bindable(), appearance = $bindable(), connections = $bindable(), shownThemeId, desktop, engine, onMaxActive, onSpeedLimit, onError }: {
     nativeQueue?: boolean;
     themeId: string;
     appearance: Appearance;
     connections: number;
     shownThemeId: string;
-    native: boolean;
     /** Show what only the desktop app has, such as the browser extension. */
     desktop: boolean;
     engine?: EngineSettings;
@@ -124,7 +123,7 @@
   {/snippet}
   <div class="picker" class:animated={toggled} class:resizing bind:this={picker}>
   {#if allThemes}
-    {#each GROUPS as [group, label], index}
+    {#each GROUPS as [group, label], index (group)}
       <span class="swatch-group" style:--i={ORDER.findIndex(id => THEMES.find(theme => theme.id === id)?.group === group)} aria-hidden="true">{label}</span>
       <div role="radiogroup" aria-label={label + ' themes'} class="swatches">
         {#each THEMES.filter(theme => theme.group === group) as theme (theme.id)}{@render swatch(theme, ORDER.indexOf(theme.id))}{/each}

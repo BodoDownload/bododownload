@@ -27,7 +27,7 @@
   import SwipeRow from '$features/downloads/SwipeRow.svelte';
   import { dragSelect } from '$lib/ui/dragSelect';
   import {
-    IconAlert, IconCancel, IconCheck, IconCircleCheck, IconClock, IconCopy, IconDots, IconDown, IconFolder,
+    IconAlert, IconCheck, IconCircleCheck, IconClock, IconCopy, IconDots, IconDown, IconFolder,
     IconGauge, IconInfo, IconLink, IconList, IconPause, IconPlay, IconRetry, IconSave,
     IconSelectAll, IconSettings, IconStack, IconTrash, IconToFront, IconToBack, IconHold, IconLaptop,
   } from '$lib/icons';
@@ -159,7 +159,7 @@
       localStorage.setItem('bododownload.themeId', values[0]);
       localStorage.setItem('bododownload.appearance', values[1]);
       localStorage.setItem('bododownload.connections', values[2]);
-    } catch {}
+    } catch { /* Keep the current preferences in memory when storage is unavailable. */ }
   });
 
   // ───────── Derived lists
@@ -380,7 +380,7 @@
     else if (addOpen) addDialog?.dismissFromBack();
     else if (sheetItem) sheetItem = undefined;
     else if (detailsId) detailsId = '';
-    else if (settingsOpen && devicesPanel?.dismiss()) {}
+    else if (settingsOpen && devicesPanel?.dismiss()) return true;
     else if (settingsOpen) settingsOpen = false;
     else if (selecting) clearSelection();
     else if (tab !== 'all') tab = 'all';
@@ -423,7 +423,7 @@
       deleteFiles = localStorage.getItem('bododownload.deleteFiles') === '1';
       const storedLimit = Number(localStorage.getItem('bododownload.connections'));
       if (Number.isInteger(storedLimit) && storedLimit >= 1 && storedLimit <= 64) connections = storedLimit;
-    } catch {}
+    } catch { /* Start with defaults if storage is unavailable. */ }
     prefsReady = true;
     void getSettings().then(value => { engineSettings = value; }, error => console.warn('Could not read queue settings', error));
     const media = matchMedia('(prefers-color-scheme: dark)');
@@ -563,7 +563,7 @@
     const targets = cancelTargets;
     clearSelection();
     if (removal) await commitRemoval();
-    try { localStorage.setItem('bododownload.deleteFiles', deleteFiles ? '1' : '0'); } catch {}
+    try { localStorage.setItem('bododownload.deleteFiles', deleteFiles ? '1' : '0'); } catch { /* The choice still applies this time. */ }
     const running = targets.filter(item => pausableStates.has(item.state));
     await Promise.all(running.map(item => runCommand('pause', item, true)));
     const ids = targets.map(item => item.id);
@@ -593,7 +593,7 @@
         return await run();
       } catch (error) {
         if (attempt >= 40 || !/finished stopping|while it is (Pausing|Finalizing)/.test(String(error))) throw error;
-        await new Promise(resolve => setTimeout(resolve, 200));
+        await new Promise(resolve => { setTimeout(resolve, 200); });
       }
     }
   }
@@ -652,7 +652,7 @@
     try {
       const url = new URL(value.trim());
       if ((url.protocol === 'https:' || url.protocol === 'http:') && url.hostname && !url.username && !url.password) return url;
-    } catch {}
+    } catch { return undefined; }
   }
 
   async function quickAdd(value = pasteValue, key: string = crypto.randomUUID()) {
@@ -1084,7 +1084,7 @@
 
 {#if settingsOpen}
   <Panel title="Settings" page={mobile} onClose={() => (settingsOpen = false)}>
-    <Settings bind:nativeQueue bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} {native} desktop={platform === 'desktop' || platform === 'preview'} onError={message => notify(message, 'error')} engine={engineSettings}
+    <Settings bind:nativeQueue bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} desktop={platform === 'desktop' || platform === 'preview'} onError={message => notify(message, 'error')} engine={engineSettings}
       onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} />
     <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />
   </Panel>

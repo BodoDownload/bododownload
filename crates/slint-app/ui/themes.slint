@@ -1,7 +1,6 @@
-import { Space, Size, TypeScale, Radius, Paint } from "flow.slint";
-import { Flow, Icons, Curves } from "flow.slint";
+import { Flow, Icons, Curves, Space, Size, TypeScale, Paint, Radius, Interaction } from "@flow";
+import { Label, Glyph } from "@flow";
 import { Session, Setting } from "state.slint";
-import { Label, Glyph } from "controls.slint";
 
 export component ThemePicker inherits Rectangle {
     // Reserve the selection ring on all four sides inside the scroll viewport.
@@ -40,7 +39,7 @@ export component ThemePicker inherits Rectangle {
         focus := FocusScope {
             key-pressed(e) => {
                 if (e.text == Key.Return || e.text == " ") {
-                    Session.keyboard-action(); parent.choose(); return accept;
+                    Interaction.keyboard-action(); parent.choose(); return accept;
                 }
                 return reject;
             }

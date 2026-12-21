@@ -61,7 +61,7 @@
   </p>
   {#if cells.length}
     <div class="byte-grid" role="img" aria-label={percent + '% of the file received, mapped by byte offset'}>
-      {#each cells as cell}<span class={cell}></span>{/each}
+      {#each cells as cell, index (index)}<span class={cell}></span>{/each}
     </div>
     <div class="legend" aria-hidden="true">
       <span><i class="received"></i>Received</span>

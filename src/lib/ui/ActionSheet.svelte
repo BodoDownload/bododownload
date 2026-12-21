@@ -97,8 +97,7 @@
 </script>
 
 <div class="scrim" role="presentation" bind:this={scrim} onclick={onClose} transition:dim|global></div>
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_interactive_supports_focus -->
-<div class="sheet" role="dialog" aria-label={title} bind:this={sheet} onpointerdown={down} transition:slide|global>
+<div class="sheet" role="dialog" tabindex="-1" aria-label={title} bind:this={sheet} onpointerdown={down} transition:slide|global>
   <span class="grab"></span>
   <p class="title">{title}</p>
   <div class="actions">{@render children()}</div>

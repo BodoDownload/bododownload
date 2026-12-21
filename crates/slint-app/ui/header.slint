@@ -1,8 +1,6 @@
-import { Space, Size, IconSize, TypeScale, Weight, Face, Radius } from "flow.slint";
-import { Reveal } from "motion.slint";
-import { Flow, Icons, Curves } from "flow.slint";
+import { Flow, Icons, Space, Size, IconSize, TypeScale, Weight, Face, Radius } from "@flow";
+import { Label, Glyph, Action, ActionGroup, IconField, FieldAction, Reveal } from "@flow";
 import { Session } from "state.slint";
-import { Label, Glyph, Action, Field } from "controls.slint";
 
 export component BrandIcon inherits Image {
     image-fit: contain; width: self.height;
@@ -49,7 +47,7 @@ export component Tabs inherits Rectangle {
         clicked => { Session.tab(ready); }
     }
     if Flow.phone: Action {
-        x: parent.width - 55px; height: Size.large; icon: Icons.settings; icon-size: IconSize.action;
+        x: parent.width - self.width - (parent.height - self.height) / 2; height: Size.large; icon: Icons.settings; icon-size: IconSize.action;
         tint: Flow.t.on-chrome.with-alpha(0.58); label: "Settings";
         clicked => { Session.show("Settings"); }
     }
@@ -69,9 +67,10 @@ export component TopBar inherits Rectangle {
     backdrop-blur: scrolled ? 14px : 0px;
     TouchArea { }
     Tabs { x: Space.panel; fill: root.fill; }
-    HorizontalLayout {
+    ActionGroup {
+        placement: toolbar;
         height: Size.action; y: (parent.height - self.height) / 2;
-        alignment: end; spacing: Space.compact; padding-right: Space.panel;
+        alignment: end;
         if Session.sample: Rectangle {
             width: tag.preferred-width + 2 * Space.compact;
             Rectangle {
@@ -185,17 +184,13 @@ export component Hero inherits Rectangle {
     }
 }
 
-export component Paste inherits Field {
+export component Paste inherits IconField {
     backdrop-blur: Flow.theme.glass;
-    height: Flow.phone ? Size.bar : Size.row; border-radius: self.height / 2;
     value <=> Session.link;
-    hint: "Paste links"; pad: Space.block; trailing: Size.link-actions;
+    hint: "Paste links"; leading: Icons.link;
     submitted => { Session.quick-add(); }
-    Glyph { x: Space.content; source: Icons.link; colorize: Flow.t.mute; }
-    Action { x: parent.width - 98px; icon: Icons.dots; label: "More download options";
+    FieldAction { icon: Icons.dots; label: "More download options";
         clicked => { Session.options(); } }
-    Action { x: parent.width - 50px; height: Size.touch; icon-size: IconSize.action;
-        icon: Icons.down; label: "Download"; enabled: root.has-text && !Session.busy;
-        base: Flow.t.accent; tint: Flow.t.on-accent; hoverable: false;
+    FieldAction { primary: true; icon: Icons.down; label: "Download"; enabled: root.has-text && !Session.busy;
         clicked => { Session.quick-add(); } }
 }

@@ -1,8 +1,7 @@
-import { Size, TypeScale, Weight } from "flow.slint";
-import { Flow, Icons } from "flow.slint";
+import { Flow, Icons, Size, TypeScale, Weight, Label, Glyph, Action, Pill } from "@flow";
+import { SheetContent, ListRow, InlineRow, TimeInput, ChoiceList, ChoiceRow, Choice, Hint } from "@flow";
 import { Session } from "state.slint";
-import { Action, Label, Pill, Glyph } from "controls.slint";
-import { SettingsStyle, TimeInput, InlineRow, ListRow, SheetContent, ChoiceList, Choice, ChoiceRow, Hint } from "settings-controls.slint";
+import { SettingsStyle } from "settings-controls.slint";
 
 component Confirm inherits Pill {
     height: Size.confirm;
@@ -33,12 +32,12 @@ export component Schedule inherits SheetContent {
             picked => { root.change("22:00","07:00"); } }
         time-row := InlineRow {
             from-label := Label { text: "From"; color: Flow.t.secondary; font-size: TypeScale.control; horizontal-stretch: 0; }
-            start := TimeInput { hint: "22:00"; value: Session.hours-start; field-label: "Start time";
+            start := TimeInput { numeric-keyboard: Session.mobile-storage; hint: "22:00"; value: Session.hours-start; field-label: "Start time";
                 edited => { root.edit(); }
                 editing-done => { if (root.valid) { self.value = Session.hours-start; } }
                 submitted => { end.focus(); } }
             to-label := Label { text: "to"; color: Flow.t.secondary; font-size: TypeScale.control; horizontal-stretch: 0; }
-            end := TimeInput { hint: "07:00"; value: Session.hours-end; field-label: "End time";
+            end := TimeInput { numeric-keyboard: Session.mobile-storage; hint: "07:00"; value: Session.hours-end; field-label: "End time";
                 edited => { root.edit(); }
                 editing-done => { if (root.valid) { self.value = Session.hours-end; start.value = Session.hours-start; } }
                 submitted => { end.commit(); } }

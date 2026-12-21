@@ -111,7 +111,7 @@ export async function forgetDevice(deviceId: string): Promise<boolean> {
 export async function deviceSpace(deviceId: string): Promise<Space> {
   if (native) return invoke('lan_device_space', { deviceId });
   const device = previewDevices.find(item => item.id === deviceId);
-  if (!device) throw { code: 'unavailable', message: 'The paired device is unavailable.' };
+  if (!device) throw Object.assign(new Error('The paired device is unavailable.'), { code: 'unavailable' });
   const availableBytes = mobileDevice(device.deviceName) ? 63e9 : 410e9;
   return { deviceName: device.deviceName, freeBytes: availableBytes + 2 * 1024 ** 3, availableBytes, reserveBytes: 2 * 1024 ** 3 };
 }
@@ -141,10 +141,17 @@ export async function remoteDownload(deviceId: string, downloadId: string): Prom
 
 const SENT_KEY = 'bodo.sent';
 
+function isSent(value: unknown): value is Sent {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Record<string, unknown>;
+  return ['deviceId', 'deviceName', 'requestId', 'downloadId', 'fileName']
+    .every(key => typeof entry[key] === 'string');
+}
+
 export function loadSent(): Sent[] {
   try {
-    const value = JSON.parse(localStorage.getItem(SENT_KEY) ?? '[]');
-    if (Array.isArray(value)) return value;
+    const value: unknown = JSON.parse(localStorage.getItem(SENT_KEY) ?? '[]');
+    if (Array.isArray(value)) return value.filter(isSent);
   } catch {
     // A broken entry only loses the list of sent downloads, never the downloads.
   }

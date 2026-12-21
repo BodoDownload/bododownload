@@ -3,7 +3,7 @@ description: Check the frontend and Rust workspace before packaging on the same 
 runs:
   using: composite
   steps:
-    - name: Check frontend types
+    - name: Check Flow, ESLint, design rule tests and Svelte types
       if: runner.os == 'Linux'
       shell: bash
       run: pnpm run check

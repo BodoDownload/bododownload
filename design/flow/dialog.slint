@@ -1,0 +1,41 @@
+import { Flow, Size, Space } from "flow.slint";
+import { Pill } from "controls.slint";
+
+// The panel supplies the available width. Keep a minimum separation and
+// shrink both buttons proportionally when their preferred widths won't fit.
+export component DialogActions inherits Rectangle {
+    in property <string> caption;
+    in property <bool> compact;
+    in property <bool> destructive;
+    in property <bool> primary-only;
+    in property <bool> stretch-primary;
+    in property <bool> enabled: true;
+    in property <bool> cancel-enabled: true;
+    callback canceled;
+    callback accepted;
+
+    height: primary-only ? Size.bar : compact ? Size.action : Size.touch;
+    private property <length> preferred-primary: destructive ? Size.dialog-secondary :
+        compact ? Size.dialog-primary-compact : Size.dialog-primary;
+    private property <length> available: max(0px, self.width - Space.md);
+    private property <length> secondary-width: Size.dialog-secondary *
+        min(1, available / (Size.dialog-secondary + preferred-primary));
+
+    if !primary-only: Pill {
+        x: root.compact && !root.destructive ? primary.x - Space.md - self.width : 0px;
+        width: root.secondary-width; height: parent.height;
+        caption: "Cancel"; enabled: root.cancel-enabled;
+        clicked => { root.canceled(); }
+    }
+    primary := Pill {
+        x: parent.width - self.width; height: parent.height;
+        width: root.primary-only ? parent.width :
+            root.stretch-primary ? root.available - root.secondary-width :
+            min(root.preferred-primary, root.available - root.secondary-width);
+        caption: root.caption; enabled: root.enabled;
+        base: root.destructive ? Flow.t.tint : Flow.t.chrome;
+        tint: root.destructive ? Flow.t.danger-ink : Flow.t.on-chrome;
+        hoverable: root.destructive;
+        clicked => { root.accepted(); }
+    }
+}

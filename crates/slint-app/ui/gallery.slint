@@ -1,16 +1,15 @@
-import { Tracking, Space, Size, IconSize, TypeScale, Weight, Face } from "flow.slint";
-// Compiled as the entry point only with the gallery feature. Re-export the
-// app so both windows use precisely the same Slint components and globals.
-export * from "app.slint";
-import { Flow, Icons, ThemeTransition } from "flow.slint";
+import { Flow, Icons, Space, Size, IconSize, TypeScale, Weight, Tracking, Interaction } from "@flow";
+import { FlowWindow, TooltipLayer, Label, Pill, FormCheckbox, Hint, ContentScroll } from "@flow";
 import { Session, Setting } from "state.slint";
-import { Label, Pill, Tile, FormCheckbox } from "controls.slint";
-import { ContentScroll } from "motion.slint";
+import { Tile } from "transfer-controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
-import { SettingsStyle, Hint } from "settings-controls.slint";
+import { SettingsStyle } from "settings-controls.slint";
 import { Schedule } from "automation.slint";
 import { Row as TransferRow } from "queue.slint";
 import { DownloadOptions } from "download-form.slint";
+// Compiled as the entry point only with the gallery feature. Re-export the
+// app so both windows use precisely the same Slint components and globals.
+export * from "app.slint";
 
 component Heading inherits Label {
     font-size: TypeScale.sheet;
@@ -54,11 +53,9 @@ component Examples inherits VerticalLayout {
     }
 }
 
-export component Gallery inherits Window {
+export component Gallery inherits FlowWindow {
     title: "Flow · BodoDownload";
     background: SettingsStyle.paper;
-    default-font-family: Face.body;
-    default-font-size: TypeScale.body;
     min-width: 300px; min-height: 320px;
     preferred-width: 920px; preferred-height: 820px;
     private property <bool> narrow: self.width < Size.phone-breakpoint;
@@ -68,9 +65,8 @@ export component Gallery inherits Window {
         (self.width - 2 * pad - gap) / 2);
     private property <length> span: narrow ? column : 2 * column + gap;
 
-    init => { Flow.phone = root.narrow; Session.swapping = false; }
+    init => { Flow.phone = root.narrow; Interaction.swapping = false; }
     changed narrow => { Flow.phone = root.narrow; }
-    ThemeTransition { immediate: Session.instant; }
 
     FocusScope {
         key-pressed(event) => {
@@ -112,4 +108,5 @@ export component Gallery inherits Window {
             sheet-width: min(root.width, 420px);
         }
     }
+    TooltipLayer { available-width: parent.width; available-height: parent.height; }
 }

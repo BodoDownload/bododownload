@@ -8,8 +8,11 @@
   "scripts": {
     "dev": "vite",
     "gallery:slint": "cargo run --manifest-path crates/slint-app/Cargo.toml --locked --features gallery --example gallery",
-    "build": "node scripts/design/tokens.mjs --check && node scripts/design/lint.mjs && vite build",
-    "check": "node scripts/design/tokens.mjs --check && node --test scripts/design/slint.test.mjs && node scripts/design/lint.mjs && svelte-check --tsconfig ./tsconfig.json",
+    "build": "pnpm run lint:flow && vite build",
+    "lint:flow": "node scripts/design/tokens.mjs --check && node scripts/design/lint.mjs",
+    "lint": "pnpm run lint:flow && pnpm run lint:web",
+    "lint:web": "eslint --max-warnings=0 eslint.config.mjs vite.config.ts src browser scripts crates/slint-app/examples",
+    "check": "pnpm run lint && node --test scripts/design/*.test.mjs && svelte-check --fail-on-warnings --tsconfig ./tsconfig.json",
     "tokens": "node scripts/design/tokens.mjs",
     "tauri": "tauri"
   },
@@ -23,11 +26,16 @@
     "uqr": "^0.1.3"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@sveltejs/vite-plugin-svelte": "^6",
     "@tauri-apps/cli": "^2",
     "@tsconfig/svelte": "^5",
+    "eslint": "^10.17.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
     "svelte-check": "^4",
     "typescript": "^5.9",
+    "typescript-eslint": "^8.76.0",
     "vite": "^7"
   }
 }

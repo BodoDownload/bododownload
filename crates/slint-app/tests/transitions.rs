@@ -2,7 +2,7 @@
 //! is invisible to tests that wait for the interface to settle.
 #![cfg(debug_assertions)]
 
-use bododownload_slint::{App, Command, Section, Session, Transfer};
+use bododownload_slint::{App, Command, Interaction, Section, Session, Transfer};
 use i_slint_backend_testing::{
     mock_elapsed_time, ElementHandle, TestingBackend, TestingBackendOptions,
 };
@@ -59,12 +59,12 @@ fn mobile_bars_and_queue_keep_their_layout_during_changes() {
     // Confirming removal while an earlier message is up used to swap
     // the label in place, even for two consecutive identical removals.
     let remove = || s.invoke_announce("Removed 1 download".into(), true);
-    s.set_swapping(true);
+    app.global::<Interaction>().set_swapping(true);
     remove();
     frame(0);
     frame(48);
     let entering = position("Undo");
-    s.set_swapping(false);
+    app.global::<Interaction>().set_swapping(false);
     settle();
     let undo = position("Undo");
     assert!(entering.y > undo.y);

@@ -89,7 +89,7 @@
     if (!open || !downloadAddress(value)) { untrack(() => { probe = undefined; }); return; }
     if (untrack(() => probe?.url) === key) return;
     untrack(() => { probe = { url: key, remote: Boolean(device) }; });
-    const timer = setTimeout(async () => {
+    const probeAddress = async () => {
       try {
         const result: LinkProbe = device
           ? { fileName: name.trim() || suggestedName(value) || 'download', totalBytes: await probeOnDevice(device.id, value), resumable: true, finalUrl: value }
@@ -98,7 +98,8 @@
       } catch (error) {
         if (probe?.url === key) probe = { url: key, error: device ? lanError(error).message : readError(error), remote: Boolean(device) };
       }
-    }, 450);
+    };
+    const timer = setTimeout(() => void probeAddress(), 450);
     return () => clearTimeout(timer);
   });
   let addressInput: HTMLInputElement;

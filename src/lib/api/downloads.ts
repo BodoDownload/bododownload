@@ -172,7 +172,7 @@ export async function addDownload(request: AddRequest): Promise<Download> {
 
   const url = new URL(request.url);
   // Preview only: take a moment like a real link check, and refuse reserved .invalid hosts.
-  await new Promise(resolve => setTimeout(resolve, 900));
+  await new Promise(resolve => { setTimeout(resolve, 900); });
   if (url.hostname.endsWith('.invalid')) throw new Error("Couldn't reach " + url.hostname + '.');
   const fileName = request.fileName ?? suggestedName(request.url) ?? 'download.bin';
   const count = Math.min(request.connections ?? DEFAULT_REQUEST_LIMIT, 64);
@@ -251,7 +251,7 @@ export async function moveDownload(id: string, to: QueueMove): Promise<Download[
 /** Reads a link's file name, size and resume support without downloading it. */
 export async function probeLink(url: string): Promise<LinkProbe> {
   if (native) return invoke<LinkProbe>('probe_link', { url });
-  await new Promise(resolve => setTimeout(resolve, 500));
+  await new Promise(resolve => { setTimeout(resolve, 500); });
   const parsed = new URL(url);
   if (parsed.hostname.endsWith('.invalid')) throw new Error('The server could not be reached.');
   const fileName = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() ?? '') || 'download';
@@ -263,9 +263,9 @@ export async function replaceDownloadLink(id: string, url: string): Promise<Down
 
   const item = samples.find(download => download.id === id);
   if (!item) throw new Error('The download could not be found.');
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await new Promise(resolve => { setTimeout(resolve, 600); });
   if (new URL(url).hostname.endsWith('.invalid')) throw new Error('The replacement link could not be verified against the saved file.');
-  Object.assign(item, { url, state: 'queued' as DownloadState, error: null });
+  Object.assign(item, { url, state: 'queued', error: null });
   return item;
 }
 
@@ -310,6 +310,7 @@ export function suggestedName(address: string): string | undefined {
     const parts = path.split('/').filter(Boolean);
     const part = parts[parts.length - 1];
     if (!part) return undefined;
+    // eslint-disable-next-line no-control-regex -- Windows filenames cannot contain ASCII control characters.
     const name = decodeURIComponent(part).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').slice(0, 180);
     return name === '.' || name === '..' ? undefined : name;
   } catch {

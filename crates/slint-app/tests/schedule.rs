@@ -50,7 +50,6 @@ fn schedule_times_align_and_save_only_complete_ranges() {
         let overnight = label("Overnight");
         let row = part("Schedule::time-row");
         let origin = row.absolute_position();
-        assert!((row.size().height - overnight.size().height).abs() < 0.5);
         assert!(origin.y >= overnight.absolute_position().y + overnight.size().height - 0.5);
         let start = label("Start time");
         let end = label("End time");
@@ -74,12 +73,11 @@ fn schedule_times_align_and_save_only_complete_ranges() {
         assert!(right <= origin.x + row.size().width + 0.5);
         for field in [start, end] {
             assert!(field.size().height >= 44.);
+            let top = field.absolute_position().y - origin.y;
+            let bottom = row.size().height - top - field.size().height;
             assert!(
-                field.absolute_position().y >= origin.y + 1.,
-                "touches divider"
-            );
-            assert!(
-                field.absolute_position().y + field.size().height <= origin.y + row.size().height
+                top >= 6. && bottom >= 6.,
+                "time field insets {top} / {bottom}"
             );
         }
     };
@@ -109,6 +107,22 @@ fn schedule_times_align_and_save_only_complete_ranges() {
             let gap = first - last - 1;
             assert!((6..=18).contains(&gap), "gap before time is {gap}px");
         }
+    };
+    // The previous focus fill stopped just one pixel below the divider.
+    // Sample a vertical line through the field, outside the line of text.
+    let check_focus = |name: &str| {
+        let pixels = window.take_snapshot().unwrap();
+        let row = part("Schedule::time-row");
+        let field = label(name);
+        let x = center(&field).x.round() as usize;
+        let at = |y| pixels.as_slice()[y * pixels.width() as usize + x];
+        let top = row.absolute_position().y.round() as usize;
+        let bottom = top + row.size().height.round() as usize;
+        let background = at(bottom - 1);
+        assert_ne!(at(top), background, "missing divider");
+        assert_ne!(at(top + 12), background, "missing focused surface");
+        assert!((top + 1..top + 6).all(|y| at(y) == background));
+        assert!((bottom - 6..bottom).all(|y| at(y) == background));
     };
     let tap = |name| {
         let position = center(&label(name));
@@ -140,10 +154,13 @@ fn schedule_times_align_and_save_only_complete_ranges() {
         tap("Any time");
 
         tap("Start time");
+        check_focus("Start time");
         for digit in ["2", "1", "3", "0"] {
             key(digit.into());
         }
         key(Key::Return.into());
+        settle();
+        check_focus("End time");
         for digit in ["0", "6", "4"] {
             key(digit.into());
         }

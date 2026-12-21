@@ -48,10 +48,12 @@ export component ListRow inherits Rectangle {
 }
 
 export component InlineRow inherits ListRow {
+    // Reserve the full touch target plus clearance for the painted focus state.
+    height: Size.touch + 2 * Space.tight;
     HorizontalLayout {
         alignment: start;
         padding-left: SettingsStyle.inset; padding-right: SettingsStyle.inset;
-        padding-top: Space.hair; padding-bottom: Space.hair;
+        padding-top: Space.tight; padding-bottom: Space.tight;
         spacing: Space.sm;
         @children
     }

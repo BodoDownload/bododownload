@@ -52,6 +52,17 @@ pub fn create_gallery() -> Result<Gallery, slint::PlatformError> {
     session.set_limit(3);
     session.set_streams(session.get_connections());
     session.set_preview_name("Field recordings.zip".into());
+    session.set_detail(Transfer {
+        id: "sample".into(),
+        state: "Completed".into(),
+        title: "Field guide".into(),
+        tail: ".pdf".into(),
+        extension: "PDF".into(),
+        category: "Documents".into(),
+        kind: "Document".into(),
+        size: "8 MB".into(),
+        ..Default::default()
+    });
     let weak = gallery.as_weak();
     conditions::connect_editor(&session, move |policy| {
         if let Some(gallery) = weak.upgrade() {
@@ -63,6 +74,15 @@ pub fn create_gallery() -> Result<Gallery, slint::PlatformError> {
         if let Some(gallery) = weak.upgrade() {
             let session = gallery.global::<Session>();
             match key.as_str() {
+                "menu" => session.invoke_announce("More actions for Field guide.pdf".into(), false),
+                "reveal" => session.invoke_announce("Show in folder · Documents".into(), false),
+                "focus-file" => session.set_focused_file(value),
+                "open" => session.invoke_announce("Open Field guide.pdf".into(), false),
+                "toggle" => {
+                    let mut item = session.get_detail();
+                    item.selected = !item.selected;
+                    session.set_detail(item);
+                }
                 "limit" => session.set_limit(value.parse().unwrap_or(session.get_limit())),
                 "speed" => {
                     session.set_speed_limit(value.parse().unwrap_or(session.get_speed_limit()))

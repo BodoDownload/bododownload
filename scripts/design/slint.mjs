@@ -3,7 +3,7 @@
 const token = /"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 const binding = /(?:\b([\w-]+)\s*)?\{|\}|\b([\w-]+)\s*:\s*([^;{}]+);/g;
 const lengths = /^(?:spacing|(?:[\w-]+-)?gap|padding(?:-[\w-]+)?|inset|pad|trailing|(?:default-)?font-size|caption-size|letter-spacing|tracking|size|(?:icon|arrow)-size|border(?:-[\w-]+)?-radius|border-width)$/;
-const control = /^(?:Action|Pill|BulkAction|Glyph|Field|InputText|SettingsInput|DestinationField|TimeInput|FormRow|FormCheckbox|Checkable|Choice|ChoiceRow|InlineRow|ListRow|SettingRow|PickerRow|Tile|TransferTile|MoreActions|OptionsToggle|InputRow|Toggle|Confirm)$/;
+const control = /^(?:Action|Pill|BulkAction|Glyph|Field|InputText|SettingsInput|DestinationField|TimeInput|FormRow|FormCheckbox|Checkable|Choice|ChoiceRow|InlineRow|ListRow|SettingRow|PickerRow|Tile|TransferTile|TransferActions|OptionsToggle|InputRow|Toggle|Confirm)$/;
 const hasLength = value => [...value.matchAll(/(?:\d*\.)?\d+(?:px|phx|rem|pt)\b/g)].some(m => parseFloat(m[0]) !== 0);
 
 export function slintProblems(source) {

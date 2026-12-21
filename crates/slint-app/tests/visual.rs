@@ -78,12 +78,17 @@ fn render(window: &Window, width: u32, height: u32, scale_factor: f32) -> RgbaIm
         mock_elapsed_time(Duration::from_millis(ms));
         window.take_snapshot().unwrap();
     }
-    let pixels = window.take_snapshot().unwrap();
+    let pixels = snapshot(window);
     let physical = size.to_physical(scale_factor);
     assert_eq!(
         (pixels.width(), pixels.height()),
         (physical.width, physical.height)
     );
+    pixels
+}
+
+fn snapshot(window: &Window) -> RgbaImage {
+    let pixels = window.take_snapshot().unwrap();
     RgbaImage::from_raw(pixels.width(), pixels.height(), pixels.as_bytes().to_vec()).unwrap()
 }
 
@@ -134,6 +139,29 @@ fn visual_comparison_catches_a_moved_control() {
     assert!(difference(&solid, &shifted).is_some());
 }
 
+#[cfg(debug_assertions)]
+fn interaction_snapshot(app: &App, label: &str, focus: bool) -> RgbaImage {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::{platform::PointerEventButton, LogicalPosition};
+    let control = ElementHandle::find_by_accessible_label(app, label)
+        .next()
+        .unwrap();
+    let p = control.absolute_position();
+    let size = control.size();
+    let position = LogicalPosition::new(p.x + size.width / 2., p.y + size.height / 2.);
+    let window = app.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    if focus {
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+    // Show the hover paint before the delayed tooltip or caret blink.
+    window.take_snapshot().unwrap();
+    mock_elapsed_time(Duration::from_millis(200));
+    snapshot(window)
+}
+
 #[test]
 fn flow_screens() {
     let update = env::var("BODO_UPDATE_VISUALS").as_deref() == Ok("1");
@@ -176,6 +204,10 @@ fn flow_screens() {
 
     for (screen, theme, width, height, scale) in [
         ("queue", "dark", 390, 844, 1.),
+        #[cfg(debug_assertions)]
+        ("queue-hover", "dark", 1200, 780, 1.),
+        #[cfg(debug_assertions)]
+        ("schedule-focus", "dark", 1200, 780, 1.),
         ("ready", "light", 1200, 780, 1.),
         ("add", "light", 390, 844, 1.),
         ("settings", "light", 390, 844, 1.),
@@ -210,12 +242,12 @@ fn flow_screens() {
                 s.set_offer_size("46 MB".into());
                 s.set_filename("manual.zip".into());
             }
-            "settings" | "schedule" | "speed" | "update" => {
+            "settings" | "schedule" | "schedule-focus" | "speed" | "update" => {
                 s.invoke_show("Settings".into());
                 if screen == "update" {
                     s.set_update_title("Update downloaded".into());
                     s.set_update_status("Restart now".into());
-                } else if screen == "schedule" {
+                } else if screen.starts_with("schedule") {
                     s.on_valid_hours(|start, end| start.is_empty() && end.is_empty());
                     s.set_setting(Setting::Schedule);
                 } else if screen == "speed" {
@@ -229,10 +261,14 @@ fn flow_screens() {
             _ => {}
         }
         app.show().unwrap();
-        check(
-            &format!("{screen}-{width}-{theme}"),
-            render(app.window(), width, height, scale),
-        );
+        let frame = render(app.window(), width, height, scale);
+        #[cfg(debug_assertions)]
+        let frame = match screen {
+            "queue-hover" => interaction_snapshot(&app, "More actions", false),
+            "schedule-focus" => interaction_snapshot(&app, "End time", true),
+            _ => frame,
+        };
+        check(&format!("{screen}-{width}-{theme}"), frame);
         app.hide().unwrap();
     }
     #[cfg(feature = "gallery")]
@@ -242,6 +278,11 @@ fn flow_screens() {
         gallery.show().unwrap();
         check("gallery-920-light", render(gallery.window(), 920, 820, 1.));
         let session = gallery.global::<Session>();
+        session.invoke_act("menu".into(), "sample".into());
+        assert!(session.get_message().starts_with("More actions"));
+        session.invoke_act("reveal".into(), "sample".into());
+        assert!(session.get_message().starts_with("Show in folder"));
+        session.invoke_announce("".into(), false);
         session.invoke_schedule("2130".into(), "0645".into(), true, false);
         assert_eq!(session.get_hours_start(), "21:30");
         assert_eq!(session.get_hours_end(), "06:45");

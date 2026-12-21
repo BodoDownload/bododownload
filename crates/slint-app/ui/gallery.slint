@@ -9,6 +9,7 @@ import { ContentScroll } from "motion.slint";
 import { Settings, SettingsSheet } from "settings.slint";
 import { SettingsStyle, Hint } from "settings-controls.slint";
 import { Schedule } from "automation.slint";
+import { Row as TransferRow } from "queue.slint";
 import { DownloadOptions } from "download-form.slint";
 
 component Heading inherits Label {
@@ -24,6 +25,12 @@ component Examples inherits VerticalLayout {
         spacing: Space.lg;
         Heading { text: SettingsStyle.title(Setting.schedule); }
         Schedule {}
+    }
+    VerticalLayout {
+        spacing: Space.md;
+        Heading { text: "Completed download"; }
+        TransferRow { item: Session.detail; }
+        Hint { text: Session.message == "" ? "Try the file actions using a sample PDF." : Session.message; }
     }
     VerticalLayout {
         spacing: Space.lg;

@@ -9,7 +9,7 @@ BodoDownload ships one Slint interface on macOS, Windows, Linux, Android and iOS
 
 ## Native Flow
 
-After [setting up the native build](../crates/slint-app/README.md#run-locally), run `pnpm gallery:slint` from the repository root. The gallery uses the shipping Slint controls and in-memory settings. Resize through the phone breakpoint, edit a time, open a setting and change themes. Downloads and device networking stay disconnected. The gallery is a separate Cargo feature.
+After [setting up the native build](../crates/slint-app/README.md#run-locally), run `pnpm gallery:slint` from the repository root. The gallery uses the shipping Slint controls and in-memory settings. Resize through the phone breakpoint, edit a time, try the completed file’s buttons, open a setting and change themes. Downloads and device networking stay disconnected. The gallery is a separate Cargo feature.
 
 | Where | Responsibility |
 | --- | --- |
@@ -17,7 +17,7 @@ After [setting up the native build](../crates/slint-app/README.md#run-locally), 
 | [controls.slint](../crates/slint-app/ui/controls.slint) | Text, icons, actions, checkboxes, editable fields, input rows and file tiles. |
 | [settings-controls.slint](../crates/slint-app/ui/settings-controls.slint) | Grouped settings, choice lists, dividers, sheet spacing and inline editors. |
 | [download-form.slint](../crates/slint-app/ui/download-form.slint) | Labeled inputs, preview, destination and options for both download entry points. |
-| [transfer-controls.slint](../crates/slint-app/ui/transfer-controls.slint) | Shared file selection and menu anchors in both lists. |
+| [transfer-controls.slint](../crates/slint-app/ui/transfer-controls.slint) | Shared file selection and action layout in Downloads and Ready. |
 | [gallery.slint](../crates/slint-app/ui/gallery.slint) | Live examples of those components with the app's themes and settings sheets. |
 
 ### Adding a control
@@ -34,7 +34,7 @@ Run `pnpm check` and `pnpm build` for the design rules and web assets. Run the s
 cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked
 ```
 
-[Visual tests](../crates/slint-app/tests/visual.rs) use the software renderer, bundled fonts, sample data and a controlled clock on Linux, Windows and macOS. Phone sizes exercise the shared layout. These tests cannot measure OS keyboards, native pickers or GPU behavior. The schedule interaction test separately checks the painted gaps, focus, touch areas and committed values.
+[Visual tests](../crates/slint-app/tests/visual.rs) use the software renderer, bundled fonts, sample data and a controlled clock on Linux, Windows and macOS. Phone sizes exercise the shared layout. These tests cannot measure OS keyboards, native pickers or GPU behavior. The schedule test measures the focused field against the divider. The file row test checks the gap between buttons and taps it to make sure no action fires.
 
 Compare [reference PNGs](../crates/slint-app/tests/visual) with actual images and red difference maps in `crates/slint-app/target/visual-diff` or the failed job's artifact. A size change or more than 32 pixels with a channel difference over 8 fails. To accept a reviewed change locally, set `BODO_UPDATE_VISUALS=1` for the native test command above with `--test visual`, inspect every changed PNG and rerun with the variable unset. CI refuses to update the references.
 

@@ -3,7 +3,7 @@ import { Reveal } from "motion.slint";
 import { Flow, Icons, Outlines, Curves } from "flow.slint";
 import { Session, Transfer, Section } from "state.slint";
 import { FilenameTip, Label, Action, Glyph, Pill, Filename } from "controls.slint";
-import { TransferTile, MoreActions } from "transfer-controls.slint";
+import { TransferTile, TransferActions } from "transfer-controls.slint";
 import { PickerRow } from "settings-controls.slint";
 
 component Group inherits Rectangle {
@@ -54,7 +54,7 @@ component Metric inherits HorizontalLayout {
     Meta { text: root.value; }
 }
 
-component Row inherits Rectangle {
+export component Row inherits Rectangle {
     in property <Transfer> item;
     private property <bool> paused: item.state == "Paused";
     private property <bool> failed: item.state == "Failed";
@@ -159,7 +159,7 @@ component Row inherits Rectangle {
         property <length> gap: Flow.phone ? Space.md : Space.lg;
         content := Rectangle {
             x: tile.x + tile.width + parent.gap;
-            width: max(0px, pct.x - self.x - (root.done ? more.width : 0px) - (pct.text != "" ? parent.gap : 0px));
+            width: max(0px, pct.x - self.x - (pct.text != "" ? parent.gap : 0px));
             private property <bool> multiline: root.failed && self.width < 350px && !root.item.expired;
             height: multiline ? 55px : 39px; clip: true;
             Filename { x: 0; y: 0; stem: root.item.title; tail: root.item.tail; }
@@ -198,13 +198,13 @@ component Row inherits Rectangle {
         pct := Label {
             font-family: Face.tabular;
             text: root.active && root.fill ? root.item.percent + "%" : "";
-            x: button.x - parent.gap - self.preferred-width;
+            x: actions.x - parent.gap - self.preferred-width;
             font-size: TypeScale.figure; letter-spacing: Tracking.headline; font-weight: Weight.strong;
         }
         FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
         body := TouchArea {
             x: root.done && Session.chosen == 0 ? 0px : tile.x + tile.width;
-            width: (root.done ? more.x : button.x) - self.x;
+            width: actions.x - self.x;
             private property <bool> sliding;
             private property <duration> last-time;
             private property <float> velocity;
@@ -268,25 +268,9 @@ component Row inherits Rectangle {
             interval: Curves.long-press-ms * 1ms;
             triggered => { body.held = true; Session.act(root.done && Session.mobile-storage ? "toggle" : "menu", root.item.id); }
         }
-        more := MoreActions {
-            visible: root.done; row-id: root.item.id;
-            x: button.x - self.width; height: Flow.phone ? Size.touch : Size.compact;
-        }
-        button := Action {
-            visible: !root.unavailable;
-            x: parent.width - self.width - (Flow.phone ? Space.compact : Space.field);
-            height: root.paused || root.failed || (root.done && Flow.phone) ? Size.touch : Size.action;
-            icon-size: root.paused || root.failed ? IconSize.action : IconSize.normal;
-            icon: root.paused ? Icons.play : root.failed ? (root.item.expired ? Icons.link : Icons.retry) :
-                root.done ? Icons.folder : Icons.pause;
-            base: root.paused || root.failed ? Flow.t.chrome : root.done ? Flow.fill : transparent;
-            tint: root.paused || root.failed ? Flow.t.on-chrome : Flow.t.ink;
-            hoverable: !root.paused && !root.failed;
-            label: self.tip + " " + root.item.title + root.item.tail;
-            tip: root.paused ? "Resume" : root.failed ? (root.item.expired ? "Paste a fresh link" : "Retry") :
-                root.done ? "Show in folder" : "Pause";
-            clicked => { Session.act(root.done ? "reveal" : root.item.expired ? "fresh" :
-                root.paused || root.failed ? "resume" : "pause", root.item.id); }
+        actions := TransferActions {
+            visible: !root.unavailable; item: root.item;
+            x: parent.width - self.width;
         }
     }
 }

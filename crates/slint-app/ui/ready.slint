@@ -2,7 +2,7 @@ import { Tracking, Space, Size, IconSize, TypeScale, Weight, Face, Radius } from
 import { Flow, Icons, Outlines, Curves } from "flow.slint";
 import { Session, Transfer } from "state.slint";
 import { FilenameTip, Label, Glyph, Action, Field, Filename } from "controls.slint";
-import { TransferTile, MoreActions } from "transfer-controls.slint";
+import { TransferTile, TransferActions } from "transfer-controls.slint";
 import { PickerRow, ReadyOrder } from "settings-controls.slint";
 
 component Column inherits Rectangle {
@@ -46,7 +46,7 @@ component Record inherits Rectangle {
     accessible-label: header ? "Files" : item.title + item.tail;
     accessible-action-default => { if (!root.header) { Session.act("open",root.item.id); } }
     if !header: Rectangle {
-        x: 0; width: parent.width - (Flow.phone ? 96px : 92px);
+        x: 0; width: actions.x;
         FilenameTip { owner: root.item.title + root.item.tail; active: body.has-hover && !body.pressed; }
         body := TouchArea {
             x: Session.chosen == 0 ? 0px : root.edge + 52px;
@@ -86,16 +86,12 @@ component Record inherits Rectangle {
         visible: self.width > 0px; title: "Size"; value: root.item.size; header: root.header; }
     from := Column { x: finished.x - (root.show-host ? self.width + root.gap : 0px);
         width: 170px; visible: root.show-host; title: "From"; value: root.item.host; header: root.header; }
-    finished := Column { x: parent.width - (Flow.phone ? 96px : 248px);
+    finished := Column { x: actions.x - (Flow.phone ? 0px : self.width + Space.panel);
         width: 130px; visible: !Flow.phone; title: "Finished"; value: root.item.finished; header: root.header; }
-    if !header: Action {
-        x: parent.width - (Flow.phone ? 48px : 50px); height: Flow.phone ? Size.touch : Size.action; base: Flow.fill;
-        label: "Show in folder";
-        icon: Icons.folder;
-        clicked => { Session.act("reveal", root.item.id); }
-    }
-    if !header: MoreActions {
-        x: parent.width - 92px; height: Flow.phone ? Size.touch : Size.action; row-id: root.item.id;
+    // Reserve the same column in the header, without showing any controls.
+    actions := TransferActions {
+        x: parent.width - self.width; visible: !root.header;
+        item: root.item; completed: true;
     }
 }
 

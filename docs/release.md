@@ -108,8 +108,7 @@ higher tag for a minor or major release. Only `main` can publish. Keep all live 
 the release so existing latest-download links continue to work.
 
 ```sh
-gh workflow run release.yml --ref main -f tag=v0.2.0 -f dry_run=true \
-  -f platforms=all -f minimum_version=0.0.0
+gh workflow run release.yml --ref main -f tag=v0.2.0 -f dry_run=true -f platforms=all
 ```
 
 For a specifically authorized production operation, `scripts/release.sh release vX.Y.Z`
@@ -167,10 +166,14 @@ installers. `latest.json` maps each published platform to a versioned URL such a
 The signer checks the desktop payload signatures and `latest.json.sig` against the public key
 embedded in the builds. The updater key is separate from the operating system publisher keys.
 
-The `minimum_version` input sets the signed `minimumVersion` field. Leave it at `0.0.0` for
-optional updates. To require an upgrade for installs older than 0.2.0, set it to `0.2.0` on
-that and subsequent releases. It cannot exceed the new release version. An omitted platform
-receives no update offer. See [app update behavior](updates.md).
+[`store/minimum-version`](../store/minimum-version) sets the signed `minimumVersion` field of every
+release, including automatic ones. `0.0.0` keeps updates optional. To require an upgrade for installs
+older than 0.2.0, commit `0.2.0` once the [stores have rolled it out](updates.md#requiring-an-update).
+It stays required until the file changes. The `minimum_version` input of a manual run can raise the
+minimum for that release only, never lower it, so commit the same version to keep it. The version job
+resolves the minimum once and the publish job signs that value. A missing or malformed file, or a
+minimum above the new release version, stops the release. An omitted platform receives no update
+offer. See [app update behavior](updates.md).
 
 Run `node --test scripts/sign-release.test.mjs` to exercise signing with disposable keys.
 

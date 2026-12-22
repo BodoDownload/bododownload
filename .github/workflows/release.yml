@@ -55,8 +55,8 @@ on:
         description: "Comma-separated android, macos, windows, linux or all. Every selected build must succeed"
         default: all
       minimum_version:
-        description: "Require updates below this version (X.Y.Z). 0.0.0 keeps updates optional"
-        default: '0.0.0'
+        description: "Raise store/minimum-version for this release only (X.Y.Z). Empty uses the committed version"
+        default: ''
 
 concurrency:
   # Allocate the next tag only after the previous publication has finished.
@@ -71,7 +71,6 @@ env:
   # Embed only the public key in the platform builds. Signing happens in the publish job.
   TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
   BODODOWNLOAD_CHROME_STORE_URL: ${{ vars.BODODOWNLOAD_CHROME_STORE_URL }}
-  MINIMUM_VERSION: ${{ inputs.minimum_version || '0.0.0' }}
   DRY_RUN: ${{ (inputs.dry_run || github.event_name == 'pull_request') && 'true' || 'false' }}
 
 jobs:
@@ -111,6 +110,7 @@ jobs:
       tag: ${{ steps.name.outputs.tag }}
       version: ${{ steps.name.outputs.version }}
       platforms: ${{ steps.name.outputs.platforms }}
+      minimum_version: ${{ steps.name.outputs.minimum_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,6 +126,7 @@ jobs:
         id: name
         env:
           REQUESTED: ${{ inputs.tag || '' }}
+          REQUESTED_MINIMUM: ${{ inputs.minimum_version || '' }}
           PLATFORMS: ${{ inputs.platforms || 'all' }}
           HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           GH_TOKEN: ${{ github.token }}
@@ -141,9 +142,12 @@ jobs:
           semver='^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
           [[ "$REQUESTED" == v* && "${REQUESTED#v}" =~ $semver ]] \
             || { echo "::error::$REQUESTED is not a vX.Y.Z tag."; exit 1; }
-          if ! [[ "$MINIMUM_VERSION" =~ $semver ]] || ! printf '%s\n' "$MINIMUM_VERSION" "${REQUESTED#v}" | sort -V -C; then
-            echo "::error::The minimum version must be X.Y.Z and cannot exceed the release version."; exit 1
-          fi
+          # A pull request has no real version to compare with, so only check the committed file.
+          release="${REQUESTED#v}"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then release=''; fi
+          minimum="$(node scripts/next-release.mjs --minimum-version "$REQUESTED_MINIMUM" "$release")" \
+            || { echo "::error::Check store/minimum-version and the requested minimum version."; exit 1; }
+          echo "minimum_version=$minimum" >> "$GITHUB_OUTPUT"
           if [ "$PLATFORMS" = all ]; then PLATFORMS=android,linux,macos,windows; fi
           [[ "$PLATFORMS" =~ ^(android|linux|macos|windows)(,(android|linux|macos|windows))*$ ]] \
             || { echo "::error::Select android,linux,macos,windows or all."; exit 1; }
@@ -153,7 +157,7 @@ jobs:
               || { echo "::error::Configure updater signing before publishing (docs/release.md)."; exit 1; }
           fi
           { echo "tag=$REQUESTED"; echo "version=${REQUESTED#v}"; } >> "$GITHUB_OUTPUT"
-          echo "Release $REQUESTED (dry run: $DRY_RUN)"
+          echo "Release $REQUESTED (dry run: $DRY_RUN, minimum version: $minimum)"
           # A pipe would hide a failed lookup, so collect the notes first.
           notes="$(node scripts/whats-new.mjs github "$REQUESTED" HEAD published)"
           printf "## What's new in %s\n\n%s\n" "$REQUESTED" "$notes" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -683,6 +687,7 @@ jobs:
     env:
       TAG: ${{ needs.version.outputs.tag }}
       PLATFORMS: ${{ needs.version.outputs.platforms }}
+      MINIMUM_VERSION: ${{ needs.version.outputs.minimum_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

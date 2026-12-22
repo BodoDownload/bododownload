@@ -17,7 +17,7 @@ The [standalone CLI](cli.md#install) uses a separate executable and queue. Updat
 
 ## Requiring an update
 
-The [Release workflow](release.md) accepts a `minimum_version` input. Use `0.0.0` for optional updates. For example, publishing `1.4.0` with a minimum of `1.2.0` lets people on `1.2.0` or newer defer. Older versions show a required prompt without a Later button. Escape, Android Back and clicking outside cannot dismiss it. This is an in-app policy after a successful check. An offline launch continues to work. The prompt closes when a later check no longer requires an update. A failed check leaves it open.
+Every release signs the version in [`store/minimum-version`](release.md#update-policy). Use `0.0.0` for optional updates. For example, publishing `1.4.0` with a minimum of `1.2.0` lets people on `1.2.0` or newer defer. Older versions show a required prompt without a Later button. Escape, Android Back and clicking outside cannot dismiss it. This is an in-app policy after a successful check. An offline launch continues to work. The prompt closes when a later check no longer requires an update. A failed check leaves it open.
 
 Only raise the minimum after the update is available to affected users. In particular, finish the Google Play rollout first. Apple store builds check the store listing for the device's region and require a version only when Apple lists a release meeting the signed minimum. Direct builds ignore releases that omit their platform.
 

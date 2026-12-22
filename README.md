@@ -23,7 +23,9 @@ pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-Add an HTTP or HTTPS URL and choose a destination folder. Range-capable servers with a strong validator can serve multiple byte ranges in parallel. Other servers use one stream. Pause, resume, retry, and inspect transfers from the queue. A download appears under its final name only after all its bytes have been written.
+Add an HTTP or HTTPS URL and choose a destination folder. Range-capable servers with a strong validator can serve multiple byte ranges in parallel. Other servers use one stream. Pause, resume, retry, and inspect transfers from the queue. A download appears under its final name only after all its bytes have been written and any required checksums match.
+
+The app warns before a manual pause would discard received bytes. Canceling the warning leaves the download running. For large resumable files the engine tests whether more connections help and backs off when the server limits them. Your connection setting is the maximum.
 
 To start the web UI with simulated downloads instead of the native engine:
 
@@ -41,7 +43,7 @@ For one repeated link, open the existing file, resume the paused download or sho
 
 BodoDownload sorts new files by extension. ZIP and split archives go to **Compressed**, PDFs to **Documents**, songs to **Music**, installers to **Programs**, movies to **Video** and pictures to **Images**. Other files go to **General**. The filters in **Ready** use the same categories.
 
-On desktop the default is `Downloads/BodoDownload/<category>`. Choose a folder to save directly there. Earlier downloads and queued files keep their original locations. Old website and filename rules no longer affect new downloads.
+On desktop the default is `Downloads/BodoDownload/<category>`. Choose a folder to save directly there. For a local download with a known size, the app checks free space before writing. To move a paused or failed download, open **Details → Change folder…**. The app copies saved ranges before switching folders. Resume or retry when ready. Old website and filename rules no longer affect new downloads.
 
 The CLI saves to the current directory by default. Use `--directory DIR` to choose another folder and `--organize` to sort files by type.
 
@@ -49,7 +51,9 @@ The CLI saves to the current directory by default. Use `--directory DIR` to choo
 
 In **Settings → Automation**, choose **Download hours** for a local time window, Wi-Fi only or external power. Enter two 24-hour times for a custom window. An end time earlier than the start crosses midnight. All selected conditions must be met. An unknown power or Wi-Fi reading keeps a restricted download waiting. The app must be running to observe changes. See [iPhone background transfers](docs/ios.md) for system-managed downloads.
 
-Interrupted network transfers retry automatically with increasing delays. Reconnecting can trigger an earlier retry. Manual pauses, expired links, storage errors and checksum failures need your attention. When a server supplies a supported whole-file SHA-256 or SHA-512 digest, BodoDownload checks it before publishing the file.
+Interrupted network transfers retry automatically with increasing delays. Reconnecting can trigger an earlier retry. Manual pauses, expired links, storage errors and checksum failures need your attention. The queue shows the retry countdown and how many bytes have been verified. BodoDownload checks supported whole-file SHA-256 or SHA-512 digests from the server.
+
+To check a file against a publisher’s SHA-256, open **Download options** in **New download** or the browser handoff and paste the 64 hexadecimal digits. This applies to a single download on this device. The expected checksum stays with the download across pauses and restarts.
 
 To continue a partially downloaded file elsewhere, pause it, open its details and choose **Continue on…**. Both [paired devices](docs/lan.md) must be reachable on the local network. The sender keeps its paused copy.
 

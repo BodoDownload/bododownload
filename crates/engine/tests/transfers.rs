@@ -1737,3 +1737,106 @@ async fn going_offline_saves_ranges_and_automatically_continues_after_restart() 
         *fixture.data
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relocation_preserves_validated_prefixes_and_manual_checksum_across_restart() {
+    use sha2::{Digest, Sha256};
+    let fixture = fixture(12 * MIB, true, Duration::from_millis(10)).await;
+    let queue = TempDir::new().unwrap();
+    let source = TempDir::new().unwrap();
+    let dest = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let digest = Sha256::digest(&*fixture.data).into();
+    let id = engine
+        .import_verified(
+            request(&fixture, source.path(), 3),
+            None,
+            true,
+            false,
+            digest,
+        )
+        .await
+        .unwrap()
+        .id;
+    observe(&engine, &id, |d| d.bytes_written > MIB as u64).await;
+    assert!(!engine.transfer_activity(&id).unwrap().can_relocate);
+    engine.pause_checked(&id, false).unwrap();
+    let paused = observe(&engine, &id, |d| d.state == DownloadState::Paused).await;
+    let stage = format!(".bododownload-{id}.part");
+    let output = dest.path().join("transfer.bin");
+    std::fs::write(&output, b"unrelated file").unwrap();
+    assert!(matches!(
+        engine.relocate(&id, dest.path().into()).await,
+        Err(Error::NameCollision)
+    ));
+    assert_eq!(std::fs::read(&output).unwrap(), b"unrelated file");
+    assert!(source.path().join(&stage).exists());
+    std::fs::remove_file(&output).unwrap();
+    engine.relocate(&id, dest.path().into()).await.unwrap();
+    assert!(!source.path().join(&stage).exists());
+    assert!(dest.path().join(&stage).exists());
+    assert!(!output.exists());
+    drop(engine);
+    let engine = reopen(queue.path()).await;
+    assert_eq!(engine.download(&id).unwrap().segments, paused.segments);
+    assert!(engine.transfer_activity(&id).unwrap().has_checksum);
+    fixture.requests.lock().unwrap().clear();
+    engine.resume(&id).unwrap();
+    observe(&engine, &id, |d| d.state == DownloadState::Completed).await;
+    assert_eq!(std::fs::read(output).unwrap(), *fixture.data);
+    for segment in paused
+        .segments
+        .iter()
+        .filter(|s| s.written > 0 && s.start + s.written < s.end)
+    {
+        assert!(fixture.requests.lock().unwrap().contains(&(
+            (segment.start + segment.written) as usize,
+            segment.end as usize
+        )));
+    }
+}
+
+#[tokio::test]
+async fn desktop_space_and_user_checksum_fail_before_publication() {
+    let fixture = fixture(2 * MIB, false, Duration::ZERO).await;
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("state")).unwrap();
+    let request = request(&fixture, dir.path(), 1);
+    assert!(matches!(
+        engine
+            .import(request.clone(), Some(u64::MAX), None, false)
+            .await,
+        Err(Error::InsufficientSpace { .. })
+    ));
+    assert!(engine.list().is_empty());
+    let id = engine
+        .import_verified(request, None, false, false, [0; 32])
+        .await
+        .unwrap()
+        .id;
+    let failed = observe(&engine, &id, |d| d.state == DownloadState::Failed).await;
+    assert_eq!(failed.error, Some(Error::DigestMismatch.to_string()));
+    assert!(!dir.path().join("transfer.bin").exists());
+}
+
+#[tokio::test]
+async fn a_sequential_body_keeps_downloading_until_pause_is_confirmed() {
+    let fixture = fixture(6 * MIB, false, Duration::from_millis(6)).await;
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("state")).unwrap();
+    let id = engine
+        .add(request(&fixture, dir.path(), 1))
+        .await
+        .unwrap()
+        .id;
+    observe(&engine, &id, |d| d.bytes_written > 0).await;
+    assert!(matches!(
+        engine.pause_checked(&id, false),
+        Err(Error::PauseWouldRestart)
+    ));
+    assert!(engine.transfer_activity(&id).unwrap().pause_would_restart);
+    engine.pause_checked(&id, true).unwrap();
+    let paused = observe(&engine, &id, |d| d.state == DownloadState::Paused).await;
+    assert_eq!(paused.bytes_written, 0);
+    assert!(!engine.transfer_activity(&id).unwrap().can_handoff);
+}

@@ -85,7 +85,7 @@ impl Queue {
             // A native worker must yield to the engine when a newly enabled
             // restriction requires shared bandwidth or future policy checks.
             if (blocked || (run.native && !self.settings.allows_native_worker()))
-                && !run.checking_digest
+                && run.checking_digest.is_none()
                 && run.control.action() == 0
                 && self.index(id).is_ok_and(|index| {
                     matches!(
@@ -387,7 +387,15 @@ mod tests {
         let mut wakes = engine.recovery_notifications();
         assert!(engine.finish_run(&id, &control, Err(Error::Timeout)));
         engine.start_queued().unwrap();
+        assert_eq!(
+            engine.transfer_activity(&id).unwrap().retry_in_seconds,
+            Some(10)
+        );
         tokio::time::advance(Duration::from_secs(9)).await;
+        assert_eq!(
+            engine.transfer_activity(&id).unwrap().retry_in_seconds,
+            Some(1)
+        );
         assert!(!wakes.has_changed().unwrap());
         assert!(!engine.has_running_transfers());
         tokio::time::advance(Duration::from_secs(1)).await;
@@ -407,6 +415,10 @@ mod tests {
         let wake = engine.recovery_notifications();
         assert!(engine.finish_run(&id, &control, Err(Error::Network)));
         engine.pause(&id).unwrap();
+        assert_eq!(
+            engine.transfer_activity(&id).unwrap().retry_in_seconds,
+            None
+        );
         tokio::time::advance(Duration::from_secs(500)).await;
         tokio::task::yield_now().await;
         assert!(!wake.has_changed().unwrap());

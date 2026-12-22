@@ -4,7 +4,7 @@ The iOS and iPadOS apps use the shared Slint interface and Rust queue. New local
 
 ## Background transfers
 
-BodoDownload uses one background URLSession per app and one system stream per eligible file. A manual pause cancels the system request. Resuming that download starts a fresh request. Previously saved byte ranges, replacement links, incoming paired downloads, plain HTTP and downloads with a speed limit, schedule, charging or Wi-Fi restriction use the Rust HTTP worker. Keep the app open for those transfers. Changing these restrictions during a system transfer returns the file to the queue.
+BodoDownload uses one background URLSession per app and one system stream per eligible file. The link preview marks system transfers as **Restarts if paused**. After bytes arrive, the app asks before a manual pause cancels the system request. Resuming that download starts a fresh request. Previously saved byte ranges, replacement links, incoming paired downloads, plain HTTP and downloads with a speed limit, schedule, charging or Wi-Fi restriction use the Rust HTTP worker. Keep the app open for those transfers. Changing these restrictions during a system transfer returns the file to the queue.
 
 While the app is active, a transfer that stops making progress for 25 seconds enters the engine’s normal network recovery flow. Switching away suspends this deadline. Returning to the app starts a fresh interval.
 

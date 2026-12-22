@@ -104,7 +104,7 @@ pub(super) fn remote_remaining(record: &Record) -> u64 {
     record.expected_length.unwrap_or(0).saturating_sub(credited)
 }
 
-fn shares_destination_space(directory: &Path, other: &Path) -> bool {
+pub(super) fn shares_destination_space(directory: &Path, other: &Path) -> bool {
     if directory == other {
         return true;
     }

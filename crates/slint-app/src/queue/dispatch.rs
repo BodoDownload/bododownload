@@ -1,7 +1,7 @@
 //! Every queue entry point goes through the same action and target checks.
-use super::{actions, model, presentation, selection, Controller, Result};
+use super::{actions, model, presentation, selection, Controller, PauseRequest, Result};
 use crate::{platform, projection, ActionId, App, Flow, PanelId, Session};
-use bododownload_engine::{Engine, QueueEdge, QueueMove};
+use bododownload_engine::{Engine, Error, QueueEdge, QueueMove};
 use slint::{ComponentHandle, Model};
 
 impl Controller {
@@ -135,7 +135,46 @@ impl Controller {
                     }),
                 )?;
             }
-            ActionId::Pause | ActionId::Resume | ActionId::Retry => {
+            ActionId::SystemPause => {
+                // Android's service deadline also applies to work still queued.
+                for (_, target) in actions::targets(
+                    ActionId::PauseAll,
+                    &self.engine.list(),
+                    &self.view.selected,
+                    &self.pending.ids,
+                ) {
+                    match self.engine.pause(target) {
+                        Ok(_) | Err(Error::InvalidState(_)) => (),
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+            }
+            ActionId::Relocate => {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                if s.get_opened()
+                    && s.get_panel() == PanelId::Details
+                    && s.get_detail().id == id
+                    && !s.get_moving()
+                    && actions::can_relocate(self.engine.transfer_activity(id)?)
+                {
+                    self.relocate(app, id)?;
+                }
+            }
+            ActionId::ConfirmPause => {
+                if s.get_opened() && s.get_panel() == PanelId::ConfirmPause {
+                    let request = std::mem::take(&mut self.pausing);
+                    s.invoke_dismiss();
+                    self.request_pause(app, request)?;
+                }
+            }
+            ActionId::Pause => self.request_pause(
+                app,
+                PauseRequest {
+                    targets: vec![id.into()],
+                    ..Default::default()
+                },
+            )?,
+            ActionId::Resume | ActionId::Retry => {
                 let current = self.engine.download(id)?;
                 if actions::accepts(cmd, actions::primary(&current)) {
                     execute(&self.engine, cmd, id)?;
@@ -147,14 +186,34 @@ impl Controller {
             | ActionId::ResumeSelected
             | ActionId::ToggleBulk => {
                 let items = self.engine.list();
+                let mut pausing = vec![];
                 for (action, target) in
                     actions::targets(cmd, &items, &self.view.selected, &self.pending.ids)
                 {
-                    execute(&self.engine, action, target)?;
+                    if action == ActionId::Pause {
+                        pausing.push(target.to_owned());
+                    } else {
+                        execute(&self.engine, action, target)?;
+                    }
                 }
-                self.view.selected.clear();
+                if !pausing.is_empty() {
+                    self.request_pause(
+                        app,
+                        PauseRequest {
+                            targets: pausing,
+                            bulk: true,
+                            ..Default::default()
+                        },
+                    )?;
+                } else {
+                    self.view.selected.clear();
+                }
             }
-            ActionId::Delete => self.request_removal(app, Some(id))?,
+            ActionId::Delete => {
+                if !s.get_moving() {
+                    self.request_removal(app, Some(id))?;
+                }
+            }
             ActionId::DeleteSelected => self.request_removal(app, None)?,
             ActionId::Confirm => {
                 self.preferences.save(app)?;
@@ -186,11 +245,58 @@ impl Controller {
         }
         Ok(())
     }
+
+    fn request_pause(&mut self, app: &App, mut request: PauseRequest) -> Result<()> {
+        let s = app.global::<Session>();
+        request.targets.retain(|id| {
+            !self.pending.ids.contains(id)
+                && self
+                    .engine
+                    .download(id)
+                    .is_ok_and(|d| actions::pausable(&d))
+        });
+        // A queued item can have received its first bytes while the dialog was open.
+        // Consent only covers the transfers counted by that dialog.
+        let mut risk: std::collections::HashSet<_> = request
+            .targets
+            .iter()
+            .filter(|id| {
+                self.engine
+                    .transfer_activity(id)
+                    .is_ok_and(|a| a.pause_would_restart)
+            })
+            .cloned()
+            .collect();
+        if risk.is_subset(&request.warned) {
+            risk.clear();
+            for id in &request.targets {
+                match self.engine.pause_checked(id, request.warned.contains(id)) {
+                    Ok(_) | Err(Error::InvalidState(_)) => (),
+                    Err(Error::PauseWouldRestart) => {
+                        risk.insert(id.clone());
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        if !risk.is_empty() {
+            s.set_restart_count(risk.len() as i32);
+            request.warned = risk;
+            self.pausing = request;
+            s.invoke_show(PanelId::ConfirmPause);
+            if !app.window().is_visible() {
+                app.show()?;
+            }
+            app.window().set_minimized(false);
+        } else if request.bulk {
+            self.view.selected.clear();
+        }
+        Ok(())
+    }
 }
 
 fn execute(engine: &Engine, action: ActionId, id: &str) -> Result<()> {
     match action {
-        ActionId::Pause => engine.pause(id)?,
         ActionId::Resume | ActionId::Retry => engine.resume(id)?,
         _ => return Err("Invalid transfer operation.".into()),
     };

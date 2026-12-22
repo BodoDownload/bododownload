@@ -101,9 +101,17 @@ impl Engine {
             } else {
                 0
             };
-            self.inner
-                .store
-                .check_container_space(total.saturating_sub(written))?;
+            let required = total.saturating_sub(written);
+            if current.remote.is_none() && current.stage_directory.is_none() {
+                self.check_local_space(
+                    &queue,
+                    std::path::Path::new(&current.download.directory),
+                    id,
+                    required,
+                )?;
+            } else {
+                self.inner.store.check_container_space(required)?;
+            }
         }
         self.update(&mut queue, index, |record| {
             if !resume {
@@ -179,6 +187,8 @@ impl Engine {
                 record.digests = Default::default();
                 record.sequential_source = None;
                 record.preserve_on_resume = false;
+            }
+            if record.validator.is_none() && !record.ready_to_publish {
                 record.download.bytes_written = 0;
                 record.download.segments.clear();
             }

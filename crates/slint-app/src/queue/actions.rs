@@ -38,6 +38,10 @@ pub(crate) fn pausable(download: &Download) -> bool {
     primary(download) == ActionId::Pause
 }
 
+pub(crate) fn can_relocate(activity: bododownload_engine::TransferActivity) -> bool {
+    !crate::platform::MOBILE && activity.can_relocate
+}
+
 pub(crate) fn can_set_connections(download: &Download) -> bool {
     !matches!(
         download.state,

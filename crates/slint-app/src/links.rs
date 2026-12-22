@@ -23,6 +23,17 @@ pub(crate) async fn probe_name(engine: &Engine, link: &str) -> Option<String> {
     engine.probe_link(link).await.ok().map(|p| p.file_name)
 }
 
+pub(crate) fn checksum(s: &Session) -> Result<Option<[u8; 32]>, &'static str> {
+    let value = s.get_checksum();
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    bododownload_engine::parse_sha256(value)
+        .map(Some)
+        .map_err(|_| "SHA-256 must contain 64 hexadecimal digits.")
+}
+
 // Each pending row keeps the user's destination choice, even if the form is
 // closed or another batch is started before a retry.
 pub(crate) async fn import(
@@ -278,7 +289,7 @@ pub fn connect(app: &App, engine: Engine) {
                 }
                 match result {
                     Ok(probe) => {
-                        s.set_probed_link(link.into());
+                        s.set_probed_link(link.as_str().into());
                         s.set_preview_kind(projection::kind(&probe.file_name).into());
                         s.set_preview_name(probe.file_name.into());
                         let size = probe
@@ -288,7 +299,7 @@ pub fn connect(app: &App, engine: Engine) {
                         s.set_preview_note(
                             format!(
                                 "{size} · {}",
-                                if probe.resumable {
+                                if probe.resumable && !worker.uses_background_for_link(&link) {
                                     "Can resume"
                                 } else {
                                     "Restarts if paused"

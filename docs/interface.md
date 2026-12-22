@@ -59,7 +59,7 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 
 ### Add a download
 
-Paste a link into the paste field and press Return, or open the full dialog with ⋯ or ⌘/Ctrl+N. The dialog takes one URL and an optional filename. Desktop initializes the destination from the OS Downloads directory and offers a native folder picker. New download and browser handoff both offer **Connections** under **Download options**. Choose a preset or type 1–64 for this file. **Downloads at once** in the queue edits the shared setting. When other devices are available, **Download on** chooses a target and returns to the form. Let the user submit as soon as the input is valid. Resolve server range support in the new row's **Preparing** state.
+Paste a link into the paste field and press Return, or open the full dialog with ⋯ or ⌘/Ctrl+N. The dialog takes one URL and an optional filename. Desktop initializes the destination from the OS Downloads directory and offers a native folder picker. New download and browser handoff both offer **Connections** under **Download options**. Choose a preset or type 1–64 for this file. A single local download also accepts an optional 64-digit hexadecimal **SHA-256**. The app checks it before the file appears under its final name. **Downloads at once** in the queue edits the shared setting. When other devices are available, **Download on** chooses a target and returns to the form. Let the user submit as soon as the input is valid. Resolve server range support in the new row's **Preparing** state.
 
 If the location is not writable, preserve the URL and entered filename and focus the destination field. If the final filename is already in use, offer to keep both or choose a new name. The default behavior preserves the existing file. A missing filename or unknown length still allows an ordinary download when a safe name can be inferred or provided.
 
@@ -71,7 +71,7 @@ If the location is not writable, preserve the URL and entered filename and focus
 | Preparing | Show indeterminate progress and Cancel while checking the response. |
 | Downloading | Show written bytes, total when available, live rate, ETA only with known length and enough samples, and Pause. |
 | Retrying or waiting | Show why and the next attempt time when available. A user can pause or cancel pending work. |
-| Paused | Freeze meaningful progress, clear ETA, and show Resume. Explain when the server requires a restart from zero. |
+| Paused | Freeze meaningful progress, clear ETA, and show Resume. Before pausing, ask for confirmation if progress would be lost. On desktop, offer **Change folder…** for paused and failed local downloads. |
 | Verifying or finalizing | Display the actual phase. Keep the final file action disabled until the durable completion event. |
 | Completed | Show the final byte count. Offer Open and Show in folder. Keep Copy link separate. |
 | Failed | Show a plain-language cause and one recovery action. Examples include **Choose a different folder**, **Retry**, and **Replace expired link**. |
@@ -95,7 +95,7 @@ Settings groups rows under **Downloads**, **Appearance**, and **Integrations**. 
 
 **Downloads** uses the same editor for simultaneous downloads, connections per file, and the shared speed limit. Pick a preset to save and close, or type directly in the last row. Enter, closing the sheet, swiping down, tapping outside, and Android Back save a valid entry. Escape cancels the edit. A blank, incomplete, or invalid entry leaves the previous setting intact.
 
-Choose **Unlimited** to remove the speed limit. **Connections per file** defaults to eight and accepts 1–64. Changes apply to active, queued and future downloads. Paused files use the new limit when resumed. Set a separate limit in **Download options** or **Details → Connections**. Choose **Use default** in Details to follow the shared setting again. The server or file may support fewer requests. A transfer that cannot resume continues with a single request.
+Choose **Unlimited** to remove the speed limit. **Connections per file** defaults to eight and accepts 1–64. Changes apply to active, queued and future downloads. Paused files use the new limit when resumed. Set a separate limit in **Download options** or **Details → Connections**. Choose **Use default** in Details to follow the shared setting again. For unrestricted local ranged downloads with at least 256 MiB left and a limit above two, the engine compares four-second samples. It returns to the previous connection count when an increase improves throughput by less than 12%. It remembers a lower count for that origin for five minutes. The server or file may support fewer requests. A transfer that cannot resume continues with a single request.
 
 **Appearance** offers Mode (Auto, Light, or Dark) and Theme. **Integrations** includes browser setup on supported desktop builds and device pairing, receiving, and the desktop destination for received files.
 

@@ -11,6 +11,12 @@ use tokio::runtime::Handle;
 
 impl Engine {
     pub fn pause(&self, id: &str) -> Result<Download> {
+        self.pause_checked(id, true)
+    }
+
+    /// Recheck under the same queue lock as the stop request. A body may
+    /// have started between the row snapshot and the user's click.
+    pub fn pause_checked(&self, id: &str, discard_progress: bool) -> Result<Download> {
         let mut queue = self.queue();
         let index = queue.index(id)?;
         let state = queue.records()[index].download.state;
@@ -27,6 +33,9 @@ impl Engine {
             DownloadState::Queued | DownloadState::Preparing | DownloadState::Downloading
         ) {
             return Err(Error::InvalidState(state));
+        }
+        if !discard_progress && queue.pause_would_restart(index) {
+            return Err(Error::PauseWouldRestart);
         }
         let waiting = state == DownloadState::Queued && !queue.running.contains_key(id);
         self.update(&mut queue, index, |record| {

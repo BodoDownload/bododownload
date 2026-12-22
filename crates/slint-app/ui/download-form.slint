@@ -52,11 +52,12 @@ export component OptionsToggle inherits Action {
     caption: "Download options";
 }
 
-export component DownloadOptions inherits Rectangle {
+export component DownloadOptions inherits VerticalLayout {
     callback submitted;
-    height: connections.y + connections.height;
-    name := FormRow {
-        y: 0; title: "File name (optional)";
+    height: self.preferred-height; alignment: start; spacing: Space.content;
+    private property <bool> local: Session.checksum != "" || Session.compact || (Session.target == "" && !Session.several-links(Session.link));
+    FormRow {
+        title: "File name (optional)";
         Field {
             min-width: 0px; horizontal-stretch: 1;
             value <=> Session.filename;
@@ -64,5 +65,13 @@ export component DownloadOptions inherits Rectangle {
             submitted => { root.submitted(); }
         }
     }
-    connections := FileConnections { y: name.height + Space.content; }
+    if root.local: FormRow {
+        title: "SHA-256 (optional)";
+        Field {
+            min-width: 0px; horizontal-stretch: 1; value <=> Session.checksum;
+            hint: "Paste 64 hexadecimal digits";
+            submitted => { root.submitted(); }
+        }
+    }
+    FileConnections {}
 }

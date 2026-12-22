@@ -214,7 +214,7 @@ fn flow_screens() {
         ("update", "dark", 1200, 900, 1.),
         ("speed", "dark", 390, 844, 1.),
         ("pair", "light", 320, 690, 1.),
-        ("offer", "light", 420, 644, 1.),
+        ("offer", "light", 420, projection::EXPANDED_OFFER_HEIGHT, 1.),
         ("schedule", "light", 320, 690, 1.),
         ("schedule", "dark", 1200, 780, 1.5),
     ] {

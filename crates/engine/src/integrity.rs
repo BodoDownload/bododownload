@@ -10,6 +10,18 @@ use std::io::Read;
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
 
+pub fn parse_sha256(value: &str) -> std::result::Result<[u8; 32], &'static str> {
+    const INVALID: &str = "expected 64 hexadecimal digits";
+    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(INVALID);
+    }
+    let mut digest = [0; 32];
+    for (i, byte) in digest.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&value[2 * i..2 * i + 2], 16).map_err(|_| INVALID)?;
+    }
+    Ok(digest)
+}
+
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Digests {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,7 +88,12 @@ impl Digests {
         Ok(())
     }
 
-    pub(crate) async fn verify(self, path: PathBuf, stop: CancellationToken) -> Result<()> {
+    pub(crate) async fn verify(
+        self,
+        path: PathBuf,
+        stop: CancellationToken,
+        progress: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    ) -> Result<()> {
         if self.is_empty() {
             return Ok(());
         }
@@ -101,6 +118,7 @@ impl Digests {
                 if let Some(hash) = &mut sha512 {
                     hash.update(&bytes[..n]);
                 }
+                progress.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
             }
             if sha256.is_some_and(|hash| Some(&hash.finalize()[..]) != self.sha256.as_deref())
                 || sha512.is_some_and(|hash| Some(&hash.finalize()[..]) != self.sha512.as_deref())
@@ -126,6 +144,30 @@ fn merge_value(slot: &mut Option<Vec<u8>>, value: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn verification_counts_file_bytes_once_for_both_digests() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let data = vec![17; 2_000_123];
+        std::fs::write(file.path(), &data).unwrap();
+        let progress = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let digests = Digests {
+            sha256: Some(Sha256::digest(&data).to_vec()),
+            sha512: Some(Sha512::digest(&data).to_vec()),
+        };
+        digests
+            .verify(
+                file.path().to_owned(),
+                CancellationToken::new(),
+                progress.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            progress.load(std::sync::atomic::Ordering::Relaxed),
+            data.len() as u64
+        );
+    }
 
     #[test]
     fn malformed_or_contradictory_claims_fail_closed_for_supported_hashes() {

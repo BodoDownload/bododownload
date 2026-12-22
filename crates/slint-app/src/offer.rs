@@ -95,7 +95,11 @@ fn resize(card: &App) {
     let s = card.global::<Session>();
     card.window().set_size(LogicalSize::new(
         420.,
-        if s.get_more_options() { 644. } else { 330. },
+        if s.get_more_options() {
+            projection::EXPANDED_OFFER_HEIGHT as f32
+        } else {
+            330.
+        },
     ));
 }
 
@@ -143,6 +147,7 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
         s.set_preview_kind(projection::kind(&preview).into());
         s.set_preview_name(preview.into());
         s.set_filename(name.into());
+        s.set_checksum("".into());
         s.set_from_browser(offer.captured);
         s.set_offer_size(
             offer
@@ -178,6 +183,13 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
 
 fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy: bool) {
     let s = card.global::<Session>();
+    let digest = match crate::links::checksum(&s) {
+        Ok(value) => value,
+        Err(message) => {
+            s.invoke_announce(message.into(), false);
+            return;
+        }
+    };
     let id = s.get_offer_id().to_string();
     let exact = s.get_exact_folder();
     let req = AddRequest {
@@ -220,9 +232,15 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
                 let _ = offer.finish(Delivery::Declined);
                 Ok(false)
             } else {
-                match crate::links::import(&engine, req, exact, offer.total_bytes, None, allow_copy)
-                    .await
-                {
+                let admission = if let Some(digest) = digest {
+                    engine
+                        .import_verified(req, offer.total_bytes, exact, allow_copy, digest)
+                        .await
+                } else {
+                    crate::links::import(&engine, req, exact, offer.total_bytes, None, allow_copy)
+                        .await
+                };
+                match admission {
                     Ok(item) => Ok(acknowledge_transfer(&engine, &item.id, &offer)
                         .await
                         .is_some()),

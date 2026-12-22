@@ -675,7 +675,23 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (engine, session, id) = start(temp.path()).await;
         let old = session.events.lock().unwrap().clone().unwrap();
-        engine.pause(&id).unwrap();
+        assert!(engine.uses_background_for_link(URL));
+        assert!(!engine.uses_background_for_link("http://example.invalid/"));
+        old.send(Some(Event::Progress {
+            received: 2,
+            total: Some(3),
+        }))
+        .unwrap();
+        wait(|| engine.transfer_activity(&id).unwrap().pause_would_restart).await;
+        assert!(matches!(
+            engine.pause_checked(&id, false),
+            Err(Error::PauseWouldRestart)
+        ));
+        assert_eq!(
+            engine.download(&id).unwrap().state,
+            DownloadState::Downloading
+        );
+        engine.pause_checked(&id, true).unwrap();
         wait(|| !engine.has_running_transfers()).await;
         engine.resume(&id).unwrap();
         wait(|| session.events.lock().unwrap().is_some()).await;

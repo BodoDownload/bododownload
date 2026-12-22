@@ -3,7 +3,7 @@ import { Icons } from "@flow";
 // A stable action identity crosses the Slint/Rust boundary. Captions, shortcuts
 // and icons can vary by surface without changing what will be invoked.
 export enum ActionId {
-    none, pause, resume, retry, fresh, front, back, hold,
+    none, pause, confirm-pause, system-pause, relocate, resume, retry, fresh, front, back, hold,
     pause-all, resume-paused, pause-selected, resume-selected, toggle-bulk,
     focus-file, drag-file, open, reveal, copy, details, menu, delete, delete-selected, confirm, commit, undo,
     toggle, range, select-all, select-batch, clear,
@@ -20,7 +20,7 @@ export enum PendingAction { add, retry, dismiss }
 export enum ReviewAction { toggle, existing, again, download }
 
 export enum PanelId {
-    none, settings, details, pair-device, remove-device, actions, confirm-removal, new-download, fresh-link,
+    none, settings, details, pair-device, remove-device, actions, confirm-pause, confirm-removal, new-download, fresh-link,
 }
 
 export enum SelectionPhase { begin, move, end, cancel }

@@ -1,5 +1,7 @@
 //! Parse a whole invocation before opening the queue or admitting any links.
-use bododownload_engine::{suggested_filename, MAX_ACTIVE, MAX_CONNECTIONS};
+use bododownload_engine::{
+    parse_sha256 as sha256, suggested_filename, MAX_ACTIVE, MAX_CONNECTIONS,
+};
 use clap::{error::ErrorKind, Args, CommandFactory, Parser, Subcommand};
 use std::{ffi::OsString, path::PathBuf};
 
@@ -104,18 +106,6 @@ pub struct Limits {
     /// Set the shared queue speed limit. Use 0 to remove the limit
     #[arg(long, value_name = "BYTES_PER_SECOND")]
     pub speed_limit: Option<u64>,
-}
-
-fn sha256(value: &str) -> Result<[u8; 32], &'static str> {
-    const INVALID: &str = "expected 64 hexadecimal digits";
-    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(INVALID);
-    }
-    let mut digest = [0; 32];
-    for (i, byte) in digest.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&value[2 * i..2 * i + 2], 16).map_err(|_| INVALID)?;
-    }
-    Ok(digest)
 }
 
 impl Cli {

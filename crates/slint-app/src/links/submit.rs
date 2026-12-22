@@ -26,6 +26,24 @@ pub(super) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
         );
         return;
     }
+    let checksum = if replacing || !s.get_opened() || s.get_panel() != PanelId::NewDownload {
+        None
+    } else {
+        match super::checksum(&s) {
+            Ok(value) => value,
+            Err(message) => {
+                s.invoke_act(crate::ActionId::Notify, message.into());
+                return;
+            }
+        }
+    };
+    if checksum.is_some() && (!s.get_target().is_empty() || link.split_whitespace().count() > 1) {
+        s.invoke_act(
+            crate::ActionId::Notify,
+            "Use SHA-256 with one local download.".into(),
+        );
+        return;
+    }
     let allow_copy = copy.is_some();
     let url = if let Some(url) = copy {
         url.to_string()
@@ -79,7 +97,13 @@ pub(super) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
             if req.file_name.is_none() {
                 req.file_name = super::probe_name(&engine, &req.url).await;
             }
-            super::import(&engine, req, exact, None, None, allow_copy).await
+            if let Some(digest) = checksum {
+                engine
+                    .import_verified(req, None, exact, allow_copy, digest)
+                    .await
+            } else {
+                super::import(&engine, req, exact, None, None, allow_copy).await
+            }
         };
         let _ = weak.upgrade_in_event_loop(move |app| {
             let s = app.global::<Session>();

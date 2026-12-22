@@ -10,7 +10,82 @@ pub struct TransferEnded {
     pub queue_idle: bool,
 }
 
+/// Transient UI state. Deadlines and hash counters belong to the current
+/// process and must never be restored from the queue journal.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TransferActivity {
+    pub pause_would_restart: bool,
+    pub retry_in_seconds: Option<u64>,
+    pub verified_bytes: Option<u64>,
+    pub has_checksum: bool,
+    pub can_handoff: bool,
+    pub can_relocate: bool,
+}
+
+impl Queue {
+    pub(super) fn pause_would_restart(&self, index: usize) -> bool {
+        let r = &self.records()[index];
+        r.download.state == DownloadState::Downloading
+            && r.validator.is_none()
+            && !r.ready_to_publish
+            && self
+                .running
+                .get(&r.download.id)
+                .is_some_and(|run| run.received > 0)
+    }
+}
+
 impl Engine {
+    pub fn transfer_activity(&self, id: &str) -> Result<TransferActivity> {
+        let queue = self.queue();
+        let index = queue.index(id)?;
+        let r = &queue.records()[index];
+        let state = r.download.state;
+        let idle = !queue.running.contains_key(id) && !r.removal_pending;
+        let retry_in_seconds = queue
+            .recovery
+            .get(id)
+            .filter(|_| {
+                state == DownloadState::Queued
+                    && idle
+                    && !queue.settings.queue_held
+                    && queue.waiting_reason().is_none()
+            })
+            .map(|retry| {
+                retry
+                    .deadline
+                    .saturating_duration_since(tokio::time::Instant::now())
+                    .as_millis()
+                    .div_ceil(1000) as u64
+            })
+            .filter(|seconds| *seconds > 0);
+        let verified_bytes = queue
+            .running
+            .get(id)
+            .filter(|_| state == DownloadState::Downloading)
+            .and_then(|run| run.checking_digest.as_ref())
+            .map(|count| count.load(std::sync::atomic::Ordering::Relaxed));
+        Ok(TransferActivity {
+            pause_would_restart: queue.pause_would_restart(index),
+            retry_in_seconds,
+            verified_bytes,
+            has_checksum: r.expected_sha256.is_some() || !r.digests.is_empty(),
+            can_handoff: idle
+                && state == DownloadState::Paused
+                && r.can_replace_source()
+                && r.validator
+                    .as_ref()
+                    .is_some_and(|v| r.download.bytes_written < v.length),
+            can_relocate: idle && r.can_relocate(),
+        })
+    }
+
+    pub fn uses_background_for_link(&self, url: &str) -> bool {
+        self.inner.native.get().is_some()
+            && self.settings().allows_native_worker()
+            && crate::parse_url(url).is_ok_and(|url| url.scheme() == "https")
+    }
+
     /// Subscribe to live terminal events after a worker stops or finishes.
     pub fn transfer_events(&self) -> broadcast::Receiver<TransferEnded> {
         self.inner.transfer_events.subscribe()

@@ -79,20 +79,28 @@ impl Engine {
             if let Some(expected) = &record.expected_sha256 {
                 digests.require_sha256(expected)?;
             }
-            let check = (!digests.is_empty()).then(|| (digests, stage_path(record)));
-            if check.is_some() {
+            let check = (!digests.is_empty()).then(|| {
+                (
+                    digests,
+                    stage_path(record),
+                    std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                )
+            });
+            if let Some((_, _, progress)) = &check {
                 // Network work is complete. A route change during a large
                 // local hash must not discard a whole sequential download.
                 queue
                     .running
                     .get_mut(id)
                     .expect("active run")
-                    .checking_digest = true;
+                    .checking_digest = Some(progress.clone());
             }
             (identity, check)
         };
-        if let Some((digests, stage)) = check {
-            digests.verify(stage, control.stop.clone()).await?;
+        if let Some((digests, stage, progress)) = check {
+            digests
+                .verify(stage, control.stop.clone(), progress)
+                .await?;
         }
         let record = {
             let mut queue = self.queue();

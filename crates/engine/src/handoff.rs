@@ -166,6 +166,10 @@ impl Engine {
             .open(stage_path(&record))
             .await?;
         http::validate_stage_file(&file.metadata().await?)?;
+        let mut digests = record.digests;
+        if let Some(expected) = record.expected_sha256 {
+            digests.require_sha256(&expected)?;
+        }
         let manifest = Manifest {
             source_id: record.download.id,
             url: record.download.url,
@@ -174,7 +178,7 @@ impl Engine {
             length: validator.length,
             written: record.download.bytes_written,
             segments: record.download.segments,
-            digests: record.digests,
+            digests,
         };
         let mut header = vec![0; 4];
         serde_json::to_writer(&mut header, &manifest)?;

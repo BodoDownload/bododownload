@@ -188,12 +188,15 @@ pub(crate) mod desktop {
                 let _ = offer.finish(Delivery::Cancelled);
                 return None;
             }
-            // Keep a failed checksum in the app so Chrome cannot resume an
-            // unchecked copy. A manual menu offer has no browser job to resume.
+            // A browser fallback cannot enforce an expected digest, even if
+            // the server refused the request before sending any bytes.
             if offer.captured
                 && download.error_code != Some(DownloadErrorCode::IntegrityFailure)
                 && (download.state == DownloadState::Failed
                     || matches!((offer.total_bytes, download.total_bytes), (Some(a), Some(b)) if a != b))
+                && !engine
+                    .transfer_activity(id)
+                    .is_ok_and(|activity| activity.has_checksum)
             {
                 break;
             }
@@ -335,6 +338,50 @@ pub(crate) mod desktop {
                 "accepted"
             );
             assert!(!dir.path().join("file.bin").exists());
+        }
+
+        #[tokio::test]
+        async fn manual_checksum_keeps_an_early_refusal_in_the_app() {
+            let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let engine = Engine::open(dir.path().join("state")).unwrap();
+            let mut offer = Offer::fixture(dir.path());
+            offer.url = format!("http://{}/file", server.local_addr().unwrap());
+            let mut events = engine.transfer_events();
+            let job = engine
+                .import_verified(
+                    AddRequest {
+                        url: offer.url.clone(),
+                        directory: dir.path().display().to_string(),
+                        file_name: offer.file_name.clone(),
+                        connections: Some(1),
+                    },
+                    offer.total_bytes,
+                    true,
+                    false,
+                    [1; 32],
+                )
+                .await
+                .unwrap();
+            let (mut client, _) = server.accept().await.unwrap();
+            assert!(client.read(&mut [0; 4096]).await.unwrap() > 0);
+            client
+                .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .unwrap();
+            let failure = tokio::time::timeout(Duration::from_secs(3), events.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(failure.state, DownloadState::Failed);
+            let receipt = acknowledge_transfer(&engine, &job.id, &offer)
+                .await
+                .unwrap();
+            assert_eq!(receipt.state, DownloadState::Failed);
+            assert_eq!(
+                fs::read_to_string(dir.path().join("result")).unwrap(),
+                "accepted"
+            );
         }
 
         #[tokio::test]

@@ -24,6 +24,13 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+#[derive(Default)]
+struct PauseRequest {
+    targets: Vec<String>,
+    warned: HashSet<String>,
+    bulk: bool,
+}
+
 struct Controller {
     engine: Engine,
     view: View,
@@ -31,6 +38,7 @@ struct Controller {
     history: VecDeque<u64>,
     preferences: PreferenceStore,
     deleting: Vec<String>,
+    pausing: PauseRequest,
     anchor: Option<String>,
     drag_base: Option<HashSet<String>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -61,6 +69,7 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PreferenceS
         view: View::default(),
         history: VecDeque::new(),
         deleting: Vec::new(),
+        pausing: PauseRequest::default(),
         anchor: None,
         drag_base: None,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

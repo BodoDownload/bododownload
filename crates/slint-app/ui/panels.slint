@@ -68,7 +68,7 @@ component NewDownload inherits Rectangle {
             text: (Session.ios ? "Files / BodoDownload" : "Downloads / BodoDownload") +
                 (Session.suggested-category != "" ? " / " + Session.suggested-category : ""); }
         Label { x: 0; y: 46px; width: parent.width; height: Size.bar; vertical-alignment: top;
-            text: (Session.ios ? "Keep BodoDownload open during transfers. " : "") + "Files are saved automatically by type.";
+            text: (Session.ios ? "Keep the app open for restricted transfers. " : "") + "Files are saved automatically by type.";
             font-size: TypeScale.meta; wrap: word-wrap; color: Flow.t.mute; }
     }
     more := OptionsToggle {
@@ -131,7 +131,7 @@ component Details inherits Rectangle {
             width: min(root.completed ? 144px : 166px,
                 max(0px, other-actions.x - (root.completed ? Space.compact : Space.xl)));
             caption: ActionStyle.primary-label(Session.detail.primary);
-            enabled: Session.detail.primary != ActionId.none;
+            enabled: !Session.moving && Session.detail.primary != ActionId.none;
             base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
             clicked => { Session.act(Session.detail.primary, Session.detail.id); }
         }
@@ -141,11 +141,11 @@ component Details inherits Rectangle {
                 clicked => { Session.act(ActionId.reveal,Session.detail.id); } }
             Action { icon: Icons.copy; label: "Copy link"; base: Flow.fill;
                 clicked => { Session.act(ActionId.copy,Session.detail.id); } }
-            Action { icon: Icons.trash; label: "Delete"; tint: Flow.t.danger-ink; base: Flow.t.tint;
+            Action { icon: Icons.trash; label: "Delete"; enabled: !Session.moving; tint: Flow.t.danger-ink; base: Flow.t.tint;
                 clicked => { Session.act(ActionId.delete,Session.detail.id); } }
         }
     }
-    private property <bool> can-continue: Session.detail.status == TransferStatus.paused && Session.detail.has-bytes && Session.targets.length > 0;
+    private property <bool> can-continue: Session.can-handoff && Session.targets.length > 0;
     if can-continue: PickerRow {
         y: actions.y + 60px; kind: handoff; icon: Outlines.devices; value: "Paired device";
     }
@@ -173,6 +173,8 @@ component Details inherits Rectangle {
         transfer := VerticalLayout {
             y: Session.coverage.length > 0 ? 140px : 100px; height: self.preferred-height;
             Heading { height: Space.panel; vertical-alignment: top; text: "TRANSFER"; }
+            if Session.detail.feedback != "": Fact { title: "Progress"; value: Session.detail.feedback; }
+            if Session.integrity != "": Fact { title: "Checksum"; value: Session.integrity; }
             Fact { title: "Request mode"; value: Session.detail.request-mode; }
             Fact { title: "Active requests"; value: Session.detail.connections; }
             Fact { title: "Speed"; value: Session.detail.rate == "" ? "—" : Session.detail.rate; }
@@ -183,17 +185,38 @@ component Details inherits Rectangle {
             }
         }
         file := Rectangle {
-            y: transfer.y + transfer.height + Space.section-wide; height: saved.y + saved.height + (Session.detail.status == TransferStatus.queued ? Space.hero : Space.md);
+            y: transfer.y + transfer.height + Space.section-wide; height: saved.y + saved.height + (Session.detail.status == TransferStatus.queued || Session.can-relocate || Session.moving ? Space.hero : Space.md);
             Heading { y: 0; text: "FILE"; }
             Fact { y: Space.panel; title: "Kind"; value: Session.detail.kind; }
             Fact { y: 50px; title: "From"; value: Session.detail.host; }
             saved := Fact { y: 76px; path: true; title: "Saved to"; value: Session.detail.location; }
+            if Session.can-relocate || Session.moving: Pill {
+                x: 0; y: saved.y + saved.height + Space.md; height: Size.touch; width: parent.width;
+                caption: Session.moving ? "Moving download…" : "Change folder…";
+                enabled: !Session.moving;
+                clicked => { Session.act(ActionId.relocate, Session.detail.id); }
+            }
             if Session.detail.status == TransferStatus.queued: Rectangle {
                 y: saved.y + saved.height + Space.panel; height: Size.compact;
                 Pill { x: 0; caption: "Move to front"; clicked => { Session.act(ActionId.front,Session.detail.id); } }
                 Pill { x: parent.width - self.width; caption: "Move to back"; clicked => { Session.act(ActionId.back,Session.detail.id); } }
             }
         }
+    }
+}
+
+component ConfirmPause inherits Rectangle {
+    height: actions.y + actions.height + Space.hair;
+    message := Label {
+        x: 0; y: 0; width: parent.width; height: self.preferred-height;
+        wrap: word-wrap; font-size: TypeScale.control;
+        text: Session.restart-count == 1 ? "One download will lose its progress and start over when you resume." :
+            Session.restart-count + " downloads will lose their progress and start over when you resume.";
+    }
+    actions := DialogActions {
+        y: message.height + Space.section; destructive: true; caption: "Pause anyway";
+        canceled => { Session.dismiss(); }
+        accepted => { Session.act(ActionId.confirm-pause, ""); }
     }
 }
 
@@ -224,6 +247,7 @@ export component Panels inherits Rectangle {
         if (id == PanelId.actions) { return "Actions"; }
         if (id == PanelId.new-download) { return "New download"; }
         if (id == PanelId.fresh-link) { return "Use a fresh link"; }
+        if (id == PanelId.confirm-pause) { return "Pause now?"; }
         if (id == PanelId.confirm-removal) {
             if (Session.delete-files) { return Session.deleting == 1 ? "Delete file?" : "Delete files?"; }
             return Session.deleting == 1 ? "Remove download?" : "Remove downloads?";
@@ -233,7 +257,7 @@ export component Panels inherits Rectangle {
 
     private property <bool> settings: Session.panel == PanelId.settings;
     private property <bool> drawer: settings || Session.panel == PanelId.details;
-    private property <bool> page: Flow.phone && Session.panel != PanelId.confirm-removal;
+    private property <bool> page: Flow.phone && Session.panel != PanelId.confirm-removal && Session.panel != PanelId.confirm-pause;
     private property <bool> sliding: page || drawer;
     private property <bool> showing: Session.opened && Session.panel != PanelId.actions;
     private property <float> progress: showing ? 1 : 0;
@@ -301,6 +325,7 @@ export component Panels inherits Rectangle {
                 if Session.panel == PanelId.remove-device: RemovePeer {}
                 if Session.panel == PanelId.details: Details {}
                 if Session.panel == PanelId.confirm-removal: Confirm {}
+                if Session.panel == PanelId.confirm-pause: ConfirmPause {}
                 if Session.panel == PanelId.new-download: NewDownload { link <=> Session.link; }
                 if Session.panel == PanelId.fresh-link: NewDownload { link <=> Session.replacement-link; refresh: true; }
             }

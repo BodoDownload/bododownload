@@ -200,9 +200,9 @@ export component SettingsSheet inherits SheetLayer {
     private property <bool> numeric: kind == Setting.downloads || kind == Setting.connections ||
         kind == Setting.file-connections || kind == Setting.detail-connections || kind == Setting.speed;
     private property <string> note: kind == Setting.downloads ? "Other downloads wait in Up next." :
-        kind == Setting.connections ? "Updates active and future downloads unless you set a limit for a file." :
-        kind == Setting.detail-connections ? "Only for this download. The server may allow fewer connections." :
-        kind == Setting.file-connections ? "Only for this download." :
+        kind == Setting.connections ? "Adjusts automatically up to this limit, unless a file has its own limit." :
+        kind == Setting.detail-connections ? "Adjusts automatically up to this limit for this file." :
+        kind == Setting.file-connections ? "Maximum for this download." :
         kind == Setting.speed ? "Shared across all downloads." : "";
     changed active => {
         if (root.showing) {

@@ -13,14 +13,16 @@ mod publication;
 mod queue;
 mod ranges;
 mod rate_limit;
+mod relocation;
 mod remote;
 mod removal;
 mod scheduler;
 mod store;
 mod transfer;
 
-pub use events::TransferEnded;
+pub use events::{TransferActivity, TransferEnded};
 pub use folders::{file_category, file_folder, file_kind, FileCategory};
+pub use integrity::parse_sha256;
 pub use model::{AddRequest, Download, DownloadErrorCode, DownloadState, LinkProbe, Segment};
 pub use queue::CompletedCandidate;
 pub use scheduler::{Conditions, QueueEdge, QueueMove, Settings, TransferPolicy, MAX_ACTIVE};
@@ -73,6 +75,8 @@ pub enum Error {
     NotFound,
     #[error("This download cannot be changed while it is {0:?}.")]
     InvalidState(DownloadState),
+    #[error("Pausing will discard progress. This download will start over.")]
+    PauseWouldRestart,
     #[error("This download has not finished stopping yet.")]
     StillStopping,
     #[error("Choose a maximum of 1 to 20 simultaneous downloads.")]
@@ -211,6 +215,7 @@ struct Inner {
     rate_limit: RateLimit,
     streams: Arc<Pool>,
     origins: Mutex<HashMap<String, Weak<Pool>>>,
+    tuning: http::tuning::History,
     transfer_events: tokio::sync::broadcast::Sender<TransferEnded>,
     recovery_notifications: tokio::sync::watch::Sender<u64>,
 }
@@ -305,6 +310,7 @@ impl Engine {
                 rate_limit: RateLimit::new(settings.speed_limit_bytes_per_second),
                 streams: Pool::new(GLOBAL_STREAMS),
                 origins: Mutex::new(HashMap::new()),
+                tuning: Default::default(),
                 transfer_events: tokio::sync::broadcast::channel(64).0,
                 recovery_notifications: tokio::sync::watch::channel(0).0,
             }),

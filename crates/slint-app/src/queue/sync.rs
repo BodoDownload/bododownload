@@ -113,7 +113,19 @@ impl Controller {
         self.view.sort = s.get_sort().to_string();
         self.view.descending = s.get_descending();
         let settings = self.engine.settings();
-        let page = projection::project(&items, settings, &self.view);
+        let mut page = projection::project(&items, settings, &self.view);
+        let mut countdown = false;
+        for row in &mut page.rows {
+            if matches!(
+                row.status,
+                TransferStatus::Queued | TransferStatus::Downloading
+            ) {
+                if let Ok(activity) = self.engine.transfer_activity(&row.id) {
+                    countdown |= activity.retry_in_seconds.is_some();
+                    feedback(row, activity);
+                }
+            }
+        }
         #[cfg(target_os = "android")]
         if (page.active > 0) != (s.get_active() > 0) || action.is_none() {
             crate::android::dispatch(
@@ -193,7 +205,24 @@ impl Controller {
         app.invoke_reindex_rows(true);
         if s.get_opened() && s.get_panel() == PanelId::Details {
             if let Some(d) = items.iter().find(|d| d.id == s.get_detail().id.as_str()) {
-                s.set_detail(projection::transfer(d, self.view.selected.contains(&d.id)));
+                let mut detail = projection::transfer(d, self.view.selected.contains(&d.id));
+                let activity = self.engine.transfer_activity(&d.id).unwrap_or_default();
+                feedback(&mut detail, activity);
+                s.set_can_relocate(super::actions::can_relocate(activity));
+                s.set_can_handoff(activity.can_handoff);
+                s.set_integrity(
+                    if activity.verified_bytes.is_some() {
+                        "Verifying…"
+                    } else if activity.has_checksum && d.state == State::Completed {
+                        "Verified"
+                    } else if activity.has_checksum {
+                        "Required"
+                    } else {
+                        ""
+                    }
+                    .into(),
+                );
+                s.set_detail(detail);
                 s.set_detail_override(
                     self.engine
                         .connection_override(&d.id)
@@ -233,7 +262,11 @@ impl Controller {
             };
             models::update(s.get_history(), points, |_, _| true, |m| s.set_history(m));
         }
-        if page.active > 0 || self.engine.has_running_transfers() || !self.restoring.is_empty() {
+        if countdown
+            || page.active > 0
+            || self.engine.has_running_transfers()
+            || !self.restoring.is_empty()
+        {
             if !self.tick.running() {
                 let weak = app.as_weak();
                 self.tick.start(
@@ -250,5 +283,17 @@ impl Controller {
         } else {
             self.tick.stop();
         }
+    }
+}
+
+fn feedback(row: &mut Transfer, activity: bododownload_engine::TransferActivity) {
+    if let Some(seconds) = activity.retry_in_seconds {
+        row.feedback = format!("Retry in {seconds}s").into();
+        row.state = "Network interrupted".into();
+    } else if let Some(bytes) = activity.verified_bytes {
+        row.feedback = format!("Verifying {}", projection::units(bytes)).into();
+        row.state = "Verifying".into();
+        row.rate = "".into();
+        row.remaining = "".into();
     }
 }

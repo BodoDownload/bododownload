@@ -62,12 +62,18 @@ fn paste_review_duplicate_choice_and_persisted_automation() {
                 s.set_link("https://example.invalid/manual%2EPDF?file=fake.exe".into());
                 s.invoke_options();
                 assert_eq!(s.get_suggested_category(), "Documents");
+                s.set_checksum("xyz".into());
+                s.invoke_submit();
+                assert!(s.get_message().contains("64 hexadecimal"));
+                assert!(!s.get_busy());
+                assert_eq!(s.get_total(), 0);
                 s.set_filename("setup.MSI".into());
                 assert_eq!(s.get_suggested_category(), "Programs");
                 s.set_exact_folder(true);
                 assert_eq!(s.get_suggested_category(), "");
                 s.invoke_dismiss();
                 s.invoke_options();
+                assert_eq!(s.get_checksum(), "");
                 assert_eq!(s.get_suggested_category(), "Documents");
                 s.invoke_dismiss();
                 s.set_link(

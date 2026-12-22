@@ -168,7 +168,7 @@ export component Row inherits Rectangle {
             private property <bool> multiline: root.failed && self.width < 350px && root.item.primary != ActionId.fresh;
             height: multiline ? 55px : 39px; clip: true;
             Filename { x: 0; y: 0; stem: root.item.title; tail: root.item.tail; }
-            if root.item.status == TransferStatus.downloading: HorizontalLayout {
+            if root.item.status == TransferStatus.downloading && root.item.feedback == "": HorizontalLayout {
                 y: 23px; x: 0; height: 16px; alignment: start; spacing: Space.md;
                 if !Flow.phone: Meta { text: root.item.amount; color: root.metadata; }
                 if root.item.rate != "": Metric { icon: Icons.gauge; value: root.item.rate; tint: root.metadata; }
@@ -188,9 +188,9 @@ export component Row inherits Rectangle {
                 letter-spacing: parent.multiline ? Tracking.warning : 0px;
                 font-weight: Weight.strong; color: Flow.t.danger-ink;
             }
-            if root.item.status != TransferStatus.downloading && !root.failed: Meta {
+            if (root.item.status != TransferStatus.downloading || root.item.feedback != "") && !root.failed: Meta {
                 x: 0; y: 23px; width: parent.width;
-                text: root.paused ? (root.item.percent >= 0 ? root.item.percent + "%" : "Paused") + "    " + root.item.amount :
+                text: root.item.feedback != "" ? root.item.feedback : root.paused ? (root.item.percent >= 0 ? root.item.percent + "%" : "Paused") + "    " + root.item.amount :
                     root.item.status == TransferStatus.preparing ? root.item.host + " · checking the link…" :
                     root.item.status == TransferStatus.pausing ? "Pausing…" :
                     root.item.status == TransferStatus.finalizing ? "Finalizing…    " + root.item.amount :
@@ -202,7 +202,7 @@ export component Row inherits Rectangle {
         }
         pct := Label {
             font-family: Face.tabular;
-            text: root.active && root.fill ? root.item.percent + "%" : "";
+            text: root.active && root.fill && root.item.feedback == "" ? root.item.percent + "%" : "";
             x: actions.x - parent.gap - self.preferred-width;
             font-size: TypeScale.figure; letter-spacing: Tracking.headline; font-weight: Weight.strong;
         }

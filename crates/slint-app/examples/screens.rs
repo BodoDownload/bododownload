@@ -101,6 +101,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     s.set_rows(page.rows.as_slice().into());
     s.set_list_height(page.height);
     s.set_phone_height(page.phone_height);
+    if screen.contains("pause-warning") {
+        s.set_restart_count(1);
+        s.invoke_show(PanelId::ConfirmPause);
+    }
     if screen.contains("details") {
         s.set_detail(page.rows[0].clone());
         s.set_coverage(
@@ -194,7 +198,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         LogicalSize::new(
             420.,
             if screen.contains("expanded") {
-                644.
+                bododownload_slint::projection::EXPANDED_OFFER_HEIGHT as f32
             } else {
                 330.
             },

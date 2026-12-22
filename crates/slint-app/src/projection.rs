@@ -3,6 +3,9 @@ use bododownload_engine::{file_category, Download, DownloadState as State, Setti
 use chrono::{DateTime, Local};
 use std::collections::{BTreeMap, HashSet};
 
+/// Includes the optional digest field in the expanded browser window.
+pub const EXPANDED_OFFER_HEIGHT: u32 = 730;
+
 pub(crate) mod metrics {
     include!(concat!(env!("OUT_DIR"), "/list_metrics.rs"));
 }

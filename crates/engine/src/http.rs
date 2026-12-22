@@ -1,6 +1,7 @@
 //! Coordinate probes, sequential transfers and concurrent range workers.
 mod response;
 mod resume;
+pub(crate) mod tuning;
 mod writer;
 use response::{
     check_encoding, check_full_body, network_error, parse_content_range, retryable, status_error,
@@ -43,6 +44,7 @@ const RETRIES: u32 = 3;
 
 /// Shared across the ranges of a file, including any redistributed suffixes.
 struct Peers {
+    gate: tuning::Gate,
     validator: Validator,
     sessions: AtomicUsize,
     retired: AtomicUsize,
@@ -53,8 +55,18 @@ struct Peers {
 }
 
 impl Peers {
+    #[cfg(test)]
     fn new(validator: Validator, sessions: usize) -> Self {
+        Self::with_gate(
+            validator,
+            sessions,
+            tuning::Gate::new(String::new(), crate::MAX_CONNECTIONS, 0, None),
+        )
+    }
+
+    fn with_gate(validator: Validator, sessions: usize, gate: tuning::Gate) -> Self {
         Self {
+            gate,
             validator,
             sessions: AtomicUsize::new(sessions),
             retired: AtomicUsize::new(usize::MAX),
@@ -673,19 +685,28 @@ async fn transfer_ranges(
     let id = record.download.id.clone();
     let mut changes = engine.watch_range_limit(&id)?;
     let limit = *changes.borrow_and_update();
-    let make_peers = |record: &Record, limit| {
+    let make_peers = |record: &Record, limit, automatic: bool| {
         let validator = record.validator.as_ref().expect("range validator");
-        let sessions = session_count(
-            protocol,
-            validator
-                .length
-                .saturating_sub(record.download.bytes_written),
+        let remaining = validator
+            .length
+            .saturating_sub(record.download.bytes_written);
+        let restricted =
+            record.remote.is_some() || engine.settings().speed_limit_bytes_per_second.is_some();
+        let sessions = session_count(protocol, remaining, limit, restricted);
+        let gate = tuning::Gate::for_file(
+            engine,
+            &validator.resource,
             limit,
-            record.remote.is_some() || engine.settings().speed_limit_bytes_per_second.is_some(),
-        );
-        Arc::new(Peers::new(validator.clone(), sessions))
+            remaining,
+            automatic && !restricted,
+        )?;
+        Ok::<_, Error>(Arc::new(Peers::with_gate(
+            validator.clone(),
+            sessions,
+            gate,
+        )))
     };
-    let mut peers = make_peers(&record, limit);
+    let mut peers = make_peers(&record, limit, true)?;
     let initial_count = record.download.segments.len();
     if initial_count < limit || record.download.bytes_written > 0 {
         record = engine.redistribute_tails(&id, stop, limit, Split::ConnectionLimit)?;
@@ -721,7 +742,7 @@ async fn transfer_ranges(
         record = engine.redistribute_tails(&id, stop, next, reason)?;
         if reason == Split::ConnectionLimit {
             plan.limit = next;
-            peers = make_peers(&record, next);
+            peers = make_peers(&record, next, false)?;
         }
         plan.allow_redistribution = false;
     }
@@ -785,6 +806,8 @@ async fn transfer_wave(
     let tail_check = started + Duration::from_millis(300);
     let skew_check = started + Duration::from_millis(400);
     let mut next_checkpoint = started + CHECKPOINT_INTERVAL;
+    let mut next_sample = started + tuning::WINDOW;
+    let mut measure = true;
     let mut workers = JoinSet::new();
     let mut request_stops = Vec::new();
     let wave_stop = stop.child_token();
@@ -904,6 +927,28 @@ async fn transfer_wave(
                 }
                 continue;
             }
+            _ = tokio::time::sleep_until(next_sample), if measure && !wave_stop.is_cancelled() => {
+                let queue = engine.queue();
+                let run = &queue.running[&record.download.id];
+                let (again, retire) = peers.gate.sample(engine,
+                    run.received.saturating_sub(record.download.bytes_written),
+                    peers.validator.length.saturating_sub(run.received), peers.receiving(),
+                    queue.settings.speed_limit_bytes_per_second.is_some());
+                measure = again;
+                // Only shed excess requests after a full, unthrottled trial.
+                // Their workers rejoin the gate at the last written offset.
+                if retire > 0 {
+                    for (_, request) in request_stops.iter().rev().filter(|(i, token)| {
+                        let segment = &record.download.segments[*i];
+                        let written = run.written[*i];
+                        !token.is_cancelled() && written > segment.written && written < segment.end - segment.start
+                    }).take(retire) {
+                        request.cancel();
+                    }
+                }
+                next_sample = tokio::time::Instant::now() + tuning::WINDOW;
+                continue;
+            }
             _ = tokio::time::sleep_until(next_checkpoint), if !wave_stop.is_cancelled() => {
                 let sync_started = tokio::time::Instant::now();
                 if let Err(error) = sync_ranges(engine, &record.download.id, checkpoint_file, false).await {
@@ -967,6 +1012,7 @@ async fn transfer_range(
     let mut attempt = 0;
 
     loop {
+        let slot = peers.gate.acquire(stop).await?;
         // Listen before asking, so a peer that ends while this request is refused still wakes it.
         let freed = peers.freed.notified();
         tokio::pin!(freed);
@@ -988,6 +1034,8 @@ async fn transfer_range(
         };
         if let Err(error) = &result {
             if refused && connection_capped(peers, ended, stop).await? {
+                peers.gate.refused(engine, peers.receiving());
+                drop(slot);
                 if matches!(error, Error::RetryStatus(_, Some(_))) {
                     // A free slot cannot shorten the server's explicit delay.
                     // Waiting for a slot still doesn't consume the retry budget.
@@ -1003,6 +1051,7 @@ async fn transfer_range(
                 continue;
             }
         }
+        drop(slot);
         match result {
             // Another download got this connection; queue again from the last written byte.
             Err(Error::Yielded) => {}

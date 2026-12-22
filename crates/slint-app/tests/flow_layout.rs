@@ -174,6 +174,18 @@ fn inline_and_dialog_actions_keep_their_spacing() {
     button("Cancel").invoke_accessible_default_action();
     assert!(!session.get_opened());
 
+    session.set_restart_count(2);
+    session.invoke_show(PanelId::ConfirmPause);
+    for width in [320., 1200.] {
+        render(width, 690.);
+        let cancel = button("Cancel");
+        let pause = button("Pause anyway");
+        near(center_y(&cancel), center_y(&pause));
+        assert!(pause.absolute_position().x - right(&cancel) >= 11.5);
+        assert!(right(&pause) < width);
+    }
+    button("Cancel").invoke_accessible_default_action();
+    assert!(!session.get_opened());
     session.set_compact(true);
     session.set_offer_url(url.into());
     // The compact pair starts shrinking below 324px. Both edges must stay inset.

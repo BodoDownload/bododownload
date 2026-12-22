@@ -602,7 +602,10 @@ fn settings_controls_and_back_navigation() {
     assert_eq!(s.get_save_summary(), "Saves to Work");
     s.set_more_options(true);
     s.set_streams(8);
-    app.window().set_size(LogicalSize::new(420., 644.));
+    app.window().set_size(LogicalSize::new(
+        420.,
+        bododownload_slint::projection::EXPANDED_OFFER_HEIGHT as f32,
+    ));
     settle();
     actions.borrow_mut().clear();
     click("Connections");

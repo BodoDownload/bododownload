@@ -206,6 +206,15 @@ impl Record {
         self.resume_on_open = false;
     }
 
+    pub(crate) fn can_relocate(&self) -> bool {
+        self.remote.is_none()
+            && self.stage_directory.is_none()
+            && matches!(
+                self.download.state,
+                DownloadState::Paused | DownloadState::Failed
+            )
+    }
+
     pub(crate) fn can_replace_source(&self) -> bool {
         self.remote.is_none()
             && !self.ready_to_publish

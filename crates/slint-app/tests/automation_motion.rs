@@ -53,6 +53,7 @@ fn new_sheets_keep_content_and_move_continuously_until_dismissed() {
             .unwrap_or_else(|| panic!("missing {label}"));
         item.absolute_position().y + item.size().height / 2.
     };
+    s.set_can_handoff(true);
     s.set_targets(
         [Peer {
             name: "Office PC".into(),

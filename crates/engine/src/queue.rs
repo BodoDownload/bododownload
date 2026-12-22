@@ -280,7 +280,9 @@ impl Queue {
                 segment.written = *written;
             }
             download.connections = run.active_streams;
-            download.speed_bps = if run.recent_start.elapsed() < Duration::from_secs(2) {
+            download.speed_bps = if run.checking_digest.is_none()
+                && run.recent_start.elapsed() < Duration::from_secs(2)
+            {
                 run.speed
             } else {
                 0
@@ -328,7 +330,7 @@ pub(super) struct Run {
     speed: u64,
     pub(super) active_streams: usize,
     pub(super) native: bool,
-    pub(super) checking_digest: bool,
+    pub(super) checking_digest: Option<Arc<std::sync::atomic::AtomicU64>>,
     verification: bool,
 }
 
@@ -344,7 +346,7 @@ impl Run {
             speed: 0,
             active_streams: 0,
             native: false,
-            checking_digest: false,
+            checking_digest: None,
             verification: false,
         }
     }

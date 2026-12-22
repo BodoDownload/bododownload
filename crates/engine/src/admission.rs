@@ -120,6 +120,31 @@ impl Engine {
         .await
     }
 
+    /// Single-file form, including browser offers. Keep normal import naming
+    /// and duplicate checks while committing the user's digest before dispatch.
+    pub async fn import_verified(
+        &self,
+        request: AddRequest,
+        expected_length: Option<u64>,
+        explicit_directory: bool,
+        allow_copy: bool,
+        digest: [u8; 32],
+    ) -> Result<Download> {
+        self.add_request(
+            request,
+            expected_length,
+            None,
+            None,
+            Some(Import {
+                allow_copy,
+                explicit_directory,
+                expected_sha256: Some(digest),
+                ..Import::default()
+            }),
+        )
+        .await
+    }
+
     pub fn existing(&self, link: &str) -> Option<Download> {
         let url = parse_url(link).ok()?;
         let queue = self.queue();
@@ -326,6 +351,11 @@ impl Engine {
                     });
                 }
             }
+            if remote.is_none() && self.inner.store.private_stages.is_none() {
+                if let Some(required) = expected_length {
+                    self.check_local_space(&queue, &directory, &id, required)?;
+                }
+            }
             let exact = import.as_ref().is_some_and(|i| i.exact_name);
             let file_name =
                 available_name(&name, &directory, &directory_label, queue.records(), exact)?;
@@ -384,7 +414,7 @@ impl Engine {
     }
 }
 
-fn available_name(
+pub(super) fn available_name(
     name: &str,
     directory: &Path,
     directory_label: &str,

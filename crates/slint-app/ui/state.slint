@@ -5,7 +5,7 @@ export struct Transfer {
     status: TransferStatus, primary: ActionId, can-set-connections: bool,
     id: string, title: string, tail: string, extension: string, group: TransferGroup, kind: string, state: string,
     received: string, request-mode: string, percent: int, amount: string, size: string, host: string, rate: string,
-    remaining: string, short-remaining: string, error: string, selected: bool,
+    feedback: string, remaining: string, short-remaining: string, error: string, selected: bool,
     finished: string, location: string, category: string, folder: string, url: string, connections: int,
     top: float, phone-top: float, landed: bool, can-advance: bool, has-bytes: bool, scrolled-in: bool,
 }
@@ -166,6 +166,12 @@ export global Session {
     in-out property <string> link;
     in-out property <string> replacement-link;
     in-out property <string> filename;
+    in-out property <string> checksum;
+    in-out property <int> restart-count;
+    in-out property <bool> moving;
+    in-out property <bool> can-relocate;
+    in-out property <bool> can-handoff;
+    in-out property <string> integrity;
     in-out property <int> streams;
     in-out property <bool> custom-streams;
     in-out property <bool> busy;
@@ -347,6 +353,7 @@ export global Session {
         root.streams = root.connections;
         root.custom-streams = false;
         root.filename = "";
+        root.checksum = "";
         root.show(PanelId.new-download);
         root.check-link(false);
     }

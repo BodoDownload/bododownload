@@ -32,6 +32,9 @@ jobs:
           - platform: Linux
             montana: montana-linux
             hosted: ubuntu-24.04-arm
+          # Releases also test on x64, so a failure there must show up before one.
+          - platform: Linux x64
+            hosted: ubuntu-24.04
           - platform: macOS
             montana: montana-mac
             # Nothing here uploads to the App Store, so it skips the scarce Xcode 27 Macs.

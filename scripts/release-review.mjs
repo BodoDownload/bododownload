@@ -38,7 +38,7 @@ export async function checkMain(sha, force = false, api = github, wait = sleep) 
     return;
   }
   const { workflow_run_id: id } = await api('actions/workflows/stores.yml/dispatches', {
-    ref: 'main', inputs: { only: 'status', force: false },
+    ref: 'main', inputs: { only: 'status' },
   });
   if (!Number.isSafeInteger(id) || id < 1) throw new Error('No Stores run ID. Holding production.');
   console.log('Checking https://github.com/' + repository + '/actions/runs/' + id);

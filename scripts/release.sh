@@ -20,3 +20,7 @@ case $1 in
   *) usage ;;
 esac
 gh workflow run "$1.yml" --repo BodoDownload/bododownload --ref main "${args[@]}" -f "force=$force"
+# Only a push starts the store work by itself.
+if [[ $1 == release ]]; then
+  echo "Once $2 is published, send it to the stores with: scripts/release.sh stores all"
+fi

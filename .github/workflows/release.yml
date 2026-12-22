@@ -298,13 +298,13 @@ jobs:
           apple-upload: true
 
       - uses: ./.github/actions/verify-app
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && !inputs.dry_run
 
-      # Pushes already test the workspace natively. Cross-target Windows
+      # Releases already test the workspace natively. Cross-target Windows
       # releases also run the CLI tests under the shipped x64 architecture.
       - &test-cli
         name: Test the target CLI
-        if: github.event_name != 'push' || (runner.os == 'Windows' && runner.arch != 'X64')
+        if: github.event_name == 'pull_request' || inputs.dry_run || (runner.os == 'Windows' && runner.arch != 'X64')
         shell: bash
         env:
           BODO_CLI_VERSION: ${{ needs.version.outputs.version }}
@@ -491,7 +491,7 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - uses: ./.github/actions/verify-app
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && !inputs.dry_run
       - *test-cli
 
       # Tauri calls scripts/sign-windows.ps1 for the app's .exe, the installer and its uninstaller,
@@ -611,7 +611,7 @@ jobs:
           linux-desktop: true
           targets: ${{ matrix.target }}
       - uses: ./.github/actions/verify-app
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && !inputs.dry_run
       - *test-cli
 
       - name: Exercise updater signing with a temporary key
@@ -687,9 +687,9 @@ jobs:
           compression-level: 0
 
   # Only this job writes repository contents. Use the exact artifacts from this run, never a draft
-  # attachment, as inputs to the updater signer.
+  # attachment, as inputs to the updater signer. A build that never got a runner is cancelled, not failed.
   publish:
-    if: ${{ !cancelled() && !failure() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && needs.reviews.result == 'success' && needs.version.result == 'success' }}
+    if: ${{ !cancelled() && !failure() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)) && needs.reviews.result == 'success' && needs.version.result == 'success' }}
     needs: [reviews, version, android, macos, windows, linux, extension]
     runs-on: ${{ vars.CI_RUNNERS == 'github' && 'ubuntu-24.04-arm' || 'montana-mac' }}
     timeout-minutes: 20

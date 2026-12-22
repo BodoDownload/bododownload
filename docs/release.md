@@ -123,8 +123,9 @@ For a specifically authorized production operation, `scripts/release.sh release 
 dispatches a full release, and `scripts/release.sh stores apple` dispatches a separate
 store repair. Append `--force` only with explicit authorization to bypass the cross-store
 hold for that one operation. This sets the manual workflow's `force` input. It never changes
-Git history, bypasses signing or version checks, disables the store uploader's own safeguards,
-or persists to a later run. Pushes and scheduled runs always check reviews.
+Git history, bypasses signing, tests or version checks, disables the store uploader's own
+safeguards, or persists to a later run. Pushes and scheduled runs always check reviews. A manual
+release does not start store work, so follow it with `scripts/release.sh stores all`.
 
 A failed selected build stops publication. The final job verifies downloaded artifacts, creates
 the installer aliases, signs the updates and generates `SHA256SUMS`. It tags the exact commit,
@@ -257,6 +258,7 @@ Like the builds, the store pages ship from the repository:
   in the order the store shows them: `iphone` (1320 × 2868), `ipad` (2752 × 2064), `mac`
   (2880 × 1800), `play-phone` (1080 × 1920), `play-tablet` (2752 × 2064) and `chrome`
   (1280 × 800). Every image is an 8-bit RGB PNG with no alpha.
+  `scripts/store-screenshots.py` puts the current app into every picture except Chrome's.
 - [`store/play/listing.json`](../store/play/listing.json) is the Google Play listing: title, short and
   full description, contact details, the 512 × 512 icon, the 1024 × 500 feature graphic and which
   screenshot folders fill each image type. Every Stores run that reaches Play delivers the build

@@ -39,7 +39,7 @@ test('dispatch only the status check, wait for the matching run and verify every
   const { writes, api } = fixture({ states: [{ ...run, status: 'queued' }, run] });
   await checkMain(sha, false, api, async () => {});
   assert.deepEqual(writes, [['actions/workflows/stores.yml/dispatches', {
-    ref: 'main', inputs: { only: 'status', force: false },
+    ref: 'main', inputs: { only: 'status' },
   }]]);
 });
 

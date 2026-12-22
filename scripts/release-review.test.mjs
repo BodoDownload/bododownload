@@ -125,9 +125,9 @@ test('the command line dispatches only an explicit manual operation, with force 
 
 test('a rehearsal that skips the review check still runs every build', () => {
   const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
-  const builds = [...workflow.matchAll(/^  (\w+):\n    needs: version\n((?:    .*\n)+)/gm)];
+  const builds = [...workflow.matchAll(/^ {2}(\w+):\n {4}needs: version\n((?: {4}.*\n)+)/gm)];
   assert.deepEqual(builds.map(([, name]) => name), ['android', 'macos', 'windows', 'linux', 'extension']);
   for (const [, name, body] of builds) {
-    assert.match(body, /^    if: \$\{\{ !cancelled\(\) && needs\.version\.result == 'success'/m, name);
+    assert.match(body, /^ {4}if: \$\{\{ !cancelled\(\) && needs\.version\.result == 'success'/m, name);
   }
 });

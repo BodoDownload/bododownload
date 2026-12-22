@@ -234,7 +234,7 @@ jobs:
         run: |
           shopt -s nullglob
           apks=("$APP"/build/outputs/apk/universal/release/*.apk)
-          aabs=("$APP"/build/outputs/bundle/universalRelease/*.aab)
+          aabs=("$APP"/build/outputs/bundle/playRelease/*.aab)
           (( ${#apks[@]} == 1 && ${#aabs[@]} == 1 )) || { echo "::error::expected one APK and one AAB: ${apks[*]} ${aabs[*]}"; exit 1; }
           apksigner="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner"
           if [ "${SIGNED:-}" = 1 ]; then
@@ -247,6 +247,16 @@ jobs:
           "$aapt2" dump badging "${apks[0]}" | head -1
           "$aapt2" dump badging "${apks[0]}" | grep -q "versionName='$VERSION'" \
             || { echo "::error::the APK is not version $VERSION"; exit 1; }
+          # Google Play rejects a build that offers the APK, or that could install one.
+          "$aapt2" dump xmltree --file AndroidManifest.xml "${apks[0]}" > "$RUNNER_TEMP/apk-manifest"
+          grep -q "com.bododownload.client.DIRECT_UPDATES" "$RUNNER_TEMP/apk-manifest" \
+            || { echo "::error::the APK cannot offer updates"; exit 1; }
+          unzip -p "${aabs[0]}" base/manifest/AndroidManifest.xml > "$RUNNER_TEMP/play-manifest"
+          grep -aq "com.bododownload.client.slint.DownloadActivity" "$RUNNER_TEMP/play-manifest" \
+            || { echo "::error::the Play bundle's manifest is unreadable"; exit 1; }
+          if grep -aqE "DIRECT_UPDATES|REQUEST_INSTALL_PACKAGES" "$RUNNER_TEMP/play-manifest"; then
+            echo "::error::the Play bundle can update outside Google Play"; exit 1
+          fi
           suffix=""; [ "${SIGNED:-}" = 1 ] || suffix="-unsigned"
           mkdir -p "$RUNNER_TEMP/out"
           cp "${apks[0]}" "$RUNNER_TEMP/out/bododownload-$TAG-android-arm64$suffix.apk"

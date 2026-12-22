@@ -159,7 +159,7 @@ pub fn connect(app: &App, engine: Engine, _state: &std::path::Path) {
     let store = STORE.filter(|s| !s.is_empty()).map(str::to_owned);
     #[cfg(target_os = "android")]
     let store = store.or_else(|| {
-        crate::android::installed_from_play().then(|| {
+        crate::android::updates_from_play().then(|| {
             format!(
                 "https://play.google.com/store/apps/details?id={}",
                 env!("BODO_APP_ID")

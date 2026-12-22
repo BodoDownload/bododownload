@@ -39,8 +39,13 @@ android {
             java.srcDir("src/dev/java")
         }
     }
-    flavorDimensions += "abi"
-    productFlavors { create("universal") { dimension = "abi" } }
+    // "universal" is the APK people install from GitHub, "play" the bundle for Google Play.
+    // They differ only in src/universal/AndroidManifest.xml, which lets the APK offer APK updates.
+    flavorDimensions += "channel"
+    productFlavors {
+        create("universal") { dimension = "channel" }
+        create("play") { dimension = "channel" }
+    }
     // CI signs every test build with the same debug key, so a new test APK installs over the
     // last one and keeps its data. Without it, Gradle's own debug key is new on each runner.
     val testKeystore = System.getenv("BODODOWNLOAD_DEBUG_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }

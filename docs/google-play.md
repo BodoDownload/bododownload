@@ -33,6 +33,17 @@ also submits changes ready for review from the Console. The API can identify pen
 on other tracks but cannot isolate the AAB from unrelated listing or policy edits. Avoid
 editing the app in Play Console during a submission.
 
+## Updates only through Play
+
+Play's [Device and Network Abuse policy](https://support.google.com/googleplay/android-developer/answer/16559646)
+forbids an app from updating itself any other way. Google rejected 0.1.13 for it. That build offered
+the APK on GitHub unless Android named Play as the installer, and reviewers install it another way.
+
+The AAB comes from the `play` flavor and the APK from `universal`. Only `universal` has the
+`DIRECT_UPDATES` manifest entry that allows the app to offer an APK. Without it, updates open the Play
+listing. The release job stops if the AAB has that entry or can install packages. Never upload a
+bundle built from `universal`.
+
 ## What happens during a release
 
 Each release carries its [What's new](release.md#whats-new) in the listing's default

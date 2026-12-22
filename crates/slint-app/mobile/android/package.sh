@@ -30,7 +30,7 @@ case "$mode" in
         unset BODO_DEV_BUILD
         [[ ${2:-} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected an X.Y.Z version" >&2; exit 1; }
         export TAURI_CONFIG="{\"version\":\"$2\"}"
-        tasks=(:app:assembleUniversalRelease :app:bundleUniversalRelease "-PbodoVersion=$2") ;;
+        tasks=(:app:assembleUniversalRelease :app:bundlePlayRelease "-PbodoVersion=$2") ;;
     *) exit 2 ;;
 esac
 manifest=crates/slint-app/Cargo.toml

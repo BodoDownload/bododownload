@@ -100,13 +100,14 @@ public final class DownloadActivity extends NativeActivity {
         super.onDestroy();
     }
 
-    public boolean installedFromPlay() {
+    // Google Play forbids any other way to update. Its reviewers sideload the build, so the
+    // installer's name proves nothing. Only the APK's own manifest may allow APK updates.
+    public boolean updatesFromPlay() {
         try {
-            String installer = Build.VERSION.SDK_INT >= 30 ?
-                getPackageManager().getInstallSourceInfo(getPackageName()).getInstallingPackageName() :
-                getPackageManager().getInstallerPackageName(getPackageName());
-            return "com.android.vending".equals(installer);
-        } catch (Exception missing) { return false; }
+            Bundle data = getPackageManager().getApplicationInfo(getPackageName(),
+                android.content.pm.PackageManager.GET_META_DATA).metaData;
+            return data == null || !data.getBoolean("com.bododownload.client.DIRECT_UPDATES");
+        } catch (Exception missing) { return true; }
     }
 
     // Resolve only handlers visible to this app. No file access or chooser UI.

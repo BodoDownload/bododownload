@@ -326,17 +326,18 @@ pub(crate) fn background_dev_installer(
     }
 }
 
+/// Whether updates may only come from Google Play. Anything short of a clear answer means yes.
 #[cfg(feature = "production")]
-pub fn installed_from_play() -> bool {
+pub fn updates_from_play() -> bool {
     let Ok(activity) = Activity::current() else {
-        return false;
+        return true;
     };
     let Ok(mut env) = activity.vm.attach_current_thread() else {
-        return false;
+        return true;
     };
-    env.call_method(&activity.object, "installedFromPlay", "()Z", &[])
+    env.call_method(&activity.object, "updatesFromPlay", "()Z", &[])
         .and_then(|v| v.z())
-        .unwrap_or(false)
+        .unwrap_or(true)
 }
 
 pub fn motion() -> bool {

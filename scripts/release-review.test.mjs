@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkMain, retryHeld } from './release-review.mjs';
 
@@ -119,5 +120,14 @@ test('the command line dispatches only an explicit manual operation, with force 
   assert.match(cli('stores', 'play', '--force').stdout, /stores.yml .*--ref main .*only=play .*force=true/);
   for (const args of [[], ['release', 'development'], ['stores', 'status', '--force'], ['stores', 'all', '--forced']]) {
     assert.equal(cli(...args).status, 2);
+  }
+});
+
+test('a rehearsal that skips the review check still runs every build', () => {
+  const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+  const builds = [...workflow.matchAll(/^  (\w+):\n    needs: version\n((?:    .*\n)+)/gm)];
+  assert.deepEqual(builds.map(([, name]) => name), ['android', 'macos', 'windows', 'linux', 'extension']);
+  for (const [, name, body] of builds) {
+    assert.match(body, /^    if: \$\{\{ !cancelled\(\) && needs\.version\.result == 'success'/m, name);
   }
 });

@@ -162,9 +162,10 @@ jobs:
           notes="$(node scripts/whats-new.mjs github "$REQUESTED" HEAD published)"
           printf "## What's new in %s\n\n%s\n" "$REQUESTED" "$notes" | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # A rehearsal skips `reviews`, and GitHub then skips every later job that does not check for itself.
   android:
     needs: version
-    if: ${{ contains(needs.version.outputs.platforms, 'android') }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && contains(needs.version.outputs.platforms, 'android') }}
     # GitHub's Linux runners build Android without waiting for scarce hosted Macs.
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'ubuntu-24.04' }}
     timeout-minutes: 60
@@ -280,7 +281,7 @@ jobs:
 
   macos:
     needs: version
-    if: ${{ contains(needs.version.outputs.platforms, 'macos') }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && contains(needs.version.outputs.platforms, 'macos') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-mac' || 'xcode-27' }}
     timeout-minutes: 90
     env:
@@ -473,7 +474,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    if: ${{ contains(needs.version.outputs.platforms, 'windows') }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && contains(needs.version.outputs.platforms, 'windows') }}
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-windows' || 'windows-2025' }}
     timeout-minutes: 90
     env:
@@ -582,7 +583,7 @@ jobs:
 
   linux:
     needs: version
-    if: ${{ contains(needs.version.outputs.platforms, 'linux') }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && contains(needs.version.outputs.platforms, 'linux') }}
     strategy:
       fail-fast: false
       matrix:
@@ -647,6 +648,7 @@ jobs:
 
   extension:
     needs: version
+    if: ${{ !cancelled() && needs.version.result == 'success' }}
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.CI_RUNNERS != 'github' && 'montana-linux' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 10
     env:

@@ -567,6 +567,14 @@ jobs:
           }
           Get-ChildItem "$env:RUNNER_TEMP\out"
 
+      # Every desktop user gets this update by itself, so prove it on the installed live release.
+      - name: Update the live release to this build
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/check-windows-update.ps1 -Setup (Get-ChildItem "$env:RUNNER_TEMP\out\*-setup*.exe").FullName -Version $env:VERSION
+
       - name: Package the Windows CLI
         shell: bash
         env: *windows-signing

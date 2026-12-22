@@ -1,1 +1,2 @@
+# This file can't match a host. A redirect rule in the Cloudflare zone sends www to the bare domain.
 /benchmarks.csv /windows-benchmarks.csv 301

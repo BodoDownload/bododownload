@@ -1,11 +1,14 @@
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
+/*.csv
+  X-Robots-Tag: noindex
 https://bododownload.pages.dev/*
   X-Robots-Tag: noindex
 https://bododownload-6l8.pages.dev/*

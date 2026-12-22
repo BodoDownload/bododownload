@@ -99,7 +99,18 @@ const og = readFileSync(join(dist, 'og.png'));
 const [width, height] = [og.readUInt32BE(16), og.readUInt32BE(20)];
 if (width !== 1200 || height !== 630) problems.push(`og.png is ${width}×${height}, expected 1200×630`);
 if (og.length > 300_000) problems.push(`og.png is ${og.length} bytes; keep it under 300 KB`);
-if (!readFileSync(join(dist, 'robots.txt'), 'utf8').includes(`${origin}/sitemap-index.xml`)) problems.push('robots.txt does not point to the sitemap');
+const robots = readFileSync(join(dist, 'robots.txt'), 'utf8');
+if (!robots.includes(`${origin}/sitemap-index.xml`)) problems.push('robots.txt does not point to the sitemap');
+// Cloudflare turns every email link into a /cdn-cgi/ address that search engines report as a 404.
+if (!/^Disallow: \/cdn-cgi\/$/m.test(robots)) problems.push('robots.txt lets search engines crawl /cdn-cgi/');
+
+// Cloudflare Pages reads these from the build. Blocks start at the margin, their headers don't.
+const headers = new Map(readFileSync(join(dist, '_headers'), 'utf8').split(/\n(?=\S)/)
+  .map((block) => [block.split('\n', 1)[0], block]));
+if (!/Strict-Transport-Security: max-age=\d{8,}/.test(headers.get('/*') ?? '')) problems.push('_headers does not force HTTPS');
+for (const path of ['/*.csv', 'https://bododownload.pages.dev/*', 'https://bododownload-6l8.pages.dev/*']) {
+  if (!headers.get(path)?.includes('X-Robots-Tag: noindex')) problems.push(`_headers lets search engines index ${path}`);
+}
 
 if (problems.length) {
   console.error(problems.map((p) => `✗ ${p}`).join('\n'));

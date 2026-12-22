@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { edits, json, publisher } from './play-upload.mjs';
+import { Deferred, edits, json, publisher } from './play-upload.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const listingFile = join(root, 'store/play/listing.json');
@@ -56,7 +56,11 @@ export async function syncListing(accessToken, listing = readListing()) {
       await play('PATCH', edit + '/details', JSON.stringify(wantDetails), json);
       changes.push('contact details');
     }
-    const text = await play('GET', edit + '/listings/' + lang).catch(() => ({}));
+    // Only 404 means this language has no listing yet. Anything else would rewrite unchanged text.
+    const text = await play('GET', edit + '/listings/' + lang).catch(error => {
+      if (error.status !== 404) throw error;
+      return {};
+    });
     const fields = ['title', 'shortDescription', 'fullDescription'];
     if (fields.some(field => text[field] !== listing[field])) {
       const body = { language: listing.language };
@@ -92,6 +96,6 @@ if (import.meta.main) {
     console.log(await syncListing(process.env.PLAY_ACCESS_TOKEN));
   } catch (error) {
     console.error(error.message);
-    process.exitCode = 1;
+    process.exitCode = error instanceof Deferred ? 75 : 1;
   }
 }

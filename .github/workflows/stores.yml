@@ -350,11 +350,9 @@ jobs:
           export_environment_variables: false
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-      - name: Match the Play listing to store/play
-        env:
-          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-        run: node scripts/play-listing.mjs
+      # The build goes first. A listing change can start a review that would hold back this build.
       - name: Deliver the bundle to the selected Play track
+        id: upload
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           PLAY_TRACK: ${{ needs.plan.outputs.play_track }}
@@ -364,6 +362,18 @@ jobs:
             result=$?
             if [[ "$result" != 75 ]]; then exit "$result"; fi
             echo "::warning::Play has a pending release. The scheduled run will retry."
+            echo 'deferred=true' >> "$GITHUB_OUTPUT"
+          }
+      # While the build waits, a new listing review would only hold it back longer.
+      - name: Match the Play listing to store/play
+        if: steps.upload.outputs.deferred != 'true'
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          node scripts/play-listing.mjs || {
+            result=$?
+            if [[ "$result" != 75 ]]; then exit "$result"; fi
+            echo "::warning::Play is reviewing a release. A later run will update the listing."
           }
       - if: always()
         run: rm -f "$RUNNER_TEMP/release.aab"

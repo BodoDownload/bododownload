@@ -43,6 +43,10 @@ earlier release is in review or awaiting publication, it defers the submission. 
 [`edits.commit`](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit)
 with `ERROR_IF_IN_REVIEW` also protects a review that starts after the initial check.
 
+The [store listing](release.md#store-listings-and-pictures) follows in a separate edit after the build,
+so its review cannot hold back the build from the same release. If the build is deferred, the listing
+is left alone. If the build is in review, Play refuses the listing change and a later run repeats it.
+
 The job checks the [release lifecycle](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases)
 for the exact Android version code. Production requires Play to report `IN_REVIEW`,
 `APPROVED_NOT_PUBLISHED` or `PUBLISHED`.
@@ -70,5 +74,8 @@ After a rejection, Google can require manual submission. If the job reports that
 check whether the build appears in Play Console. Add the signed AAB if needed, resolve the
 rejection, check all pending changes, then select **Send for review** in Publishing overview.
 
-Run `node --test scripts/play-upload.test.mjs` to exercise the uploader locally. The tests
-use a fixture token and mocked Google APIs.
+The listing script uses the same exit codes. It stops on any failed read. Only a 404 means that
+Play has no listing in that language yet.
+
+Run `node --test scripts/play-upload.test.mjs scripts/play-listing.test.mjs` to exercise both locally.
+The tests use a fixture token and mocked Google APIs.

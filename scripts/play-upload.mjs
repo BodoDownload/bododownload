@@ -59,7 +59,7 @@ async function request(url, method, headers, body) {
     if (response.status === 403 && method === 'GET' && url.endsWith('/releases')) {
       throw new ReleaseListDenied(detail);
     }
-    throw new Error(detail);
+    throw Object.assign(new Error(detail), { status: response.status });
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid response from ' + url);
   return data;

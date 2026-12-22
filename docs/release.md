@@ -242,9 +242,10 @@ Like the builds, the store pages ship from the repository:
   (1280 × 800). Every image is an 8-bit RGB PNG with no alpha.
 - [`store/play/listing.json`](../store/play/listing.json) is the Google Play listing: title, short and
   full description, contact details, the 512 × 512 icon, the 1024 × 500 feature graphic and which
-  screenshot folders fill each image type. Every Stores run that reaches Play runs
-  [`scripts/play-listing.mjs`](../scripts/play-listing.mjs) first. It changes only what differs,
-  and an image type that differs is uploaded again in order, since Play can't reorder.
+  screenshot folders fill each image type. Every Stores run that reaches Play delivers the build
+  and then runs [`scripts/play-listing.mjs`](../scripts/play-listing.mjs). It changes only what differs,
+  and an image type that differs is uploaded again in order, since Play can't reorder. While Play
+  reviews a release, the listing waits for a later run and the job shows a warning.
 - [`store/review-notes/`](../store/review-notes) holds App Review's notes for each Apple platform.
   Each submission sends them. The reviewer contact stays in App Store Connect, out of the
   repository, and a new version copies it from the version the store shows.

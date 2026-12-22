@@ -39,7 +39,7 @@ jobs:
           node-version: '26.12.1'
       - name: Test and zip the extension
         run: |
-          node --test browser/chrome/test/handoff.test.mjs scripts/*-review.test.mjs scripts/play-upload.test.mjs scripts/microsoft-store.test.mjs
+          node --test browser/chrome/test/handoff.test.mjs scripts/*-review.test.mjs scripts/play-*.test.mjs scripts/microsoft-store.test.mjs scripts/next-release.test.mjs scripts/whats-new.test.mjs
           node scripts/design/tokens.mjs --check
           node --test scripts/dev-extension.test.mjs scripts/sign-dev.test.mjs
           python3 scripts/update-ios-simulator.test.py

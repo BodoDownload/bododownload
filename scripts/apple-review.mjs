@@ -17,6 +17,9 @@ function check(value, message) {
   if (!value) throw new Error(message);
 }
 
+// Apple gave no usable answer. A write may still have been applied, so read Apple's state again.
+export class Unavailable extends Error {}
+
 // Split the Android version code into Apple's 4.2.2 digit fields. Add one
 // to the first field because CFBundleVersion may not start with zero.
 export function buildNumber(version) {
@@ -38,19 +41,25 @@ export function connect({ ASC_KEY_ID: kid, ASC_ISSUER_ID: iss, ASC_KEY_BASE64 },
     const claims = { iss, iat, exp: iat + 120, aud: 'appstoreconnect-v1' };
     const data = encode({ alg: 'ES256', kid, typ: 'JWT' }) + '.' + encode(claims);
     const signature = sign('sha256', Buffer.from(data), { key, dsaEncoding: 'ieee-p1363' });
+    const failed = message => { throw new Unavailable(method + ' ' + path + ' ' + message); };
     const response = await send(url, {
       method,
       headers: { Authorization: 'Bearer ' + data + '.' + signature.toString('base64url'), 'Content-Type': 'application/json' },
       body: method === 'GET' ? undefined : JSON.stringify({ data: options }),
       redirect: 'error',
       signal: AbortSignal.timeout(20000),
-    });
-    const payload = await response.json();
+    }).catch(() => failed('got no answer from Apple'));
+    const text = await response.text().catch(() => failed('got an incomplete answer from Apple'));
+    // A gateway error can be an HTML page.
+    let payload;
+    try { payload = JSON.parse(text); } catch { payload = {}; }
     if (!response.ok) {
-      const errors = payload.errors?.map(e => [e.code, e.detail || e.title].join(' ')).join(' / ');
-      throw new Error(method + ' ' + path + ' returned ' + response.status + ' ' + (errors || 'from Apple'));
+      const errors = payload?.errors?.map(e => [e.code, e.detail || e.title].join(' ')).join(' / ');
+      const message = 'returned ' + response.status + ' ' + (errors || 'from Apple');
+      if (response.status >= 500) failed(message);
+      throw new Error(method + ' ' + path + ' ' + message);
     }
-    check(payload.data && !payload.links?.next, 'Incomplete App Store Connect response for ' + path);
+    check(payload?.data && !payload.links?.next, 'Incomplete App Store Connect response for ' + path);
     return payload;
   };
 }
@@ -60,14 +69,37 @@ async function verifyListing(api) {
   check(listing.data.id === app && listing.data.attributes.bundleId === bundleId, 'Unexpected Apple app or bundle ID');
 }
 
+// Is this the draft that an interrupted run left for the latest public release? It must be the only
+// version beside the live one and hold that release's exact build. An open submission may hold
+// nothing else. Another version, another build or an actual review never matches.
+async function interrupted(api, release, { data, included }, reviews) {
+  const current = data.filter(v => v.attributes.appVersionState !== 'REPLACED_WITH_NEW_VERSION');
+  const drafts = current.filter(v => v.attributes.appVersionState !== 'READY_FOR_DISTRIBUTION');
+  const [draft] = drafts;
+  if (current.length !== 2 || drafts.length !== 1 || !editable.includes(draft.attributes.appVersionState)
+      || draft.attributes.versionString !== release) return false;
+  const link = draft.relationships?.build?.data;
+  const build = link && included?.find(r => r.type === 'builds' && r.id === link.id);
+  if (build?.attributes.version !== buildNumber(release)) return false;
+  if (!reviews.length) return true;
+  if (reviews.length !== 1 || reviews[0].attributes.state !== 'READY_FOR_REVIEW') return false;
+  const { data: items } = await api('GET', 'reviewSubmissions/' + reviews[0].id + '/items', { include: 'appStoreVersion' });
+  return items.length === 0 || (items.length === 1 && items[0].relationships?.appStoreVersion?.data?.id === draft.id);
+}
+
 // Inspect both platform records, including any new version alongside the live one.
 // An upload marked VALID only passed processing. It says nothing about App Review.
-export async function appleReviews(api) {
+// With the latest public release, also name the platform whose interrupted draft can be resumed.
+// That platform is still not clear.
+export async function appleReviews(api, release) {
   await verifyListing(api);
-  return Promise.all(Object.values(platforms).map(async platform => {
-    const { data } = await api('GET', 'apps/' + app + '/appStoreVersions', {
+  return Promise.all(Object.entries(platforms).map(async ([name, platform]) => {
+    const versions = await api('GET', 'apps/' + app + '/appStoreVersions', {
       'filter[platform]': platform, 'fields[appStoreVersions]': 'platform,versionString,appVersionState', limit: 200,
+      ...release && { 'fields[appStoreVersions]': 'platform,versionString,appVersionState,build',
+        include: 'build', 'fields[builds]': 'version' },
     });
+    const { data } = versions;
     check(Array.isArray(data) && data.every(v => v.attributes.platform === platform),
       'Unexpected Apple platform response');
     const states = data.map(v => v.attributes.appVersionState).filter(s => s !== 'REPLACED_WITH_NEW_VERSION');
@@ -78,10 +110,12 @@ export async function appleReviews(api) {
     });
     check(Array.isArray(reviews) && reviews.every(r => r.attributes.platform === platform),
       'Unexpected Apple submission response');
-    return {
+    const result = {
       store: platform, clear: states.length === 1 && states[0] === 'READY_FOR_DISTRIBUTION' && !reviews.length,
       state: [...states, ...reviews.map(r => r.attributes.state)].join(', ') || 'no current version',
     };
+    if (!result.clear && release && await interrupted(api, release, versions, reviews)) result.resume = name;
+    return result;
   }));
 }
 
@@ -177,7 +211,10 @@ export function reviewDetail(platform, read = file => readFileSync(new URL('../s
 
 const contactFields = ['contactFirstName', 'contactLastName', 'contactPhone', 'contactEmail'];
 const reviewDetailOf = (api, version) => api('GET', 'appStoreVersions/' + version.id + '/appStoreReviewDetail')
-  .then(reply => reply?.data ?? null, () => null);
+  .then(reply => reply?.data ?? null, error => {
+    if (error instanceof Unavailable) throw error;
+    return null;
+  });
 
 async function setReviewDetail(api, platform, version, previous) {
   const attributes = reviewDetail(platform);
@@ -195,7 +232,7 @@ async function setReviewDetail(api, platform, version, previous) {
     relationships: { appStoreVersion: resource('appStoreVersions', version.id) } });
 }
 
-async function submit(api, platform, version, build) {
+async function submit(api, platform, version, build, progress) {
   const drafts = await api('GET', 'apps/' + app + '/reviewSubmissions', {
     'filter[platform]': platform, 'filter[state]': 'READY_FOR_REVIEW',
   });
@@ -222,10 +259,15 @@ async function submit(api, platform, version, build) {
     'Refusing to submit a draft with missing or unrelated review items');
   const link = await api('GET', 'appStoreVersions/' + version.id + '/relationships/build');
   check(link.data.id === build.id, 'The review draft no longer has the expected build');
+  progress.submission = draft.id;
   const { data } = await api('PATCH', path, {
     type: 'reviewSubmissions', id: draft.id, attributes: { submitted: true },
   });
-  check(data.id === draft.id && ['WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(data.attributes.state),
+  return confirmed(draft.id, data);
+}
+
+function confirmed(id, data) {
+  check(data.id === id && ['WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(data.attributes.state),
     'Apple did not confirm review submission. State ' + data.attributes.state);
   return { status: 'submitted', detail: 'Review ' + data.id + ' is ' + data.attributes.state };
 }
@@ -234,7 +276,12 @@ const submitted = ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'ACCEPTED', 'PENDING_APPLE
   'PENDING_DEVELOPER_RELEASE', 'PROCESSING_FOR_DISTRIBUTION', 'READY_FOR_DISTRIBUTION'];
 const editable = ['PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW'];
 
-async function review(api, platform, version, build, env, notesFor) {
+async function review(api, platform, version, build, env, notesFor, progress) {
+  // The answer to an earlier submit was lost. Ask for that submission before starting another one.
+  if (progress.submission) {
+    const { data } = await api('GET', 'reviewSubmissions/' + progress.submission);
+    if (data.attributes.state !== 'READY_FOR_REVIEW') return confirmed(progress.submission, data);
+  }
   const states = [...submitted, ...editable, 'DEVELOPER_REJECTED', 'REJECTED', 'INVALID_BINARY',
     'METADATA_REJECTED', 'WAITING_FOR_EXPORT_COMPLIANCE'];
   const { data } = await api('GET', 'apps/' + app + '/appStoreVersions', {
@@ -287,7 +334,7 @@ async function review(api, platform, version, build, env, notesFor) {
     await setNotes(api, target, notesFor(platform, version, released.attributes.versionString) || env.APPLE_WHATS_NEW);
   }
   await setReviewDetail(api, platform, target, released);
-  return submit(api, platform, target, build);
+  return submit(api, platform, target, build, progress);
 }
 
 // The App Store skips the releases its review held back, so What's New covers everything since
@@ -300,37 +347,57 @@ function storeNotes(platform, version, live) {
   }
 }
 
+const retries = 4;
+
 export async function runReview({ api, platform, version, mode, env, deliver = upload, pause = sleep, now = Date.now, notesFor = storeNotes }) {
   check(Object.hasOwn(platforms, platform) && ['upload', 'release', 'retry'].includes(mode), 'Invalid Apple platform or mode');
   check(mode === 'upload' || ['true', 'false'].includes(env.APPLE_USES_NON_EXEMPT_ENCRYPTION),
     'Set APPLE_USES_NON_EXEMPT_ENCRYPTION to the team’s approved true or false answer');
   const build = buildNumber(version);
   const os = platforms[platform];
-  await verifyListing(api);
-  const lookup = () => findBuild(api, os, version, build);
-  let current = await lookup();
-  if (current.state === 'ABSENT') {
-    check(mode !== 'retry', 'No matching Apple delivery for retry');
-    await deliver(platform, version, build);
-    current = await lookup();
-  }
-  const start = now();
-  for (;;) {
-    console.log(os, version, 'build', build, 'Apple state', current.state);
-    if (current.record) {
-      if (mode === 'upload') {
-        return { status: 'uploaded', detail: 'Apple processed build ' + build + '. Review is on hold pending store setup.' };
-      }
-      return review(api, os, version, current.record, env, notesFor);
-    }
-    if (now() - start >= 600000) {
-      check(current.state !== 'ABSENT', 'Apple accepted the upload but no matching delivery record appeared');
-      return { status: 'deferred', detail: 'Apple is still processing build ' + build + ' (' + current.state + ')' };
-    }
-    await pause(20000);
-    const next = await lookup();
-    check(current.state === 'ABSENT' || next.state !== 'ABSENT', 'Apple stopped reporting the matching build and delivery');
+  // Everything that must survive a retry, so no pass uploads or submits twice.
+  const progress = {};
+  let current, start, delivered = false;
+  const refresh = async () => {
+    const next = await findBuild(api, os, version, build);
+    check(!current || current.state === 'ABSENT' || next.state !== 'ABSENT', 'Apple stopped reporting the matching build and delivery');
     current = next;
+  };
+  const pass = async () => {
+    await verifyListing(api);
+    await refresh();
+    if (current.state === 'ABSENT' && !delivered) {
+      check(mode !== 'retry', 'No matching Apple delivery for retry');
+      await deliver(platform, version, build);
+      delivered = true;
+      await refresh();
+    }
+    start ??= now();
+    for (;;) {
+      console.log(os, version, 'build', build, 'Apple state', current.state);
+      if (current.record) {
+        if (mode === 'upload') {
+          return { status: 'uploaded', detail: 'Apple processed build ' + build + '. Review is on hold pending store setup.' };
+        }
+        return review(api, os, version, current.record, env, notesFor, progress);
+      }
+      if (now() - start >= 600000) {
+        check(current.state !== 'ABSENT', 'Apple accepted the upload but no matching delivery record appeared');
+        return { status: 'deferred', detail: 'Apple is still processing build ' + build + ' (' + current.state + ')' };
+      }
+      await pause(20000);
+      await refresh();
+    }
+  };
+  // Start over from Apple's current state after an outage. A write that got through is found and kept.
+  for (let failures = 1; ; failures++) {
+    try {
+      return await pass();
+    } catch (error) {
+      if (!(error instanceof Unavailable) || failures > retries) throw error;
+      console.log('::warning::' + error.message + '. Checking Apple again (' + failures + ' of ' + retries + ').');
+      await pause(failures * 15000);
+    }
   }
 }
 

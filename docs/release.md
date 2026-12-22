@@ -67,12 +67,20 @@ run `gh workflow run stores.yml --ref main -f only=status`. This mode cannot sub
 | Chrome | The expected item is published with no competing submission, warning or unresolved upload. |
 | Microsoft | With Partner Center configured, the draft is ready with no ongoing submission ID. This checks for ongoing work. It cannot certify the result of a past submission. With no settings the store is excluded. With only the product ID the summary reports that the API is not connected and releases continue, so check Partner Center by hand. Any other partial configuration blocks. |
 
+One draft has an exception. If a run stops halfway, for example during an Apple outage, it can leave
+an App Store version for the latest public release that was never submitted. The scheduled run
+finishes that draft once every other store is clear, and starts nothing else in the same run. It must be
+the only version beside the live one, hold that release's exact build and share its submission with
+nothing else. Release's own check and manual runs still hold on it. See
+[interrupted submissions](apple-review.md#interrupted-submissions).
+
 An approval awaiting manual publication still holds the next rollout. Resolve any rejection,
 draft, export answer or managed publication in the store console. The checks never withdraw
 a submission. They cover app releases. Unrelated listing or policy changes can still require
 manual attention.
 
-Every six hours Stores checks again. If main is ahead of the latest public tag, only the
+Every six hours Stores checks again. If main is ahead of the latest public tag and no interrupted App
+Store draft is waiting, only the
 current commit's original push run with a failed review step can be replayed. A replaced
 commit, failed build, failed signing job, cancellation or manual run is ineligible. A retry
 repeats the checks and builds. [GitHub limits reruns to 30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
@@ -236,7 +244,8 @@ direct downloads available. GitHub rechecks reviews every six hours. For a repai
   uploading it to the configured track. Production requires separate activation.
 - **[Apple](apple-review.md)** signs iPhone and iPad together and macOS separately. With signing
   configured, every release uploads builds. Review waits for the export answer.
-  Scheduled checks resume review for existing uploads. A new build needs a release or repair run.
+  Scheduled checks resume review for existing uploads, including an
+  [interrupted draft](apple-review.md#interrupted-submissions). A new build needs a release or repair run.
 - **[Microsoft Store](microsoft-store.md)** uses a separate signed installer containing
   the offline WebView2 runtime. The direct update stays small.
 

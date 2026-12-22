@@ -19,8 +19,11 @@ Create a dedicated [team API key](https://developer.apple.com/documentation/apps
 Signing and upload can run before the listing is ready. Leave the export answer unset to
 upload without submitting for review. This mode waits for Apple to process
 the build and leaves the encryption declaration, app version and review queue untouched.
-Complete the listing and confirm the export determination before enabling review. The next
-scheduled check can submit the current upload without rebuilding.
+Complete the listing and confirm the export determination before enabling review. Once a version is
+live on both platforms, the next scheduled check can submit the current upload without rebuilding, as
+long as every store is clear and main has no newer release waiting. The first version of a platform
+always holds the [review check](release.md#waiting-for-store-approval), so it needs an authorized
+manual run with `--force`.
 
 Use these GitHub Actions variables.
 
@@ -40,6 +43,19 @@ The action expects a trusted main checkout with Node and the repository toolchai
 2. If the build is absent, the macOS runner signs an [iOS archive](ios.md) or runs the [Mac App Store packager](mac-app-store.md). The signing keychain is temporary. Xcode's `altool` validates and uploads the signed package. The API key stays out of compilation.
 3. The action checks processing every 20 seconds for up to ten minutes. Failed or ambiguous builds, API errors, conflicting metadata and unexpected review items fail the job. The action only submits the chosen version and verifies the attached build again before submitting.
 4. [Apple allows one app version under review per platform](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/overview-of-submitting-for-review/). Another version can enter review [after distribution](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/). A slow upload or an earlier review yields a `deferred` warning and job summary. An existing review stays intact.
-5. The scheduled retry checks the latest released version. If several pushes arrive during a review, newer releases can supersede older queued uploads. A retry requires only Node, the API credentials and metadata variables. It never signs or uploads another copy. `submitted` and `already-submitted` describe App Store Connect state. Apple still decides approval and distribution.
+5. The scheduled retry checks the latest released version once the [review check](release.md#waiting-for-store-approval) passes. If several pushes arrive during a review, newer releases can supersede older queued uploads. A retry requires only Node, the API credentials and metadata variables. It never signs or uploads another copy. `submitted` and `already-submitted` describe App Store Connect state. Apple still decides approval and distribution.
 
-Run `node --test scripts/apple-review.test.mjs` for offline API fixtures. The action uses Apple's [App Store Connect API](https://developer.apple.com/documentation/appstoreconnectapi) and [team JWT authentication](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests).
+## Interrupted submissions
+
+If Apple returns a server error or does not answer, the action waits and starts again from Apple's current state, up to four times in one run with 15 to 60 seconds between tries. A write whose answer was lost is found and kept, so a build is uploaded once and a version is submitted once. An answer that rejects the request, such as missing metadata, fails the job at once.
+
+If Apple stays unavailable, the run can leave a version that was never submitted. The next scheduled run finishes it when all of these are true:
+
+- The version belongs to the latest public release and holds that release's exact build.
+- It is the only version beside the live one and is still in `PREPARE_FOR_SUBMISSION` or `READY_FOR_REVIEW`.
+- There is no open review submission, or only one draft submission that is empty or holds just this version.
+- The other Apple platform and every other store are clear.
+
+This also works after main has moved on, because the draft would hold the newer release. That release continues after Apple approves the version. Any other draft holds all releases until you resolve it in App Store Connect. To finish sooner, choose **Re-run failed jobs** on the interrupted Stores run.
+
+Run `node --test scripts/apple-review.test.mjs scripts/store-review.test.mjs` for offline API fixtures. The action uses Apple's [App Store Connect API](https://developer.apple.com/documentation/appstoreconnectapi) and [team JWT authentication](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests).

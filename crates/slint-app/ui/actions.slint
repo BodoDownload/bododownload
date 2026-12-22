@@ -55,7 +55,7 @@ export global ActionStyle {
     public pure function primary-label(id: ActionId) -> string {
         if (id == ActionId.open) { return "Open"; }
         if (id == ActionId.reveal) { return "Show in folder"; }
-        if (id == ActionId.fresh) { return "Use a fresh link"; }
+        if (id == ActionId.fresh) { return "Refresh link"; }
         if (id == ActionId.retry) { return "Retry"; }
         if (id == ActionId.resume) { return "Resume"; }
         // Details keeps a disabled Pause control while the transfer stops.

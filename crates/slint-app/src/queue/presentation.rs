@@ -1,6 +1,6 @@
 //! Menu ordering, wording and shortcut hints. Action identity comes from
 //! the same projection used by rows and Details.
-use super::actions::{accepts, Selection};
+use super::actions::{accepts, upcoming, Selection};
 use crate::{ActionId, Command, Transfer, TransferStatus};
 
 // Render the Mac key with the shared backspace icon, independent of font coverage.
@@ -53,17 +53,14 @@ pub fn actions(
     if phone {
         add(ActionId::Toggle, "Select", "");
     }
-    match item.primary {
-        ActionId::Pause => add(item.primary, "Pause", "Space"),
-        ActionId::Fresh if phone && can_replace => add(item.primary, "Fresh link", ""),
-        ActionId::Resume => add(item.primary, "Resume", "Space"),
-        ActionId::Retry => add(item.primary, "Retry", ""),
+    let primary = upcoming(item.primary, item.status);
+    match primary {
+        ActionId::Pause => add(primary, "Pause", "Space"),
+        ActionId::Fresh if phone && can_replace => add(primary, "Refresh link", ""),
+        ActionId::Resume => add(primary, "Resume", "Space"),
+        ActionId::Retry => add(primary, "Retry", ""),
         ActionId::Open => {
-            add(
-                item.primary,
-                "Open",
-                if mobile || phone { "" } else { "Enter" },
-            );
+            add(primary, "Open", if mobile || phone { "" } else { "Enter" });
             if !phone {
                 add(ActionId::Reveal, "Show in folder", "");
             }
@@ -71,8 +68,8 @@ pub fn actions(
         _ => (),
     }
     if !phone {
-        if can_replace && accepts(ActionId::Fresh, item.primary) {
-            add(ActionId::Fresh, "Use a fresh link…", "");
+        if can_replace && accepts(ActionId::Fresh, primary) {
+            add(ActionId::Fresh, "Refresh link…", "");
         }
         if item.status == TransferStatus::Queued {
             let queued = rows.iter().filter(|r| r.status == TransferStatus::Queued);
@@ -131,6 +128,39 @@ mod tests {
             actions(&expired, &rows, false, false, true)[0].label,
             "Resume 1 download"
         );
+    }
+
+    #[test]
+    fn a_menu_opened_while_pausing_lists_what_the_paused_download_accepts() {
+        let row = |status, primary| Transfer {
+            status,
+            primary,
+            ..Default::default()
+        };
+        let pausing = row(TransferStatus::Pausing, ActionId::None);
+        let paused = row(TransferStatus::Paused, ActionId::Resume);
+        for (phone, can_replace) in [(false, true), (false, false), (true, true)] {
+            let keys = |row: &Transfer| -> Vec<_> {
+                actions(row, std::slice::from_ref(row), phone, phone, can_replace)
+                    .into_iter()
+                    .map(|action| (action.key, action.label))
+                    .collect()
+            };
+            assert_eq!(keys(&pausing), keys(&paused));
+            assert!(keys(&pausing)
+                .iter()
+                .any(|(key, _)| *key == ActionId::Resume));
+            assert_eq!(
+                keys(&pausing)
+                    .iter()
+                    .any(|(_, label)| label == "Refresh link…"),
+                can_replace && !phone
+            );
+        }
+        // A row that is moving or being sent has no action to offer until that ends.
+        let sending = row(TransferStatus::Paused, ActionId::None);
+        let menu = actions(&sending, std::slice::from_ref(&sending), false, false, true);
+        assert_eq!(menu[0].key, ActionId::Copy);
     }
 
     #[test]

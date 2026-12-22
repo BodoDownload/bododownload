@@ -191,7 +191,7 @@ export component TransferActions inherits ActionGroup {
         tint: root.paused || root.failed ? Flow.t.on-chrome : Flow.t.ink;
         hoverable: !root.paused && !root.failed;
         label: Session.ready ? self.tip : self.tip + " " + root.item.title + root.item.tail;
-        tip: root.command == ActionId.fresh ? "Paste a fresh link" : ActionStyle.primary-label(root.command);
+        tip: ActionStyle.primary-label(root.command);
         clicked => { Session.act(root.command, root.item.id); }
     }
 }

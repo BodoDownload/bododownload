@@ -643,7 +643,7 @@
     void refresh();
   }
 
-  // ───────── Fresh link (keeps saved progress; the engine checks it is the same file)
+  // ───────── Refresh link (keeps saved progress; the engine checks it is the same file)
   function askFreshLink(item: Download) {
     freshTarget = item;
     freshValue = '';
@@ -1079,7 +1079,7 @@
 <AddDownloadDialog bind:this={addDialog} bind:open={addOpen} {platform} {mobile} defaultConnections={connections}
   prefill={addPrefill} incoming={incomingDownload} devices={pairedDevices} onSent={sentAdded} onAdded={added} onBrowserFallback={() => notify('Chrome will continue the download.')} />
 
-<Modal bind:open={freshOpen} title="Use a fresh link" closable={false}>
+<Modal bind:open={freshOpen} title="Refresh link" closable={false}>
   <ModalText description>
     {freshTarget?.fileName} keeps {freshTarget ? units(freshTarget.bytesWritten) : ''} already saved. BodoDownload checks the new link points to the same file, then fetches only what's missing.
   </ModalText>
@@ -1090,7 +1090,7 @@
     {#if freshError}<p class="form-error" role="alert">{freshError}</p>{/if}
     <ModalFooter>
       <Dialog.Close>{#snippet child({ props })}<Button {...props}>Not now</Button>{/snippet}</Dialog.Close>
-      <Button variant="primary" type="submit" disabled={freshBusy || !freshValue.trim()}>{freshBusy ? 'Checking…' : 'Resume'}</Button>
+      <Button variant="primary" type="submit" disabled={freshBusy || !freshValue.trim()}>{freshBusy ? 'Checking…' : 'Refresh link'}</Button>
     </ModalFooter>
   </form>
 </Modal>

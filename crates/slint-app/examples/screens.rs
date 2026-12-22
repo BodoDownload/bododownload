@@ -112,7 +112,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .as_slice()
                 .into(),
         );
+        s.set_can_refresh(page.rows[0].status == bododownload_slint::TransferStatus::Paused);
         s.invoke_show(PanelId::Details);
+    }
+    if screen.contains("refresh") {
+        s.set_detail(page.rows[0].clone());
+        s.invoke_show(PanelId::FreshLink);
     }
     if screen.contains("settings") {
         s.invoke_show(PanelId::Settings);

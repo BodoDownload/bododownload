@@ -1,7 +1,8 @@
 //! Validate form submissions before handing them to the engine or another device.
 use crate::{platform, App, PanelId, Session};
-use bododownload_engine::{AddRequest, Engine};
+use bododownload_engine::{AddRequest, Download, Engine, Error};
 use slint::ComponentHandle;
+use std::time::{Duration, Instant};
 
 pub(super) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
     let s = app.global::<Session>();
@@ -92,7 +93,7 @@ pub(super) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
     let weak = app.as_weak();
     tokio::spawn(async move {
         let result = if replacing {
-            engine.replace_link(&id, &req.url).await
+            replace(&engine, &id, &req.url).await
         } else {
             if req.file_name.is_none() {
                 req.file_name = super::probe_name(&engine, &req.url).await;
@@ -122,4 +123,17 @@ pub(super) fn submit(app: &App, engine: Engine, copy: Option<&url::Url>) {
             }
         });
     });
+}
+
+/// The sheet can open while the download is still saving its progress.
+async fn replace(engine: &Engine, id: &str, url: &str) -> bododownload_engine::Result<Download> {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match engine.replace_link(id, url).await {
+            Err(Error::StillStopping) if Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            result => return result,
+        }
+    }
 }

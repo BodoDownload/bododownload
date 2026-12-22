@@ -15,11 +15,11 @@ const icons = {
   delete: IconTrash, clear: IconCircleCheck,
 };
 const labels = {
-  pause: 'Pause', resume: 'Resume', retry: 'Retry', fresh: 'Use a fresh link…', reveal: 'Show in folder',
+  pause: 'Pause', resume: 'Resume', retry: 'Retry', fresh: 'Refresh link…', reveal: 'Show in folder',
   front: 'Start next', back: 'Send to back', copy: 'Copy link', details: 'Details', toggle: 'Select', delete: 'Delete…',
 };
 const short: Partial<Record<FileAction, string>> = {
-  fresh: 'Fresh link', reveal: 'Folder', front: 'Next', copy: 'Link', delete: 'Delete',
+  fresh: 'Refresh link', reveal: 'Folder', front: 'Next', copy: 'Link', delete: 'Delete',
 };
 
 function icon(action: FileAction, phoneStorage: boolean) {

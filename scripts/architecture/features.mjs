@@ -7,7 +7,7 @@ import { checkPackages, metadata } from './layers.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const manifest = 'crates/slint-app/Cargo.toml';
 export const features = new Map([
-  ['queue', ['queue', 'recovery', 'quit', 'quit_refused', 'queue_actions', 'queue_selection', 'context_menu', 'file_row', 'viewport']],
+  ['queue', ['queue', 'recovery', 'refresh_link', 'quit', 'quit_refused', 'queue_actions', 'queue_selection', 'context_menu', 'file_row', 'viewport']],
   ['links', ['automation', 'automation_motion', 'quit']],
   ['schedule', ['schedule', 'automation']],
   ['settings', ['settings', 'schedule', 'motion']],

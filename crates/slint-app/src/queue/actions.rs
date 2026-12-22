@@ -34,6 +34,21 @@ pub(crate) fn primary(download: &Download) -> ActionId {
     }
 }
 
+/// A menu outlives a pause that is still saving its progress. Offer what the row accepts next,
+/// so the menu never opens without Resume.
+pub(crate) fn upcoming(primary: ActionId, status: TransferStatus) -> ActionId {
+    if status == TransferStatus::Pausing {
+        ActionId::Resume
+    } else {
+        primary
+    }
+}
+
+pub(crate) fn can_refresh(download: &Download) -> bool {
+    let next = upcoming(primary(download), download.state.into());
+    accepts(ActionId::Fresh, next)
+}
+
 pub(crate) fn pausable(download: &Download) -> bool {
     primary(download) == ActionId::Pause
 }

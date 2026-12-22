@@ -230,6 +230,9 @@ impl Controller {
                 feedback(&mut detail, activity);
                 s.set_can_relocate(super::actions::can_relocate(activity));
                 s.set_can_handoff(activity.can_handoff);
+                s.set_can_refresh(
+                    super::actions::can_refresh(d) && self.engine.can_replace_link(&d.id),
+                );
                 s.set_integrity(
                     if activity.verified_bytes.is_some() {
                         "Verifying…"

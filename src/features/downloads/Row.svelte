@@ -86,7 +86,7 @@
       <IconButton label={'Resume ' + item.fileName} tip="Resume" variant="chrome" size="lg" disabled={busy}
         onclick={() => onAction('resume', item)}><IconPlay size={20} /></IconButton>
     {:else if primary === 'fresh'}
-      <IconButton label={'Paste a fresh link for ' + item.fileName} tip="Paste a fresh link" variant="chrome" size="lg" disabled={busy}
+      <IconButton label={'Refresh link for ' + item.fileName} tip="Refresh link" variant="chrome" size="lg" disabled={busy}
         onclick={() => onAction('fresh', item)}><IconLink size={20} /></IconButton>
     {:else if primary === 'retry'}
       <IconButton label={'Retry ' + item.fileName} tip="Retry" variant="chrome" size="lg" disabled={busy}

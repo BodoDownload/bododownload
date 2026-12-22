@@ -343,6 +343,38 @@ async fn fresh_redirect_to_same_file_fetches_only_missing_ranges() {
 }
 
 #[tokio::test]
+async fn a_pausing_download_already_offers_a_new_link() {
+    let origin = Origin::start().await;
+    let directory = TempDir::new().unwrap();
+    let engine = Engine::open(directory.path().join("state")).unwrap();
+    let id = engine
+        .add(AddRequest {
+            url: origin.url("/old"),
+            directory: directory.path().to_str().unwrap().to_owned(),
+            file_name: Some("payload.bin".into()),
+            connections: Some(2),
+        })
+        .await
+        .unwrap()
+        .id;
+    observe(&engine, &id, |item| item.bytes_written > 0).await;
+    assert!(!engine.can_replace_link(&id));
+    // The worker cannot run before the next await, so the pause is still saving its progress.
+    assert_eq!(engine.pause(&id).unwrap().state, DownloadState::Pausing);
+    assert!(engine.can_replace_link(&id));
+    let link = origin.url("/fresh");
+    assert!(matches!(
+        engine.replace_link(&id, &link).await,
+        Err(Error::StillStopping)
+    ));
+    observe(&engine, &id, |item| item.state == DownloadState::Paused).await;
+    assert!(engine.can_replace_link(&id));
+    origin.state.expired.store(true, Ordering::Release);
+    engine.replace_link(&id, &link).await.unwrap();
+    assert_complete(&engine, &id, &origin, directory.path()).await;
+}
+
+#[tokio::test]
 async fn authorization_failure_without_the_stage_has_no_refresh_hint() {
     let origin = Origin::start().await;
     let directory = TempDir::new().unwrap();

@@ -90,7 +90,8 @@ impl Engine {
     }
 
     /// Check a paused or failed row before offering a fresh link. This may
-    /// inspect the partial file but never contacts the server.
+    /// inspect the partial file but never contacts the server. A row that is
+    /// still pausing gets its answer early, without the file it is writing.
     pub fn can_replace_link(&self, id: &str) -> bool {
         let record = {
             let queue = self.queue();
@@ -98,6 +99,9 @@ impl Engine {
                 return false;
             };
             let record = &queue.records()[index];
+            if record.download.state == DownloadState::Pausing {
+                return record.can_restart_source() || record.can_replace_source();
+            }
             if queue.running.contains_key(id)
                 || !matches!(
                     record.download.state,

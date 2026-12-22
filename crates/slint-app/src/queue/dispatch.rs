@@ -1,7 +1,7 @@
 //! Every queue entry point goes through the same action and target checks.
 use super::{actions, model, presentation, selection, Controller, PauseRequest, Result};
 use crate::{platform, projection, ActionId, App, Flow, PanelId, Session};
-use bododownload_engine::{Engine, Error, QueueEdge, QueueMove};
+use bododownload_engine::{DownloadState, Engine, Error, QueueEdge, QueueMove};
 use slint::{ComponentHandle, Model};
 use std::collections::HashSet;
 
@@ -91,7 +91,7 @@ impl Controller {
                     0
                 });
                 let d = self.engine.download(id)?;
-                if cmd == ActionId::Fresh && !actions::accepts(cmd, actions::primary(&d)) {
+                if cmd == ActionId::Fresh && !actions::can_refresh(&d) {
                     return Ok(());
                 }
                 s.set_detail(projection::transfer(&d, self.view.selected.contains(id)));
@@ -180,6 +180,9 @@ impl Controller {
             )?,
             ActionId::Resume | ActionId::Retry => {
                 let current = self.engine.download(id)?;
+                if current.state == DownloadState::Pausing {
+                    return Err(Error::StillStopping.into());
+                }
                 if actions::accepts(cmd, actions::primary(&current)) {
                     execute(&self.engine, cmd, id)?;
                 }

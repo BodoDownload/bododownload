@@ -84,10 +84,15 @@ component NewDownload inherits Rectangle {
         y: more.y + more.height + Space.md; expanded: !root.refresh && root.expanded; extent: fields.height + 20px;
         fields := DownloadOptions { y: 0; submitted => { Session.submit(); } }
     }
+    refresh-note := Label {
+        visible: root.refresh; x: 0; y: link-row.height + Space.compact; width: parent.width;
+        wrap: word-wrap; font-size: TypeScale.meta; color: Flow.t.mute;
+        text: "Paste a new link to the same file. The part you already have is kept.";
+    }
     submit := DialogActions {
-        y: root.refresh ? 96px : options.y + options.height + Space.md;
+        y: root.refresh ? refresh-note.y + refresh-note.preferred-height + Space.lg : options.y + options.height + Space.md;
         primary-only: Flow.phone; stretch-primary: Session.target != "";
-        caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(root.link) ? "Review links" : "Start download";
+        caption: Session.busy ? (root.refresh ? "Checking…" : Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Refresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(root.link) ? "Review links" : "Start download";
         enabled: !Session.busy; cancel-enabled: !Session.busy;
         canceled => { Session.dismiss(); }
         accepted => { Session.submit(); }
@@ -145,6 +150,16 @@ component Details inherits Rectangle {
             placement: secondary; x: parent.width - self.width; width: self.preferred-width; height: Size.action;
             if root.completed: Action { icon: Icons.folder; label: "Show in folder"; base: Flow.fill;
                 clicked => { Session.act(ActionId.reveal,Session.detail.id); } }
+            // First in a group that ends at the right edge, so its arrival moves no other button.
+            if Session.can-refresh && Session.detail.primary != ActionId.fresh: refresh := Rectangle {
+                private property <bool> entered;
+                init => { self.entered = true; }
+                width: button.width; opacity: entered ? 1 : 0;
+                animate opacity { duration: Flow.reduced ? Flow.fade : Flow.row-enter; easing: Curves.ease-out; }
+                button := Action { icon: Icons.link; label: "Refresh link"; base: Flow.fill;
+                    enabled: !root.moving && !root.sending;
+                    clicked => { Session.act(ActionId.fresh,Session.detail.id); } }
+            }
             Action { icon: Icons.copy; label: "Copy link"; base: Flow.fill;
                 clicked => { Session.act(ActionId.copy,Session.detail.id); } }
             Action { icon: Icons.trash; label: "Delete"; enabled: !root.moving && !root.sending; tint: Flow.t.danger-ink; base: Flow.t.tint;
@@ -261,7 +276,7 @@ export component Panels inherits Rectangle {
         if (id == PanelId.remove-device) { return "Remove device?"; }
         if (id == PanelId.actions) { return "Actions"; }
         if (id == PanelId.new-download) { return "New download"; }
-        if (id == PanelId.fresh-link) { return "Use a fresh link"; }
+        if (id == PanelId.fresh-link) { return "Refresh link"; }
         if (id == PanelId.confirm-pause) { return "Pause now?"; }
         if (id == PanelId.confirm-removal) {
             if (Session.delete-files) { return Session.deleting == 1 ? "Delete file?" : "Delete files?"; }

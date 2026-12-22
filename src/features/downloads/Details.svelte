@@ -43,7 +43,7 @@
     </Button>
   {/if}
   {#if canReplace(item)}
-    <IconButton label="Use a fresh link" variant="soft" size="lg" disabled={busy} onclick={() => onAction('fresh', item)}><IconLink size={18} /></IconButton>
+    <IconButton label="Refresh link" variant="soft" size="lg" disabled={busy} onclick={() => onAction('fresh', item)}><IconLink size={18} /></IconButton>
   {/if}
   <IconButton label="Copy link" variant="soft" size="lg" onclick={() => onAction('copy', item)}><IconCopy size={18} /></IconButton>
   {#if cancellable(item)}

@@ -116,6 +116,24 @@ fn retry_has_one_identity_across_row_details_and_translated_menu() {
         );
         settle(&app);
 
+        // Details offers a new link only for a stopped download that can use one.
+        let refresh = || ElementHandle::find_by_accessible_label(&app, "Refresh link").next();
+        s.invoke_show(PanelId::Details);
+        settle(&app);
+        assert!(refresh().is_none());
+        s.set_can_refresh(true);
+        settle(&app);
+        let link = refresh().unwrap();
+        assert_eq!(link.computed_opacity(), 1.);
+        assert_eq!(link.size(), button(&app, "Copy link").size());
+        let copy = button(&app, "Copy link").absolute_position().x;
+        assert!(link.absolute_position().x + link.size().width <= copy);
+        link.invoke_accessible_default_action();
+        assert_eq!(actions.take(), [(ActionId::Fresh, "file".to_owned())]);
+        s.set_can_refresh(false);
+        s.invoke_dismiss();
+        settle(&app);
+
         // Verify that we compared the icon, not two identical button backgrounds.
         s.invoke_show(PanelId::Actions);
         translated.key = ActionId::Resume;

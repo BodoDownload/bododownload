@@ -69,7 +69,12 @@ fn a_link_can_be_refreshed_as_soon_as_pause_is_pressed() {
     let deadline = Instant::now() + Duration::from_secs(20);
     let timer = Timer::default();
     let mut paused = false;
+    let mut finished = false;
     timer.start(TimerMode::Repeated, Duration::from_millis(40), move || {
+        // The timer can fire once more before the event loop quits.
+        if finished {
+            return;
+        }
         let app = weak.unwrap();
         let s = app.global::<Session>();
         assert!(Instant::now() < deadline, "{}", s.get_message());
@@ -101,6 +106,7 @@ fn a_link_can_be_refreshed_as_soon_as_pause_is_pressed() {
             if row.status == TransferStatus::Completed {
                 s.invoke_act(ActionId::Details, row.id);
                 assert!(!s.get_can_refresh());
+                finished = true;
                 slint::quit_event_loop().unwrap();
             }
         }

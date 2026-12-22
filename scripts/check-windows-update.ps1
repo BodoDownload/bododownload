@@ -46,10 +46,11 @@ $server = Start-Process node -ArgumentList (Join-Path $PSScriptRoot 'range-serve
 try {
   Wait-Until 'the file server' 15 { Test-Path "$work\server.json" }
   $file = Get-Content -Raw "$work\server.json" | ConvertFrom-Json
+  # The app saves the resolved folder, which Windows spells with \\?\ in front.
   @{ version = 1; downloads = @(@{
       download = @{
         id = '22222222-2222-4222-8222-222222222222'; url = $file.url; fileName = 'trail-map.zip'
-        directory = $downloads; state = 'queued'; bytesWritten = 0; totalBytes = $null; speedBps = 0
+        directory = "\\?\$downloads"; state = 'queued'; bytesWritten = 0; totalBytes = $null; speedBps = 0
         connections = 0; error = $null; segments = @()
       }
       queue_order = 0; requested_connections = 4; validator = $null; ready_to_publish = $false

@@ -52,42 +52,55 @@ pub use gallery::create_gallery;
 pub fn create_app(state: PathBuf, downloads: PathBuf) -> Result<App, Box<dyn std::error::Error>> {
     Ok(create_window(state, downloads, false)?.0)
 }
+/// The folder for downloads without a chosen one, and whether the engine can sort files there.
+/// Downloads can be on an unplugged drive, and its BodoDownload folder can be a link or a file.
+/// The queue, its other folders and Settings must still open, so adding a file there reports it.
+fn default_folder(downloads: PathBuf) -> (PathBuf, bool) {
+    let root = match std::fs::create_dir_all(&downloads).and_then(|()| downloads.canonicalize()) {
+        Ok(root) => root,
+        Err(error) => {
+            eprintln!("{} is unavailable: {error}", downloads.display());
+            return (downloads, false);
+        }
+    };
+    // The folder can already exist with another capitalization.
+    match bododownload_engine::own_folder(&root, "BodoDownload") {
+        Ok(folder) => (folder, true),
+        Err(error) => {
+            eprintln!("Cannot sort files in {}: {error}", root.display());
+            (root, false)
+        }
+    }
+}
+
 fn create_window(
     state: PathBuf,
     downloads: PathBuf,
     native: bool,
 ) -> Result<(App, Engine), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&state)?;
-    std::fs::create_dir_all(&downloads)?;
-    let downloads = downloads.canonicalize()?;
     #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
     let folders = store_folders::Folders::restore(&state);
-    let downloads = if platform::MOBILE {
-        downloads
+    let (downloads, organized) = if platform::MOBILE {
+        std::fs::create_dir_all(&downloads)?;
+        (downloads.canonicalize()?, true)
     } else {
-        // The folder can already exist with another capitalization.
-        bododownload_engine::own_folder(&downloads, "BodoDownload").map_err(
-            |error| match error {
-                bododownload_engine::Error::InvalidDirectory => {
-                    format!(
-                        "{} is a link or a file.",
-                        downloads.join("BodoDownload").display()
-                    )
-                }
-                error => error.to_string(),
-            },
-        )?
+        default_folder(downloads)
     };
     #[cfg(target_os = "android")]
     let publisher = Some(android::publisher()?);
     #[cfg(not(target_os = "android"))]
     let publisher = None;
-    let engine = Engine::open_organized(state.clone(), &downloads, platform::MOBILE, publisher)?;
+    let engine = if organized {
+        Engine::open_organized(state.clone(), &downloads, platform::MOBILE, publisher)?
+    } else {
+        Engine::open(state.clone())?
+    };
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     engine.mark_finished_files(platform::mark_download);
     #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
     FOLDERS.with(|slot| {
-        let _ = slot.set(folders.for_queue(&engine));
+        let _ = slot.set(folders.for_queue(&engine, network::receiving_folder(&state)));
     });
     let app = App::new()?;
     #[cfg(target_os = "ios")]
@@ -108,6 +121,15 @@ fn create_window(
     if native && !cfg!(debug_assertions) {
         updates::connect(&app, engine.clone(), &state);
     }
+    let weak = app.as_weak();
+    app.global::<Session>().on_open_privacy(move || {
+        if platform::open_link("https://bododownload.com/privacy/").is_err() {
+            if let Some(app) = weak.upgrade() {
+                app.global::<Session>()
+                    .invoke_act(ActionId::Notify, "Couldn’t open the privacy policy.".into());
+            }
+        }
+    });
     let preferences = preferences::PreferenceStore::open(&app, state.join("flow-preferences.json"));
     engine.set_default_connections(app.global::<Session>().get_connections() as usize)?;
     schedule::connect(&app, engine.clone(), native);
@@ -175,12 +197,43 @@ pub fn show_startup_error(error: &(dyn std::error::Error + 'static)) {
         .show();
 }
 
+/// Add every panic, with where it happened and a backtrace, to crash.log in the app's data folder.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn log_panics(state: PathBuf) {
+    use std::io::Write;
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = std::fs::create_dir_all(&state);
+        if let Ok(mut log) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(state.join("crash.log"))
+        {
+            let _ = writeln!(
+                log,
+                "{} v{} thread {:?}: {info}\n{}\n",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+                env!("BODO_APP_VERSION"),
+                std::thread::current().name().unwrap_or("unnamed"),
+                std::backtrace::Backtrace::force_capture(),
+            );
+        }
+        default(info);
+    }));
+}
+
 pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(code) = browser_host::run_native_host_from_args() {
         std::process::exit(code);
     }
     let (state, downloads) = platform::directories()?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if !cfg!(debug_assertions) {
+        log_panics(state.clone());
+    }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let Some(_owner) = desktop::acquire(&state)?
     else {

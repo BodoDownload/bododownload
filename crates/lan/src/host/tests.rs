@@ -1,6 +1,6 @@
 use std::fs;
 
-use super::store::{open_store, TlsIdentity};
+use super::store::{open_store, save_store, StoredPeer, TlsIdentity};
 use super::*;
 use crate::{pair as pair_device, Client, PairedDevice};
 
@@ -68,7 +68,19 @@ async fn previous_ip_remains_pinned_on_discovery_and_new_invites() {
     let state_directory = directory.path().join("lan");
     // Simulate DHCP without requiring a second OS network interface.
     let old_ip = Ipv4Addr::new(127, 0, 0, 2);
-    let old_identity = open_store(&state_directory, old_ip).unwrap().1.identity;
+    let old_identity = {
+        let (path, mut store, _lock) = open_store(&state_directory, old_ip).unwrap();
+        store.peers.push(StoredPeer {
+            peer: crate::PairedPeer {
+                peer_id: "existing".into(),
+                device_name: "Laptop".into(),
+                allow_copy: false,
+            },
+            token_digest: [0; 32],
+        });
+        save_store(&path, &store).unwrap();
+        store.identity
+    };
     let host = Host::start(
         engine,
         HostConfig {
@@ -84,6 +96,7 @@ async fn previous_ip_remains_pinned_on_discovery_and_new_invites() {
     let invite = host.invite(false).unwrap();
     assert_eq!(invite.certificate, old_identity.certificate);
     assert_eq!(invite.certificate_ip, Some(old_ip));
+    assert!(host.revoke("existing").unwrap());
     let mut old = pair_device(invite, "Paired phone".into()).await.unwrap();
     old.address.set_ip(old_ip);
     old.certificate_ip = None;
@@ -119,6 +132,22 @@ async fn previous_ip_remains_pinned_on_discovery_and_new_invites() {
     assert!(host.revoke(&renewed.peer_id).unwrap());
     assert!(renewed.rediscover().await.is_err());
     host.stop().await.unwrap();
+}
+
+#[test]
+fn a_new_address_gets_its_own_certificate_until_a_device_has_paired() {
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().join("lan");
+    let first = Ipv4Addr::new(192, 168, 1, 2);
+    let second = Ipv4Addr::new(10, 0, 0, 2);
+    let open = |ip| open_store(&directory, ip).unwrap().1.identity;
+    let original = open(first);
+    assert_eq!(open(first).certificate, original.certificate);
+    // Apps up to 0.1.19 check the certificate against the address in the code.
+    let moved = open(second);
+    assert_eq!(moved.ip, second);
+    assert_ne!(moved.certificate, original.certificate);
+    assert_eq!(open(second).certificate, moved.certificate);
 }
 
 #[tokio::test]

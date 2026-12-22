@@ -89,8 +89,13 @@ pub(super) fn open_store(
 ) -> Result<(PathBuf, Store, File), LanError> {
     let (path, store, lock) = read_store(directory)?;
     let store = match store {
-        Some(existing) => return Ok((path, existing, lock)),
-        None => Store {
+        // Paired devices pin this certificate, so it stays when the address changes.
+        // Without any, issue one for the new address. Apps up to 0.1.19 only accept
+        // a certificate that names the address in the code.
+        Some(existing) if existing.identity.ip == ip || !existing.peers.is_empty() => {
+            return Ok((path, existing, lock));
+        }
+        _ => Store {
             identity: TlsIdentity::generate(ip)?,
             peers: Vec::new(),
         },

@@ -40,15 +40,19 @@ impl Digests {
     }
 
     // RFC 9530: a Content-Digest of a partial response covers only that
-    // range. Repr-Digest (and RFC 3230 Digest) covers the entire resource.
+    // range, and a Repr-Digest covers the entire resource. RFC 3230 says the
+    // same of Digest, but some servers hash each range instead. A value that
+    // cannot be a checksum is ignored, as if the server had not sent one.
     pub(crate) fn from_headers(headers: &HeaderMap, full_body: bool) -> Result<Self> {
         let mut result = Self::default();
         for name in ["repr-digest", "digest", "content-digest"] {
-            if name == "content-digest" && !full_body {
+            if name != "repr-digest" && !full_body {
                 continue;
             }
             for value in headers.get_all(name) {
-                let value = value.to_str().map_err(|_| Error::InvalidDigest)?;
+                let Ok(value) = value.to_str() else {
+                    continue;
+                };
                 for entry in value.split(',') {
                     let (algorithm, raw) = entry.split_once('=').unwrap_or((entry, ""));
                     let (slot, len) = match algorithm.trim().to_ascii_lowercase().as_str() {
@@ -58,19 +62,19 @@ impl Digests {
                     };
                     let raw = raw.split(';').next().unwrap_or_default().trim();
                     let encoded = if name == "digest" {
-                        raw
+                        Some(raw)
                     } else {
-                        raw.strip_prefix(':')
-                            .and_then(|s| s.strip_suffix(':'))
-                            .ok_or(Error::InvalidDigest)?
+                        raw.strip_prefix(':').and_then(|s| s.strip_suffix(':'))
                     };
-                    let decoded = STANDARD
-                        .decode(encoded)
-                        .or_else(|_| STANDARD_NO_PAD.decode(encoded))
-                        .map_err(|_| Error::InvalidDigest)?;
-                    if decoded.len() != len {
-                        return Err(Error::InvalidDigest);
-                    }
+                    let decoded = encoded.and_then(|encoded| {
+                        STANDARD
+                            .decode(encoded)
+                            .or_else(|_| STANDARD_NO_PAD.decode(encoded))
+                            .ok()
+                    });
+                    let Some(decoded) = decoded.filter(|decoded| decoded.len() == len) else {
+                        continue;
+                    };
                     merge_value(slot, &decoded)?;
                 }
             }
@@ -170,13 +174,28 @@ mod tests {
     }
 
     #[test]
-    fn malformed_or_contradictory_claims_fail_closed_for_supported_hashes() {
+    fn unusable_claims_are_ignored_and_contradictory_ones_fail_closed() {
         let mut headers = HeaderMap::new();
-        headers.insert("repr-digest", "sha-256=:AQ==:".parse().unwrap());
-        assert!(matches!(
-            Digests::from_headers(&headers, true),
-            Err(Error::InvalidDigest)
-        ));
+        for (name, value) in [
+            ("repr-digest", "sha-256=:AQ==:"),
+            (
+                "repr-digest",
+                "sha-256=ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=",
+            ),
+            ("digest", "SHA-256"),
+            // 64 hexadecimal digits are valid Base64 of the wrong length.
+            (
+                "digest",
+                "SHA-256=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+        ] {
+            headers.append(name, value.parse().unwrap());
+        }
+        headers.append(
+            "digest",
+            reqwest::header::HeaderValue::from_bytes(b"sha-256=\xff").unwrap(),
+        );
+        assert!(Digests::from_headers(&headers, true).unwrap().is_empty());
         let value = |bytes| {
             format!("sha-256=:{}:", STANDARD.encode(Sha256::digest(bytes)))
                 .parse()
@@ -194,5 +213,14 @@ mod tests {
             Digests::from_headers(&headers, false),
             Err(Error::InvalidDigest)
         ));
+    }
+
+    #[test]
+    fn a_digest_of_one_range_is_not_taken_for_the_whole_file() {
+        let mut headers = HeaderMap::new();
+        let value = format!("SHA-256={}", STANDARD.encode(Sha256::digest(b"a")));
+        headers.insert("digest", value.parse().unwrap());
+        assert!(Digests::from_headers(&headers, false).unwrap().is_empty());
+        assert!(!Digests::from_headers(&headers, true).unwrap().is_empty());
     }
 }

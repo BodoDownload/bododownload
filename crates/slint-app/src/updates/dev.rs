@@ -115,7 +115,7 @@ pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
                             update.run
                         );
                         s.on_check_updates(move || {
-                            let _ = super::open(&url);
+                            let _ = crate::platform::open_link(&url);
                         });
                     });
                     break;

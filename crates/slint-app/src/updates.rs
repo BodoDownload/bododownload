@@ -1,5 +1,5 @@
 //! Use the same pinned release feed and App Store policy as the installer.
-use crate::{App, Session};
+use crate::{platform::open_link, App, Session};
 use bododownload_engine::Engine;
 use bododownload_update_policy::{asset, release_feed, target, Action, Offer, Result, KEY, STORE};
 use reqwest::Client;
@@ -127,25 +127,6 @@ async fn check(store: Option<String>, _can_install: bool) -> Result<Option<Offer
     Ok(Some(offer))
 }
 
-fn open(url: &str) -> Result<()> {
-    if !url.starts_with("https://") {
-        return Err("Invalid update link".into());
-    }
-    #[cfg(target_os = "android")]
-    crate::android::dispatch("update", url);
-    #[cfg(target_os = "ios")]
-    {
-        unsafe extern "C" {
-            fn bodo_open_update(url: *const std::ffi::c_char);
-        }
-        let value = std::ffi::CString::new(url)?;
-        unsafe { bodo_open_update(value.as_ptr()) }
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    webbrowser::open(url)?;
-    Ok(())
-}
-
 pub fn connect(app: &App, engine: Engine, _state: &std::path::Path) {
     if crate::platform::tester_build() {
         #[cfg(dev_updater)]
@@ -263,7 +244,7 @@ fn checked(
         }
         if let Some(url) = &link {
             s.set_update_status(
-                if open(url).is_ok() {
+                if open_link(url).is_ok() {
                     status
                 } else {
                     "Try again"
@@ -308,7 +289,7 @@ fn required_prompt(app: &App, engine: Engine, offer: Offer) {
             if std::env::current_exe().is_ok() && s.invoke_request_quit() {
                 crate::RESTART.set(true);
             }
-        } else if open(&offer.url).is_err() {
+        } else if open_link(&offer.url).is_err() {
             s.set_release_error("Couldn’t open the update. Please try again.".into());
         }
     });

@@ -4,6 +4,12 @@ fn main() {
     println!("cargo:rerun-if-env-changed=MAC_APP_STORE_ID");
     println!("cargo:rustc-check-cfg=cfg(desktop_updater)");
     let target = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
+    // crates/slint-app/src/macos.rs defines these. An exported name still counts in App Review.
+    if cfg!(feature = "mac-app-store") && target == "macos" {
+        for name in ["CGSMainConnectionID", "CGSSetWindowBackgroundBlurRadius"] {
+            println!("cargo:rustc-link-arg-bins=-Wl,-unexported_symbol,_{name}");
+        }
+    }
     #[cfg(feature = "desktop-updater")]
     if !cfg!(feature = "mac-app-store") && matches!(target.as_str(), "macos" | "windows") {
         println!("cargo:rustc-cfg=desktop_updater");

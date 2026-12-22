@@ -143,11 +143,11 @@ public final class DownloadActivity extends NativeActivity {
     public void dispatch(String action, String value) {
         runOnUiThread(() -> {
             switch (action) {
-                case "update":
+                case "link":
                     try {
                         if (value.startsWith("https://")) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(value)));
                     } catch (android.content.ActivityNotFoundException missing) {
-                        Toast.makeText(this, "Could not open the update.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "Could not open the link.", Toast.LENGTH_LONG).show();
                     }
                     break;
                 case "attach":

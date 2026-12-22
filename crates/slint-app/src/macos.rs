@@ -172,3 +172,20 @@ extern "C" fn bodo_fill_menu() {
         }
     }
 }
+
+/// winit can blur a window through two private CoreGraphics calls, and App Review rejects any app
+/// that imports them. Nothing here asks for a blur, so the store build brings its own.
+#[cfg(feature = "mac-app-store")]
+mod private_blur {
+    use std::ffi::c_void;
+
+    #[no_mangle]
+    extern "C" fn CGSMainConnectionID() -> *mut c_void {
+        std::ptr::null_mut()
+    }
+
+    #[no_mangle]
+    extern "C" fn CGSSetWindowBackgroundBlurRadius(_: *mut c_void, _: isize, _: i64) -> i32 {
+        0
+    }
+}

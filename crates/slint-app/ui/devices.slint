@@ -66,7 +66,8 @@ export component Devices inherits SheetContent {
     Hint {
         text: !Session.receiving ? "These devices can’t start downloads here." :
             Session.receive-problem != "" ? Session.receive-problem : Session.mobile-storage ?
-            "Keep BodoDownload open. Files save by type." : "Paired devices can start downloads here.";
+            "Keep BodoDownload open. Paired devices see your free space, and files save by type." :
+            "Paired devices can start downloads here and see your free space.";
     }
     // A saved folder can block receiving, so it stays replaceable while this is off.
     if !Session.mobile-storage && (Session.receiving || (Session.receive-folder != "" && Session.receive-folder != Session.default-dir)): Rectangle {
@@ -116,7 +117,7 @@ export component PairDevice inherits VerticalLayout {
     if !Session.show-code: Rectangle {
         height: submit.y + submit.height;
         both := Toggle { y: 0; title: "Pair both ways"; on: Session.both-ways;
-            note: "Let the other device start downloads here too.";
+            note: "Let the other device start downloads here and see your free space.";
             change => { Session.both-ways = !Session.both-ways; } }
         if Session.mobile-storage: Rectangle {
             y: both.height; height: root.scan-height;

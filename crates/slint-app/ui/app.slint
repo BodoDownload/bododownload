@@ -54,6 +54,8 @@ component NoticeBar inherits RisingBar {
 
 export component App inherits FlowWindow {
     title: "BodoDownload";
+    // The browser waits for this card. It must not end up behind the page that asked.
+    always-on-top: Session.compact;
     // Android 11+ reports the presented IME frame separately from layout insets.
     in property <int> keyboard-inset-px: -1;
     private property <length> keyboard-height: keyboard-inset-px < 0

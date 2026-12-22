@@ -451,7 +451,6 @@ mod tests {
         for (key, value) in [
             ("Content-Encoding", "gzip"),
             ("Content-Range", "bytes 1-3/4"),
-            ("Digest", "sha-256=bad"),
         ] {
             let mut res = response();
             res.headers.insert(key.into(), value.into());

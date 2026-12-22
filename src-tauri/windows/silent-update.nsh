@@ -9,6 +9,8 @@ Var BodoUpdateRestart
 ; The launcher already exited to let setup replace it. The template honors /R
 ; only after a successful install, so a deferred restart opens the app here.
 !macro BODO_DEFER_UPDATE
+  ; Nothing was installed. Let the app stage this version again.
+  Delete "$LOCALAPPDATA\${BUNDLEID}\updates\attempted"
   ${If} $BodoUpdateLock != ""
     ; The reopened app has to own instance.lock.
     System::Call 'kernel32::CloseHandle(p $BodoUpdateLock)'

@@ -64,10 +64,17 @@ public final class TransferService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         Notification note = ongoing(this);
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(ONGOING, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        } else { startForeground(ONGOING, note); }
         starting = false;
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(ONGOING, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else { startForeground(ONGOING, note); }
+        } catch (IllegalStateException denied) {
+            // Android 15 refuses once the app has used its background time for the day.
+            android.util.Log.w("BodoDownload", "Cannot continue in the background", denied);
+            onTimeout(startId, 0);
+            return START_NOT_STICKY;
+        }
         current = this;
         if (!requested) { stopSelf(startId); current = null; }
         return START_NOT_STICKY;

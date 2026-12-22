@@ -412,7 +412,7 @@ pub fn run() {
                 Engine::open_in_container(directory.clone(), &downloads)?
             };
             #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
-            app.manage(folders.for_queue(&engine));
+            app.manage(folders.for_queue(&engine, None));
             #[cfg(mobile)]
             paths::remove_unlisted_downloads(app.handle(), &engine);
             app.manage(engine.clone());

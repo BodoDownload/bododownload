@@ -112,6 +112,12 @@ def build(args):
                 and info["CFBundleShortVersionString"] == args.version
                 and info.get("LSMinimumSystemVersion") == "12.0"
                 and info.get("NSLocalNetworkUsageDescription"), "Unexpected bundled app metadata")
+        # App Review rejects a binary that so much as names a private window server call.
+        executable = app / "Contents/MacOS" / info["CFBundleExecutable"]
+        subprocess.run(["xcrun", "strip", executable], check=True)
+        private = re.findall(rb"\b_?(?:CGS|SLS)[A-Z]\w+|MainConnectionID|WindowBackgroundBlurRadius",
+                             executable.read_bytes())
+        require(not private, f"Private API in the store build: {sorted(set(private))}")
         if not args.sandbox_test:
             shutil.copyfile(profile, app / "Contents/embedded.provisionprofile")
         rights = work / "sign.entitlements"

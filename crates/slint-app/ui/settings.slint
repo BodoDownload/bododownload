@@ -41,13 +41,18 @@ export component Settings inherits VerticalLayout {
             value: Session.hours-start != "" ? Session.hours-start + " – " + Session.hours-end :
                 Session.wifi-only && Session.plugged ? "Wi-Fi + power" : Session.wifi-only ? "Wi-Fi only" : Session.plugged ? "Plugged in" : "Any time"; }
     }
-    if Session.update-status != "": SettingsGroup {
+    SettingsGroup {
         heading: "APP";
-        SettingRow {
+        if Session.update-status != "": SettingRow {
             kind: none; icon: Outlines.retry; divider: false;
             title: Session.update-title; value: Session.update-status;
             interactive: !Session.update-locked;
             activated => { Session.check-updates(); }
+        }
+        SettingRow {
+            kind: none; icon: Outlines.file-text; divider: Session.update-status != "";
+            title: "Privacy policy"; value: "Open";
+            activated => { Session.open-privacy(); }
         }
     }
 }

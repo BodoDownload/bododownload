@@ -18,6 +18,13 @@ pub(super) struct Config {
     destination: Option<PathBuf>,
 }
 
+/// The chosen receiving folder, which a sandboxed app has to keep its access to.
+#[cfg(all(target_os = "macos", feature = "mac-app-store"))]
+pub(crate) fn folder(state: &std::path::Path) -> Option<PathBuf> {
+    let saved = std::fs::read(state.join("lan/receive.json")).ok()?;
+    serde_json::from_slice::<Config>(&saved).ok()?.destination
+}
+
 /// iOS can close the socket of a suspended app without changing its address.
 pub(super) fn needs_rebind(bound: Option<Ipv4Addr>, ip: Option<Ipv4Addr>, listening: bool) -> bool {
     bound != ip || (bound.is_some() && !listening)

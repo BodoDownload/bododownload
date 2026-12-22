@@ -188,6 +188,14 @@ fn settings_controls_and_back_navigation() {
             s.set_update_title("Check for updates".into());
         }
         s.set_update_status("".into());
+        // Both app stores require this link inside the app, with or without an updater.
+        let opened = Rc::new(std::cell::Cell::new(0));
+        let calls = opened.clone();
+        s.on_open_privacy(move || calls.set(calls.get() + 1));
+        settle();
+        click("Privacy policy");
+        assert_eq!(opened.get(), 1);
+        overview();
         app.window().set_size(LogicalSize::new(width, height));
         settle();
         let original = center("Speed limit");

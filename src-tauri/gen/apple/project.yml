@@ -47,7 +47,7 @@ targets:
       properties:
         LSRequiresIPhoneOS: true
         NSCameraUsageDescription: Scan a BodoDownload code to pair with another device.
-        NSLocalNetworkUsageDescription: Send and receive download links between paired devices on your network and check their progress.
+        NSLocalNetworkUsageDescription: Pair with your other devices to send and receive downloads, follow their progress and see their free space over your local network.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UIApplicationSceneManifest:

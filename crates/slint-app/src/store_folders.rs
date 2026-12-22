@@ -81,11 +81,13 @@ impl Folders {
         }
     }
 
-    pub(crate) fn for_queue(mut self, engine: &Engine) -> Self {
+    /// Keep access to the folders of listed downloads and to the chosen receiving folder.
+    pub(crate) fn for_queue(mut self, engine: &Engine, receiving: Option<PathBuf>) -> Self {
         let used: HashSet<_> = engine
             .list()
             .into_iter()
             .map(|download| download.directory)
+            .chain(receiving.map(|folder| folder.to_string_lossy().into_owned()))
             .collect();
         self.active.retain(|path, _| used.contains(path));
         if let Ok(mut saved) = self.saved.lock() {

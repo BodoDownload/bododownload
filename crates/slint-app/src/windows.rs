@@ -3,7 +3,7 @@ use bododownload_engine::Engine;
 use slint::ComponentHandle;
 use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
-    Icon, TrayIcon, TrayIconBuilder,
+    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
 };
 
 struct Tray {
@@ -40,9 +40,22 @@ pub fn connect(app: &App, engine: &Engine) -> Result<(), Box<dyn std::error::Err
         .or_else(|_| Icon::from_resource(1, Some((32, 32))))?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
+        // Windows convention: left click opens the app, right click shows the menu.
+        .with_menu_on_left_click(false)
         .with_tooltip("BodoDownload")
         .with_icon(icon)
         .build()?;
+    let weak = app.as_weak();
+    TrayIconEvent::set_event_handler(Some(move |event| {
+        if let TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        } = event
+        {
+            let _ = weak.upgrade_in_event_loop(|app| crate::platform::present(&app));
+        }
+    }));
     let weak = app.as_weak();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
         let id = event.id().0.clone();

@@ -29,6 +29,7 @@ export global Session {
     pure callback artwork(Transfer) -> [image];
     in-out property <bool> sample;
     callback check-updates();
+    callback open-privacy();
     in-out property <string> update-title: "Check for updates";
     in-out property <string> update-status;
     in-out property <bool> update-locked;

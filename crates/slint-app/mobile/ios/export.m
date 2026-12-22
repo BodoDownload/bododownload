@@ -1,7 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <QuickLook/QuickLook.h>
 
-void bodo_open_update(const char *url) {
+void bodo_open_link(const char *url) {
     NSURL *link = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
     if ([link.scheme isEqualToString:@"https"]) {
         [UIApplication.sharedApplication openURL:link options:@{} completionHandler:nil];

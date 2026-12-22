@@ -27,7 +27,13 @@ fn lock(dir: &Path) -> io::Result<fs::File> {
         .create(true)
         .truncate(false)
         .open(dir.join("queue.lock"))?;
-    file.try_lock().map_err(io::Error::from)?;
+    file.try_lock().map_err(|error| match error {
+        fs::TryLockError::WouldBlock => io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "An older BodoDownload is still open. Quit it, then open this one again.",
+        ),
+        fs::TryLockError::Error(error) => error,
+    })?;
     Ok(file)
 }
 
@@ -132,11 +138,12 @@ fn scan_webkit(root: &Path, depth: u8, values: &mut Values) -> bool {
 
 // The LevelDB reader recovers journals and writes a LOCK file. Never let it
 // open the real Chromium profile. Copy just the local storage database.
-fn chromium(path: &Path, values: &mut Values) -> io::Result<()> {
+fn chromium(state: &Path, path: &Path, values: &mut Values) -> io::Result<()> {
     if path.is_symlink() || !path.join("CURRENT").try_exists()? {
         return Ok(());
     }
-    let snapshot = tempfile::tempdir()?;
+    // Before version 13, Android names no temporary folder that an app can write to.
+    let snapshot = tempfile::tempdir_in(state)?;
     let mut remaining = 64 * 1024 * 1024u64;
     for entry in fs::read_dir(path)? {
         let entry = entry?;
@@ -190,10 +197,14 @@ fn chromium(path: &Path, values: &mut Values) -> io::Result<()> {
     Ok(())
 }
 
-fn read_profile(root: &Path, values: &mut Values) -> bool {
+fn read_profile(state: &Path, root: &Path, values: &mut Values) -> bool {
     let mut complete = true;
     for path in ["EBWebView/Default", "app_webview/Default", "Default"] {
-        if let Err(e) = chromium(&root.join(path).join("Local Storage/leveldb"), values) {
+        if let Err(e) = chromium(
+            state,
+            &root.join(path).join("Local Storage/leveldb"),
+            values,
+        ) {
             complete = false;
             eprintln!("Could not read old Chromium preferences: {e}");
         }
@@ -294,10 +305,10 @@ pub fn prepare(state: &Path) -> io::Result<()> {
         adopt(&old, state)?;
     }
     let mut values = Values::new();
-    let mut complete = read_profile(state, &mut values);
+    let mut complete = read_profile(state, state, &mut values);
     // A separate previous queue owns its own remote jobs and preferences.
     if use_old && !old.join("queue.json").try_exists()? {
-        complete &= read_profile(&old, &mut values);
+        complete &= read_profile(state, &old, &mut values);
     }
     if !complete {
         // Leave incomplete reads retryable. The user can still open the queue
@@ -484,7 +495,7 @@ mod tests {
         drop(db);
         let before = fs::read(path.join("CURRENT")).unwrap();
         let mut values = Values::new();
-        chromium(&path, &mut values).unwrap();
+        chromium(dir.path(), &path, &mut values).unwrap();
         assert_eq!(values["bododownload.themeId"], "lime-night");
         assert_eq!(values["bododownload.connections"], "16");
         assert!(!values.contains_key("bododownload.deleteFiles"));

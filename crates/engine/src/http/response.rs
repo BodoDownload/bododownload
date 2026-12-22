@@ -10,6 +10,8 @@ use reqwest::{
 use std::time::{Duration, SystemTime};
 use tokio_util::sync::CancellationToken;
 
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ContentRange {
     pub(super) start: u64,
@@ -124,7 +126,9 @@ pub(super) fn status_error(response: &Response) -> Error {
                     let until = httpdate::parse_http_date(value).ok()?;
                     Some(until.duration_since(SystemTime::now()).unwrap_or_default())
                 })
-            });
+            })
+            // Adding an unbounded delay to a clock can overflow.
+            .map(|delay| delay.min(MAX_RETRY_AFTER));
         Error::RetryStatus(status, delay)
     } else {
         Error::HttpStatus(status)

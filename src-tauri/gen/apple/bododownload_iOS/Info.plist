@@ -23,7 +23,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a BodoDownload code to pair with another device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Send and receive download links between paired devices on your network and check their progress.</string>
+	<string>Pair with your other devices to send and receive downloads, follow their progress and see their free space over your local network.</string>
     <key>UIFileSharingEnabled</key><true/>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>UIApplicationSceneManifest</key>

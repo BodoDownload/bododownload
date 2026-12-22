@@ -166,6 +166,27 @@ pub fn present<T: slint::ComponentHandle>(app: &T) {
         .with_winit_window(|window| window.focus_window());
 }
 
+/// Open one of our own pages, or an update, in the browser or the store.
+pub fn open_link(url: &str) -> io::Result<()> {
+    if !url.starts_with("https://") {
+        return Err(io::Error::other("Expected a secure link"));
+    }
+    #[cfg(target_os = "android")]
+    crate::android::dispatch("link", url);
+    #[cfg(target_os = "ios")]
+    {
+        unsafe extern "C" {
+            fn bodo_open_link(url: *const std::ffi::c_char);
+        }
+        let value = std::ffi::CString::new(url)?;
+        // SAFETY: the value ends in NUL and the call copies it.
+        unsafe { bodo_open_link(value.as_ptr()) }
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    webbrowser::open(url)?;
+    Ok(())
+}
+
 /// Run a system helper and report it if it fails at once. Some Linux file managers stay in
 /// the foreground, so neither the caller nor Quit may wait for the helper to finish.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

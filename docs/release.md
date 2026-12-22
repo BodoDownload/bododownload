@@ -134,13 +134,15 @@ The browser needs no API call or JavaScript to start the download.
 ## What's new
 
 Every release lists what changed. [`scripts/whats-new.mjs`](../scripts/whats-new.mjs) reads
-the commits since the previous stable tag that touch the app (`crates`, `src`, `src-tauri`,
+the commits since the latest published release that touch the app (`crates`, `src`, `src-tauri`,
 `browser`, `Cargo.*`) and uses their subject lines. Website, docs and CI commits are left out.
-A release without app changes says “Performance and reliability improvements.”
+A release without app changes says “Performance and reliability improvements.” If a release fails
+after its tag was created, nobody received it, so the next release lists its changes too. The run
+stops if GitHub cannot name the latest release.
 
 To write a release's notes by hand, add bullet lines to [`store/whats-new.md`](../store/whats-new.md)
 in the same push. Only the lines that push adds count, so a line left in the file never ships
-twice, and they replace the commit subjects. The notes go to:
+twice, and they replace the commit subjects of that release only. The notes go to:
 
 - the GitHub release, above the install instructions, with a link to the full comparison
 - Google Play, in the listing's default language, trimmed to Play's 500 characters
@@ -148,11 +150,13 @@ twice, and they replace the commit subjects. The notes go to:
 
 A store skips the releases that reach it while it's reviewing an earlier one. So Google Play's
 notes cover everything since the release its track shows, and the App Store's since the version
-it shows, not just the newest push. A draft version renamed for a newer build gets the new text.
+it shows, not just the newest push. They list one release at a time, newest first, so Play's limit
+drops the oldest changes. A draft version renamed for a newer build gets the new text.
 
 Each store drops lines that name another platform, which App Review rejects. The Release run
 summary previews the notes before anything is published. Run `node scripts/whats-new.mjs
-github v0.1.7 HEAD` to see them locally.
+github v0.1.7 HEAD` to see them locally. Add `published` to start from the latest published release
+as the workflow does. Without it, the range starts at the previous stable tag.
 
 ## Update policy
 

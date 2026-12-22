@@ -128,6 +128,7 @@ jobs:
           REQUESTED: ${{ inputs.tag || '' }}
           PLATFORMS: ${{ inputs.platforms || 'all' }}
           HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # A release is built from `main`, the only branch montana builds and signs.
           [ "$DRY_RUN" = true ] || [ "$GITHUB_REF" = refs/heads/main ] \
@@ -153,7 +154,9 @@ jobs:
           fi
           { echo "tag=$REQUESTED"; echo "version=${REQUESTED#v}"; } >> "$GITHUB_OUTPUT"
           echo "Release $REQUESTED (dry run: $DRY_RUN)"
-          { echo "## What's new in $REQUESTED"; echo; node scripts/whats-new.mjs github "$REQUESTED" HEAD; } | tee -a "$GITHUB_STEP_SUMMARY"
+          # A pipe would hide a failed lookup, so collect the notes first.
+          notes="$(node scripts/whats-new.mjs github "$REQUESTED" HEAD published)"
+          printf "## What's new in %s\n\n%s\n" "$REQUESTED" "$notes" | tee -a "$GITHUB_STEP_SUMMARY"
 
   android:
     needs: version
@@ -745,7 +748,7 @@ jobs:
           notes="$RUNNER_TEMP/body.md"
           {
             echo "## What's new"; echo
-            node scripts/whats-new.mjs github "$TAG" "$GITHUB_SHA"
+            node scripts/whats-new.mjs github "$TAG" "$GITHUB_SHA" published
             echo; echo "## Install"; echo
             cat "$RUNNER_TEMP/out/notes.md"
           } > "$notes"

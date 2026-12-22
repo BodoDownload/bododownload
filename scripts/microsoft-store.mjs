@@ -58,7 +58,9 @@ async function storeClient(env, request, tag) {
   const packageUrl = tag && `${downloads}${tag}/bododownload-${tag}-windows-x64-store-setup.exe`;
   if (tag) {
     // Verify the versioned signed asset is public. A retry must never roll back a newer release.
-    const release = await json(`https://api.github.com/repos/${repository}/releases/latest`);
+    // Only GitHub gets this token. It avoids the small anonymous quota that hosted runners share.
+    const headers = env.GH_TOKEN?.trim() ? { Authorization: 'Bearer ' + env.GH_TOKEN.trim() } : undefined;
+    const release = await json(`https://api.github.com/repos/${repository}/releases/latest`, { headers });
     const asset = release?.assets?.find(a => a.browser_download_url === packageUrl);
     if (release?.tag_name !== tag || asset?.state !== 'uploaded' || !(asset.size > 0)) {
       throw new Error(`Latest public release must contain ${packageUrl}`);
@@ -97,9 +99,14 @@ async function storeClient(env, request, tag) {
 
 export async function microsoftReview(env, request = fetch) {
   const store = 'Microsoft Store';
-  const keys = ['CLIENT_SECRET', 'CLIENT_ID', 'TENANT_ID', 'PRODUCT_ID', 'SELLER_ID'];
-  if (keys.every(key => !env['MICROSOFT_STORE_' + key])) {
-    return { store, clear: true, state: 'not configured, excluded' };
+  const product = env.MICROSOFT_STORE_PRODUCT_ID;
+  if (['CLIENT_SECRET', 'CLIENT_ID', 'TENANT_ID', 'SELLER_ID'].every(key => !env['MICROSOFT_STORE_' + key])) {
+    if (!product) return { store, clear: true, state: 'not configured, excluded' };
+    // Setup starts with the product ID, which adds the offline installer to the next release.
+    // The first publication needs that installer before the API can be connected.
+    if (guid.test(product)) {
+      return { store, clear: true, state: 'product set, API not connected, check Partner Center by hand' };
+    }
   }
   try {
     const { api } = await storeClient(env, request);

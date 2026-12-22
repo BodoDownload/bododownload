@@ -37,10 +37,14 @@ function fixture(overrides = {}) {
     assert.equal(options.redirect, 'error');
     assert.ok(options.signal instanceof AbortSignal);
     if (url === 'https://api.github.com/repos/BodoDownload/bododownload/releases/latest') {
-      assert.equal(options.headers, undefined);
+      assert.deepEqual(options.headers, overrides.github && { Authorization: 'Bearer ' + overrides.github });
       return Response.json(overrides.release ?? {
         tag_name: tag, assets: [{ browser_download_url: packageUrl, state: 'uploaded', size: 150000000 }],
       });
+    }
+    // Neither Entra nor Partner Center may ever see the GitHub token.
+    if (overrides.github) {
+      assert.ok(!(url + JSON.stringify(options.headers ?? {}) + (options.body ?? '')).includes(overrides.github));
     }
     if (url === `https://login.microsoftonline.com/${env.MICROSOFT_STORE_TENANT_ID}/oauth2/v2.0/token`) {
       assert.equal(options.method, 'POST');
@@ -78,6 +82,18 @@ test('patch just the x64 EXE URL, wait for upload, recheck the draft and report 
   assert.deepEqual(waits, [10000]);
   assert.match(logs.at(-1), /123 is INPROGRESS/);
   assert.doesNotMatch(logs.join(' '), /secret|token|PUBLISHED/);
+});
+
+test('only GitHub receives the workflow token', async () => {
+  const github = 'fixture-github-token';
+  const { run, calls, logs } = fixture({ github });
+  await run(tag, { ...env, GH_TOKEN: github });
+  assert.ok(calls.includes('POST submit'));
+  assert.ok(!logs.join(' ').includes(github));
+  // An empty setting sends no header, so the script still works without a token.
+  await fixture().run(tag, { ...env, GH_TOKEN: '' });
+  // The fixture rejects a lookup that drops the token.
+  await assert.rejects(fixture({ github }).run(), assert.AssertionError);
 });
 
 test('invalid inputs, stale tags and direct installers never reach Partner Center', async () => {
@@ -155,5 +171,25 @@ test('review guard only queries draft status and fails closed on ambiguous statu
     if (ongoingSubmissionId == null) await assert.rejects(microsoftReview(env, request));
     else assert.equal((await microsoftReview(env, request)).clear, ongoingSubmissionId === '');
     assert.deepEqual(calls, ['GET status']);
+  }
+});
+
+test('a product ID alone is not connected yet, while any partial API setup holds releases', async () => {
+  const { MICROSOFT_STORE_PRODUCT_ID, ...connection } = env;
+  const offline = () => assert.fail('No request expected');
+  const none = await microsoftReview({}, offline);
+  assert.deepEqual([none.clear, none.state], [true, 'not configured, excluded']);
+  // GitHub passes unset variables and secrets as empty strings.
+  const unset = Object.fromEntries(Object.keys(connection).map(key => [key, '']));
+  const product = await microsoftReview({ ...unset, MICROSOFT_STORE_PRODUCT_ID }, offline);
+  assert.equal(product.clear, true);
+  assert.match(product.state, /API not connected/);
+  assert.notEqual(product.state, none.state);
+
+  await assert.rejects(microsoftReview({ MICROSOFT_STORE_PRODUCT_ID: 'not-a-guid' }, offline), /PRODUCT_ID/);
+  await assert.rejects(microsoftReview(connection, offline), /PRODUCT_ID/);
+  for (const key of Object.keys(connection)) {
+    await assert.rejects(microsoftReview({ MICROSOFT_STORE_PRODUCT_ID, [key]: env[key] }, offline), /Missing or invalid/);
+    await assert.rejects(microsoftReview({ ...env, [key]: '' }, offline), new RegExp(key));
   }
 });

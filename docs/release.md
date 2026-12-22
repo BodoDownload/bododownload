@@ -65,7 +65,7 @@ run `gh workflow run stores.yml --ref main -f only=status`. This mode cannot sub
 | Apple | Both iOS and macOS have a version ready for distribution and no other active version. A processed TestFlight build alone cannot clear review. |
 | Google Play | Every active release on every track is published. The dedicated bot opens an empty edit to enumerate tracks and discards it without committing. Avoid concurrent edits from that account. |
 | Chrome | The expected item is published with no competing submission, warning or unresolved upload. |
-| Microsoft | With Partner Center configured, the draft is ready with no ongoing submission ID. This checks for ongoing work. It cannot certify the result of a past submission. With no settings the store is excluded, and partial configuration blocks. |
+| Microsoft | With Partner Center configured, the draft is ready with no ongoing submission ID. This checks for ongoing work. It cannot certify the result of a past submission. With no settings the store is excluded. With only the product ID the summary reports that the API is not connected and releases continue, so check Partner Center by hand. Any other partial configuration blocks. |
 
 An approval awaiting manual publication still holds the next rollout. Resolve any rejection,
 draft, export answer or managed publication in the store console. The checks never withdraw

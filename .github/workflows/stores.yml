@@ -439,6 +439,7 @@ jobs:
           package-manager-cache: false
       - name: Submit the signed offline installer
         env:
+          GH_TOKEN: ${{ github.token }} # Sent to api.github.com only
           TAG: ${{ needs.plan.outputs.tag }}
           MICROSOFT_STORE_TENANT_ID: ${{ vars.MICROSOFT_STORE_TENANT_ID }}
           MICROSOFT_STORE_CLIENT_ID: ${{ vars.MICROSOFT_STORE_CLIENT_ID }}

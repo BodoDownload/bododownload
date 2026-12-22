@@ -15,13 +15,17 @@ the [app updater](updates.md).
    job can now bundle the offline installer alongside the regular installer. For the first
    publication, use the versioned `bododownload-vX.Y.Z-windows-x64-store-setup.exe` URL
    from a signed GitHub release. Keep the asset available and unchanged after submission.
+   With only this setting, release checks report `product set, API not connected` and let
+   releases continue. They cannot see the first certification, so follow it in Partner Center
+   and hold releases yourself until it finishes.
 3. Configure one x64 EXE package with this repository's GitHub Releases URL, its supported
    languages and the [NSIS silent argument](https://v2.tauri.app/distribute/microsoft-store/)
    `/S` (uppercase). Indicate that a switch is required for silent installation.
    Check a clean offline installation before submitting the first release.
 4. Associate an Entra application with the seller account and assign the Manager role
    as described in [Microsoft's API prerequisites](https://learn.microsoft.com/en-us/windows/apps/publish/store-submission-api#step-1-complete-prerequisites-for-using-the-microsoft-store-submission-api).
-   Configure these additional GitHub Actions settings for automated updates.
+   Configure these additional GitHub Actions settings for automated updates. Set all four
+   together. Release checks hold every store while some of them are missing.
 
 | Setting | Kind | Value |
 | --- | --- | --- |
@@ -43,7 +47,8 @@ signatures on the embedded app and WebView2 runtime. The regular installer keeps
 existing filename and update URL.
 
 After publication, `node scripts/microsoft-store.mjs "$TAG"` checks the latest public
-GitHub release for the exact offline installer. It checks Partner Center readiness,
+GitHub release for the exact offline installer. If `GH_TOKEN` is set, only that GitHub request
+carries it. The script checks Partner Center readiness,
 patches the package URL, commits the package and checks upload status up to 60 times.
 It verifies the saved package before submitting and reports the submission ID and initial
 status. `INPROGRESS` means Microsoft has accepted the submission for processing.

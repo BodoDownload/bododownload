@@ -21,7 +21,10 @@ function fixture({ states = [run], reports = jobs, head = sha, candidate = held 
     if (path === 'git/ref/heads/main') return { object: { sha: head } };
     if (path === 'actions/workflows/stores.yml/dispatches') return { workflow_run_id: run.id };
     if (path === 'actions/runs/123') return states.shift();
-    if (path === 'actions/runs/123/jobs?per_page=100') return { jobs: reports, total_count: reports.length };
+    if (path === 'actions/runs/123/jobs?per_page=100') {
+      const list = typeof reports === 'function' ? reports() : reports;
+      return { jobs: list, total_count: list?.length };
+    }
     if (path === 'actions/workflows/release.yml/runs?event=push&branch=main&head_sha=' + sha + '&per_page=1') {
       return { workflow_runs: [candidate] };
     }
@@ -37,6 +40,22 @@ test('dispatch only the status check, wait for the matching run and verify every
   assert.deepEqual(writes, [['actions/workflows/stores.yml/dispatches', {
     ref: 'main', inputs: { only: 'status', force: false },
   }]]);
+});
+
+test('wait for a status run that has no jobs yet, then require all of them', async () => {
+  for (const status of ['queued', 'pending', 'waiting', 'requested', 'in_progress']) {
+    const early = { ...run, status, conclusion: null };
+    let waits = 0;
+    const wait = async ms => { assert.equal(ms, 10000); waits++; };
+    const polls = [[], [], jobs];
+    await checkMain(sha, false, fixture({ states: [early, early, run], reports: () => polls.shift() }).api, wait);
+    assert.equal(waits, 2);
+    // Finishing without jobs, or never finishing, still holds the release.
+    await assert.rejects(checkMain(sha, false, fixture({ states: [early, run], reports: [] }).api, wait), /Production held/);
+    await assert.rejects(checkMain(sha, false, fixture({ states: Array(40).fill(early), reports: [] }).api, wait), /timed out/);
+  }
+  await assert.rejects(checkMain(sha, false, fixture({ states: [{ ...run, status: 'unknown' }], reports: [] }).api), /Unexpected/);
+  await assert.rejects(checkMain(sha, false, fixture({ states: [{ ...run, status: 'pending' }], reports: () => undefined }).api), /Missing/);
 });
 
 test('hold on an unrelated, failed or incomplete status run, even when the workflow is green', async () => {

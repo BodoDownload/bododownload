@@ -49,7 +49,8 @@ export async function checkMain(sha, force = false, api = github, wait = sleep) 
       throw new Error('Status run does not match this main commit.');
     }
     const { jobs } = await api(path + '/jobs?per_page=100');
-    if (!Array.isArray(jobs) || (!jobs.length && run.status !== 'queued')) throw new Error('Missing status jobs.');
+    // A run waiting behind another one can have no jobs yet. A finished run needs all of them below.
+    if (!Array.isArray(jobs)) throw new Error('Missing status jobs.');
     console.log('Stores ' + id, run.status, jobs.map(j =>
       j.name + '=' + (j.conclusion ?? j.steps?.find(s => s.status === 'in_progress')?.name ?? j.status)).join(' '));
     if (run.status === 'completed') {

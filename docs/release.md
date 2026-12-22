@@ -55,7 +55,8 @@ reach `main`. The release queue never merges branches or publishes a development
 Before building and again before tagging, Release asks Stores to run in `status` mode on
 the same main commit. The check uses the store workflow's existing Google identities. It
 requires all three review jobs to succeed. A stale commit, a skipped check, an API error or
-an unknown state holds publication. The same checks protect all store writes, including
+an unknown state holds publication. Release waits up to about seven minutes for a status check that is
+queued behind another one, and holds if it does not finish. The same checks protect all store writes, including
 listing updates, scheduled retries and manual repairs. To inspect reviews alone after installation,
 run `gh workflow run stores.yml --ref main -f only=status`. This mode cannot submit anything.
 

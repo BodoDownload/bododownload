@@ -49,7 +49,7 @@ export component Devices inherits SheetContent {
         width: parent.width; height: Size.touch; icon: Session.mobile-storage ? Icons.scan : Icons.plus;
         base: Flow.fill; caption: "Pair a device";
         clicked => {
-            Session.show-code = false; Session.both-ways = false; Session.allow-copy = false;
+            Session.show-code = false; Session.both-ways = false;
             Session.code = ""; Session.invite = ""; Session.show(PanelId.pair-device);
         }
     }
@@ -64,10 +64,12 @@ export component Devices inherits SheetContent {
         }
     }
     Hint {
-        text: !Session.receiving ? "These devices can’t start downloads here." : Session.mobile-storage ?
+        text: !Session.receiving ? "These devices can’t start downloads here." :
+            Session.receive-problem != "" ? Session.receive-problem : Session.mobile-storage ?
             "Keep BodoDownload open. Files save by type." : "Paired devices can start downloads here.";
     }
-    if Session.receiving && !Session.mobile-storage: Rectangle {
+    // A saved folder can block receiving, so it stays replaceable while this is off.
+    if !Session.mobile-storage && (Session.receiving || (Session.receive-folder != "" && Session.receive-folder != Session.default-dir)): Rectangle {
         height: Size.large;
         Glyph { x: 0; y: Space.xs; source: Icons.folder; }
         Label { x: 28px; y: Space.xs; text: Session.receive-folder == Session.default-dir ? "Save received files by type" : "Save received files to"; font-weight: Weight.strong; width: parent.width - 76px; }
@@ -125,7 +127,7 @@ export component PairDevice inherits VerticalLayout {
         }
         code := InputRow {
             y: both.height + root.scan-height;
-            field := Field { min-width: 0px; horizontal-stretch: 1; hint: "BODO1 …"; value <=> Session.code;
+            field := Field { min-width: 0px; horizontal-stretch: 1; hint: "BODO1 …"; label: "Pairing code"; value <=> Session.code;
                 submitted => { if (!Session.network-busy) { field.commit(); Session.network(NetworkAction.pair,Session.code); } } }
             Action { height: Size.touch; icon: Icons.clipboard; label: "Paste code";
                 base: Flow.fill; clicked => { field.paste-link(); } }
@@ -136,18 +138,15 @@ export component PairDevice inherits VerticalLayout {
             clicked => { field.commit(); Session.network(NetworkAction.pair,Session.code); } }
     }
     if Session.show-code: Rectangle {
-        height: reuse.y + reuse.height + Space.xs;
+        height: copy.y + copy.height + Space.xs;
         Rectangle { y: 0; width: 238px; height: 238px; background: Paint.qr-paper; border-radius: Radius.dialog;
             if Session.invite != "": Image { width: 224px; height: 224px; source: Session.qr; image-rendering: pixelated; }
             if Session.invite == "": Pill { caption: Session.network-busy ? "Preparing…" : "Try again";
                 enabled: !Session.network-busy; clicked => { Session.network(NetworkAction.invite,""); } }
         }
         Label { y: 243px; x: parent.width / 2 - 108px; height: Size.tile; text: "Expires in " + Session.expires + " s"; font-size: TypeScale.label; }
-        Action { y: 243px; x: parent.width / 2 + 68px; icon: Icons.copy; label: "Copy code"; base: Flow.fill;
+        copy := Action { y: 243px; x: parent.width / 2 + 68px; icon: Icons.copy; label: "Copy code"; base: Flow.fill;
             enabled: Session.invite != ""; clicked => { Session.copy(Session.invite); } }
-        reuse := Toggle { y: 288px; title: "Let it reuse files already here"; on: Session.allow-copy;
-            note: "Share matching completed downloads.";
-            change => { Session.allow-copy = !Session.allow-copy; Session.invite = ""; Session.network(NetworkAction.invite,""); } }
         Timer { running: Session.opened && Session.invite != ""; interval: 1000ms;
             triggered => {
                 Session.expires -= 1;

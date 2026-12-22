@@ -37,6 +37,31 @@ async fn discovery_recovers_when_the_udp_port_was_busy_at_startup() {
 }
 
 #[tokio::test]
+async fn a_closed_socket_is_noticed_while_the_server_still_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut host = Host::start(
+        Engine::open(dir.path().join("queue")).unwrap(),
+        HostConfig {
+            bind: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            destination: dir.path().to_owned(),
+            state_directory: dir.path().join("lan"),
+            reserve_bytes: 0,
+            device_name: "Test host".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(host.is_listening().await);
+    // Point at a closed port to stand in for a socket the system took away.
+    let closed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    host.address.set_port(closed.local_addr().unwrap().port());
+    drop(closed);
+    assert!(!host.is_listening().await);
+    assert!(!host.task.is_finished());
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn previous_ip_remains_pinned_on_discovery_and_new_invites() {
     let directory = tempfile::tempdir().unwrap();
     let engine = Engine::open(directory.path().join("queue")).unwrap();

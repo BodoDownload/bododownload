@@ -1,11 +1,13 @@
 //! Capture only the input needed by a command before leaving the UI thread.
 //! A later reply may arrive after the user has opened a different panel.
-use crate::{ActionId, NetworkAction, PanelId, Session};
+use crate::{ActionId, NetworkAction, PanelId, Session, Setting};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::path::PathBuf;
 
 use super::{
     pairing::qr,
     submission::{sent, Draft},
+    view::View,
     Network, Result,
 };
 
@@ -13,14 +15,21 @@ pub(super) enum Request {
     Start,
     Refresh(String),
     Receiving(bool),
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Folder(PathBuf),
-    Pair { code: String, both: bool },
-    Invite { allow_copy: bool },
+    Pair {
+        code: String,
+        both: bool,
+    },
+    Invite,
     Remove(String),
     Hide(String),
     Poll,
     Send(Draft),
-    Handoff { peer: String, download: String },
+    Handoff {
+        peer: String,
+        download: String,
+    },
 }
 
 impl Request {
@@ -30,14 +39,13 @@ impl Request {
             NetworkAction::Refresh => Self::Refresh(id),
             NetworkAction::Enable => Self::Receiving(true),
             NetworkAction::Disable => Self::Receiving(false),
-            NetworkAction::Folder => Self::Folder(folder(s)?),
+            // The folder dialog submits this request when it closes.
+            NetworkAction::Folder => return None,
             NetworkAction::Pair => Self::Pair {
                 code: id,
                 both: s.get_both_ways(),
             },
-            NetworkAction::Invite => Self::Invite {
-                allow_copy: s.get_allow_copy(),
-            },
+            NetworkAction::Invite => Self::Invite,
             NetworkAction::Remove => Self::Remove(id),
             NetworkAction::Hide => Self::Hide(id),
             NetworkAction::Poll if s.get_polling() => return None,
@@ -45,7 +53,11 @@ impl Request {
             NetworkAction::Send => Self::Send(Draft::read(s)),
             NetworkAction::Handoff => {
                 let download = s.get_detail().id.to_string();
-                if s.get_network_busy() || s.get_busy() || download.is_empty() {
+                if s.get_network_busy()
+                    || s.get_busy()
+                    || !s.get_sending().is_empty()
+                    || download.is_empty()
+                {
                     return None;
                 }
                 Self::Handoff { peer: id, download }
@@ -61,21 +73,33 @@ impl Request {
     }
 
     pub(super) fn set_busy(&self, s: &Session, busy: bool) {
-        if matches!(self, Self::Poll) {
-            s.set_polling(busy);
-        } else {
-            s.set_network_busy(busy);
+        match self {
+            Self::Poll => s.set_polling(busy),
+            // This can take hours. The engine reserves the download, so the
+            // rest of the app stays usable.
+            Self::Handoff { download, .. } => {
+                s.set_sending(if busy { download.as_str() } else { "" }.into());
+                s.invoke_act(ActionId::Refresh, "".into());
+            }
+            _ => s.set_network_busy(busy),
         }
-        if matches!(self, Self::Send(_) | Self::Handoff { .. }) {
+        if matches!(self, Self::Send(_)) {
             s.set_busy(busy);
         }
     }
 
-    pub(super) fn check_devices(&self) -> bool {
-        matches!(
-            self,
-            Self::Refresh(_) | Self::Pair { .. } | Self::Receiving(_)
-        )
+    /// Start only asks devices whose downloads failed, as they may have retried them.
+    pub(super) fn devices_to_check(&self, view: &View) -> Vec<String> {
+        let all = match self {
+            Self::Refresh(_) | Self::Pair { .. } | Self::Receiving(_) => true,
+            Self::Start => false,
+            _ => return Vec::new(),
+        };
+        view.devices
+            .iter()
+            .filter(|device| all || view.has_failed(&device.id))
+            .map(|device| device.id.clone())
+            .collect()
     }
 
     pub(super) async fn run(&self, net: &Network) -> Result<Option<String>> {
@@ -84,9 +108,10 @@ impl Request {
             Self::Refresh(peer) if !peer.is_empty() => net.resume_tracking(peer).await?,
             Self::Refresh(_) => (),
             Self::Receiving(enabled) => net.set_receiving(*enabled).await?,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             Self::Folder(path) => net.set_folder(path.clone()).await?,
             Self::Pair { code, both } => net.pair(code, *both).await?,
-            Self::Invite { allow_copy } => return net.invite(*allow_copy).await.map(Some),
+            Self::Invite => return net.invite().await.map(Some),
             Self::Remove(peer) => net.remove_device(peer).await?,
             Self::Hide(id) => net.hide(id).await?,
             Self::Poll => net.poll().await?,
@@ -99,7 +124,7 @@ impl Request {
     pub(super) fn finish(&self, s: &Session, result: Result<Option<String>>) {
         match (self, result) {
             (_, Err(error)) => s.invoke_act(ActionId::Notify, error.to_string().into()),
-            (Self::Invite { .. }, Ok(Some(code)))
+            (Self::Invite, Ok(Some(code)))
                 if s.get_opened() && s.get_panel() == PanelId::PairDevice && s.get_show_code() =>
             {
                 match qr(&code) {
@@ -120,6 +145,7 @@ impl Request {
             (Self::Handoff { download, .. }, Ok(_)) => {
                 if s.get_opened()
                     && s.get_panel() == PanelId::Details
+                    && s.get_setting() == Setting::Handoff
                     && s.get_detail().id == download.as_str()
                 {
                     s.invoke_cancel_setting();
@@ -134,24 +160,4 @@ impl Request {
             _ => (),
         }
     }
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn folder(s: &Session) -> Option<PathBuf> {
-    let dir = rfd::FileDialog::new()
-        .set_directory(s.get_receive_folder().as_str())
-        .pick_folder()?;
-    #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
-    if let Err(error) =
-        crate::FOLDERS.with(|slot| slot.get().unwrap().remember(dir.to_string_lossy().as_ref()))
-    {
-        s.invoke_act(ActionId::Notify, error.into());
-        return None;
-    }
-    Some(dir.to_string_lossy().into_owned().into())
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-fn folder(_s: &Session) -> Option<PathBuf> {
-    None
 }

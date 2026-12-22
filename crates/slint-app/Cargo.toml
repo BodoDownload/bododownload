@@ -24,7 +24,6 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 bododownload-update-policy = { path = "../update-policy", optional = true }
-apk-info-axml = "1.1.1"
 image = { version = "0.25", default-features = false, features = ["png", "ico", "webp"] }
 pelite = { version = "0.10", default-features = false, features = ["std"] }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

@@ -53,9 +53,10 @@ pub fn connect(app: &App, engine: &Engine) -> Result<(), Box<dyn std::error::Err
                     s.invoke_request_quit();
                 }
                 "open" | "paste" => {
-                    let _ = app.show();
-                    app.window().set_minimized(false);
-                    if id == "paste" && !s.get_opened() && !s.get_busy() {
+                    crate::platform::present(&app);
+                    // No form can open behind the update prompt. Leave the paste field alone.
+                    let blocked = s.get_opened() || s.get_busy() || s.get_release_modal();
+                    if id == "paste" && !blocked {
                         s.invoke_options();
                         app.invoke_paste_link();
                     }

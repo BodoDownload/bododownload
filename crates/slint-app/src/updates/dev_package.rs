@@ -12,6 +12,12 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+const TEMPORARY: &str = ".bodo-dev-";
+
+fn temporary(dir: &Path) -> io::Result<NamedTempFile> {
+    tempfile::Builder::new().prefix(TEMPORARY).tempfile_in(dir)
+}
+
 fn directory(state: &Path, build: u64) -> Result<PathBuf> {
     let root = state.join("dev-updates");
     let destination = root.join(build.to_string());
@@ -41,6 +47,17 @@ pub(super) fn clean(state: &Path) {
         }
         for suffix in ["-setup.exe", ".dmg", ".deb", ".apk"] {
             let _ = fs::remove_file(entry.path().join(format!("BodoDownload-Dev{suffix}")));
+        }
+        // A process killed during a download leaves its temporary files here.
+        // Earlier builds named them .tmp.
+        for file in entry.path().read_dir().into_iter().flatten().flatten() {
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            if file.file_type().is_ok_and(|t| t.is_file())
+                && (name.starts_with(TEMPORARY) || name.starts_with(".tmp"))
+            {
+                let _ = fs::remove_file(file.path());
+            }
         }
         let _ = fs::remove_dir(entry.path());
     }
@@ -105,7 +122,7 @@ fn extract(mut archive: NamedTempFile, dir: &Path, update: &Update) -> Result<St
     {
         return Err("Unexpected installer in development ZIP".into());
     }
-    let mut staged = NamedTempFile::new_in(dir)?;
+    let mut staged = temporary(dir)?;
     if io::copy(&mut item.take(size + 1), &mut staged)? != size {
         return Err("Invalid installer size".into());
     }
@@ -128,7 +145,7 @@ fn extract(mut archive: NamedTempFile, dir: &Path, update: &Update) -> Result<St
 
 pub(super) async fn download(update: Update, state: PathBuf) -> Result<Staged> {
     let dir = directory(&state, update.build)?;
-    let mut archive = NamedTempFile::new_in(&dir)?;
+    let mut archive = temporary(&dir)?;
     let mut response = super::dev_feed::mirror(&update).await?;
     let mut remaining = update.bytes;
     while let Some(chunk) = response.chunk().await? {
@@ -193,9 +210,13 @@ mod tests {
         fs::write(saved, b"changed after staging").unwrap();
         assert!(staged.verified_path().is_err());
         fs::write(dir.join("other"), "keep").unwrap();
+        // Keep both files as a killed process would.
+        temporary(&dir).unwrap().keep().unwrap();
+        fs::write(dir.join(".tmpa1B2c3"), "earlier build").unwrap();
         clean(tmp.path());
         assert!(!saved.exists());
         assert!(dir.join("other").exists());
+        assert_eq!(dir.read_dir().unwrap().count(), 1);
     }
 
     #[cfg(unix)]

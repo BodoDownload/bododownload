@@ -41,8 +41,8 @@ test('native test groups include every integration target and reject stale refer
 
 test('web components reject upward imports, including relative paths, exports and lazy imports', async () => {
   const eslint = new ESLint();
-  async function findings(source) {
-    const [result] = await eslint.lintText(source, { filePath: 'src/lib/ui/motion.ts' });
+  async function findings(source, filePath = 'src/lib/ui/motion.ts') {
+    const [result] = await eslint.lintText(source, { filePath });
     assert.equal(result.fatalErrorCount, 0);
     return result.messages.filter(m => m.ruleId === 'bodo/layers').length;
   }
@@ -50,4 +50,14 @@ test('web components reject upward imports, including relative paths, exports an
   assert.equal(await findings("export * from '../../features/downloads/actions';"), 1);
   assert.equal(await findings("import '$lib/api/downloads';"), 1);
   assert.equal(await findings("void import('@tauri-apps/api/core');"), 1);
+  // A layer's index has no trailing slash.
+  const api = 'src/lib/api/downloads.ts';
+  for (const index of ['$lib/ui', '../ui', '$lib/ui/index', '$features', '../../app']) {
+    assert.equal(await findings(`import '${index}';`, api), 1, index);
+  }
+  for (const allowed of ['$lib/uikit', '../format/transfer', './lan']) {
+    assert.equal(await findings(`import '${allowed}';`, api), 0, allowed);
+  }
+  assert.equal(await findings("import '$lib/api';"), 1);
+  assert.equal(await findings("import '../../gallery';", 'src/features/downloads/actions.ts'), 1);
 });

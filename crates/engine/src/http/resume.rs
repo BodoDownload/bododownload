@@ -69,9 +69,7 @@ pub(crate) async fn verify_replacement(
     // A renewed signature (same site and path, only the query changed) with the same strong
     // entity tag and length is the same file, the trust a plain resume gives an equal validator.
     // Both ends of every saved range are then enough. Any other new address compares it all.
-    let same_entity = candidate.etag == original.etag
-        && Url::parse(&original.resource)
-            .is_ok_and(|url| url.origin() == final_url.origin() && url.path() == final_url.path());
+    let same_entity = candidate.same_entity(original);
     let mut checks = Vec::new();
     for segment in previous.download.segments.iter().filter(|s| s.written > 0) {
         let end = segment.start + segment.written;
@@ -192,9 +190,10 @@ fn stage_read_error(error: io::Error) -> Error {
 
 pub(super) fn replacement_error(error: Error) -> Error {
     match error {
-        Error::InvalidRange | Error::RangeIgnored | Error::UnsupportedEncoding => {
-            Error::ReplacementMismatch
-        }
+        Error::InvalidRange
+        | Error::DifferentFile
+        | Error::RangeIgnored
+        | Error::UnsupportedEncoding => Error::ReplacementMismatch,
         _ => error,
     }
 }

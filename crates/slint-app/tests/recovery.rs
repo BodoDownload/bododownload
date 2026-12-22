@@ -73,6 +73,11 @@ fn sequential_pause_requires_consent_and_preserves_the_requested_digest() {
         assert_ne!(row.status, TransferStatus::Failed, "{}", row.error);
         match (stage, row.status) {
             (0, TransferStatus::Downloading) if row.has_bytes => {
+                // Undo cannot bring this progress back either. Say so before removing it.
+                s.invoke_act(ActionId::Delete, row.id.clone());
+                assert_eq!(s.get_panel(), PanelId::ConfirmRemoval);
+                assert_eq!(s.get_undo_restarts(), 1);
+                s.invoke_dismiss();
                 s.invoke_act(ActionId::Pause, row.id.clone());
                 assert_eq!(s.get_panel(), PanelId::ConfirmPause);
                 assert_eq!(s.get_restart_count(), 1);
@@ -90,6 +95,9 @@ fn sequential_pause_requires_consent_and_preserves_the_requested_digest() {
             }
             (1, TransferStatus::Paused) => {
                 assert!(!row.has_bytes);
+                s.invoke_act(ActionId::Delete, row.id.clone());
+                assert_eq!(s.get_undo_restarts(), 0);
+                s.invoke_dismiss();
                 s.invoke_act(ActionId::Details, row.id.clone());
                 assert!(!s.get_can_handoff());
                 assert!(s.get_can_relocate());

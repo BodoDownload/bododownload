@@ -32,7 +32,7 @@ export component BrowserOffer inherits Rectangle {
                 height: 60px;
                 kind: Session.preview-kind; name: Session.filename == "" ? Session.preview-name : Session.filename;
                 note-color: Flow.t.mute;
-                note: Session.offer-size + "    " + (Session.from-browser && !Session.busy ?
+                note: Session.offer-size + "    " + (Session.from-browser && Session.deadline != "" && !Session.busy ?
                     "Chrome resumes in " + Session.browser-seconds + "s" : "From Chrome");
             }
             if root.open: VerticalLayout {
@@ -40,6 +40,7 @@ export component BrowserOffer inherits Rectangle {
                 DestinationRow {
                     enabled: !Session.busy;
                     browse => { Session.browser(BrowserAction.browse); }
+                    submitted => { Session.browser(BrowserAction.accept); }
                 }
             }
             Rectangle {

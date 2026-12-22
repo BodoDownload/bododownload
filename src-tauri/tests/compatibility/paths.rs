@@ -21,7 +21,10 @@ pub(crate) fn state_directory(app: &App) -> tauri::Result<PathBuf> {
 /// folder. The webview may already have created its own data here, so merge, never replace.
 #[cfg(desktop)]
 fn adopt_previous_directory(directory: &std::path::Path) {
-    let Some(previous) = directory.parent().map(|parent| parent.join("com.bybodo.bododownload")) else {
+    let Some(previous) = directory
+        .parent()
+        .map(|parent| parent.join("com.bybodo.bododownload"))
+    else {
         return;
     };
     let Ok(entries) = std::fs::read_dir(&previous) else {
@@ -53,7 +56,9 @@ pub(crate) fn download_directory(app: &AppHandle) -> Result<PathBuf, String> {
     // iOS may expose /var via a symlink. Store and compare the same canonical
     // path the transfer engine records for a newly queued file.
     #[cfg(target_os = "ios")]
-    let directory = directory.canonicalize().map_err(|error| error.to_string())?;
+    let directory = directory
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
     Ok(directory)
 }
 
@@ -63,7 +68,10 @@ pub(crate) fn download_directory(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 #[cfg(mobile)]
-pub(crate) fn prepare_download_request(app: &AppHandle, mut request: AddRequest) -> Result<AddRequest, String> {
+pub(crate) fn prepare_download_request(
+    app: &AppHandle,
+    mut request: AddRequest,
+) -> Result<AddRequest, String> {
     request.directory = download_directory(app)?
         .into_os_string()
         .into_string()
@@ -72,10 +80,14 @@ pub(crate) fn prepare_download_request(app: &AppHandle, mut request: AddRequest)
 }
 
 #[cfg(desktop)]
-pub(crate) fn prepare_download_request(_app: &AppHandle, request: AddRequest) -> Result<AddRequest, String> {
+pub(crate) fn prepare_download_request(
+    _app: &AppHandle,
+    request: AddRequest,
+) -> Result<AddRequest, String> {
     #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
     if PathBuf::from(&request.directory) != download_directory(_app)? {
-        _app.state::<crate::store_folders::Folders>().remember(&request.directory)?;
+        _app.state::<crate::store_folders::Folders>()
+            .remember(&request.directory)?;
     }
     Ok(request)
 }

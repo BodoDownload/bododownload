@@ -4,9 +4,9 @@
 
 ## Platform
 
-web
+adaptive
 
-The shared Svelte interface ships inside a Tauri app. Android and desktop use the Rust transfer engine. macOS, Windows, Linux, Android, and iOS are product targets. iOS still needs a platform implementation. Design navigation and file handoff around the OS and window size.
+The installed apps for macOS, Windows, Linux, Android, and iOS share a Slint interface and the Rust transfer engine. The Svelte interface in `src` is only the browser preview. Design navigation and file handoff around the OS and window size.
 
 ## Users
 
@@ -26,7 +26,7 @@ People start work from a link and may return after a network interruption, app r
 
 ## Capabilities and Constraints
 
-The current alpha accepts HTTP and HTTPS. It can pause, resume, retry, cancel, and inspect transfers. Desktop selects a destination and reveals the finished file. Android writes to app storage and lets people export a finished file with the system picker. Background and file access rules vary by OS. New surfaces must distinguish shipping behavior from design proposals.
+The current alpha accepts HTTP and HTTPS. It can pause, resume, retry, cancel, and inspect transfers. Desktop selects a destination and reveals the finished file. Android publishes finished files to `Download/BodoDownload`. On iOS they appear in the BodoDownload folder in Files. Background and file access rules vary by OS. New surfaces must distinguish shipping behavior from design proposals.
 
 ## Brand Commitments
 

@@ -88,7 +88,7 @@ pnpm run build
 pnpm tauri build
 ```
 
-Desktop packages can be built on their target OS. The Windows x64 NSIS installer can also be cross-built from macOS with cargo-xwin, LLVM/LLD, and NSIS. For Android, set up the Android SDK, NDK, and Rust target, then run `pnpm tauri android build --target aarch64 --apk`. Distributing the APK requires a signature. Android uses a foreground service for active work. Completed files stay in app storage until exported with Save copy.
+Desktop packages can be built on their target OS. The Windows x64 NSIS installer can also be cross-built from macOS with cargo-xwin, LLVM/LLD, and NSIS. For Android, set up the [required SDKs and font compiler](crates/slint-app/README.md#production-builds), then run `bash crates/slint-app/mobile/android/package.sh debug`. Distribution uses `release X.Y.Z` with the [release signing key](docs/release.md#the-android-upload-key). Android uses a foreground service for active work and publishes completed files to `Download/BodoDownload`.
 
 For isolated development, set `BODODOWNLOAD_DEV_DATA_DIR` to a separate directory before starting the debug app. The release build always uses the platform's app-local data folder.
 

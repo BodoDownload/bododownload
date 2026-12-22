@@ -268,7 +268,11 @@ export component Row inherits Rectangle {
         Timer {
             running: body.pressed && Session.mobile-storage && !body.sliding && !body.held;
             interval: Curves.long-press-ms * 1ms;
-            triggered => { body.held = true; Session.act(root.done ? ActionId.toggle : ActionId.menu, root.item.id); }
+            triggered => {
+                body.held = true;
+                if (root.done) { Session.act(ActionId.toggle, root.item.id); }
+                else { Session.menu(root.item.id, body.absolute-position.x + body.mouse-x, body.absolute-position.y + body.mouse-y, 0px); }
+            }
         }
         actions := TransferActions {
             visible: !root.unavailable; item: root.item;
@@ -324,7 +328,7 @@ export component Queue inherits Rectangle {
     limit-slot := Reveal {
         y: links.height; extent: limit.height + Space.md;
         expanded: Flow.phone && Session.active > 0;
-        limit := PickerRow { y: 0; kind: downloads; icon: Outlines.layers; value: Session.limit; }
+        limit := PickerRow { y: 0; kind: downloads; icon: Outlines.layers; value: Session.limit; shown: limit-slot.expanded; }
     }
     // The origin follows expanding space above the list. Animate only
     // changes of position within the list, never the origin a second time.

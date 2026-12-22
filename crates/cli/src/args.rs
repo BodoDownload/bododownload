@@ -56,7 +56,13 @@ pub enum Request {
     /// Show details for one download
     Status { id: String },
     /// Pause a queued or active download and keep its progress
-    Pause { id: String },
+    Pause {
+        id: String,
+        /// Pause even if the server cannot resume the file and it has to start over
+        #[arg(long)]
+        #[serde(default)]
+        discard_progress: bool,
+    },
     /// Resume a paused download or retry a failed one
     Resume { id: String },
     /// Cancel an unfinished download and discard its partial file

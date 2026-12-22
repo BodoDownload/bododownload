@@ -8,18 +8,18 @@ const local = path => relative(src, path).split(sep).join('/');
 
 export function forbiddenImport(file, specifier) {
   const from = local(file);
-  const target = specifier.replace(/^\$(lib|features)\//, '$1/');
+  const target = specifier.replace(/^\$(lib|features)(?=\/|$)/, '$1');
   const to = target.startsWith('.') ? local(resolve(dirname(file), target)) : target;
-  if (from.startsWith('lib/') && /^(?:features|app|gallery)\//.test(to)) {
+  if (from.startsWith('lib/') && /^(?:features|app|gallery)(?:\/|$)/.test(to)) {
     return 'Shared modules cannot import a feature, shell or gallery. Pass values and callbacks in.';
   }
-  if (from.startsWith('features/') && /^(?:app|gallery)\//.test(to)) {
+  if (from.startsWith('features/') && /^(?:app|gallery)(?:\/|$)/.test(to)) {
     return 'Features may not reach back into the app shell or gallery.';
   }
-  if (/^lib\/(ui|design)\//.test(from) && /^(lib\/(api|format)\/|@tauri-apps\/)/.test(to)) {
+  if (/^lib\/(ui|design)\//.test(from) && /^(lib\/(api|format)(\/|$)|@tauri-apps\/)/.test(to)) {
     return 'Keep shared UI independent of download formatting and platform APIs.';
   }
-  if (from.startsWith('lib/api/') && to.startsWith('lib/ui/')) {
+  if (from.startsWith('lib/api/') && /^lib\/ui(\/|$)/.test(to)) {
     return 'API adapters must stay usable without the UI.';
   }
 }

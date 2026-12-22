@@ -94,20 +94,27 @@ impl Controller {
 
     pub(super) fn sync(&mut self, app: &App, action: Option<ActionId>) {
         let s = app.global::<Session>();
+        if let Some(error) = self.collect_cleanup() {
+            s.set_removal_failed(true);
+            self.notify(app, &error.to_string());
+        }
+        if action == Some(ActionId::Tick) {
+            self.start_cleanup(app);
+        }
         // Undo can run while an active transfer is flushing its checkpoint.
-        for id in std::mem::take(&mut self.restoring) {
-            if self.pending.ids.contains(&id) {
+        for item in std::mem::take(&mut self.restoring) {
+            if self.is_hidden(&item.id) {
                 continue;
             }
-            match self.engine.resume(&id) {
-                Err(bododownload_engine::Error::StillStopping) => self.restoring.push(id),
+            match self.engine.resume(&item.id) {
+                Err(bododownload_engine::Error::StillStopping) => self.restoring.push(item),
                 Err(bododownload_engine::Error::InvalidState(State::Completed)) => (),
                 Err(error) => self.notify(app, &error.to_string()),
-                Ok(_) => (),
+                Ok(_) => self.return_to_place(&item),
             }
         }
         let mut items = self.engine.list();
-        items.retain(|d| !self.pending.ids.contains(&d.id));
+        items.retain(|d| !self.is_hidden(&d.id));
         self.view.ready = s.get_ready();
         self.view.query = s.get_query().to_string();
         self.view.sort = s.get_sort().to_string();
@@ -115,7 +122,17 @@ impl Controller {
         let settings = self.engine.settings();
         let mut page = projection::project(&items, settings, &self.view);
         let mut countdown = false;
+        let (moving, sending) = (s.get_moving(), s.get_sending());
         for row in &mut page.rows {
+            if row.id == moving || row.id == sending {
+                row.feedback = if row.id == moving {
+                    "Moving…"
+                } else {
+                    "Sending…"
+                }
+                .into();
+                row.primary = ActionId::None;
+            }
             if matches!(
                 row.status,
                 TransferStatus::Queued | TransferStatus::Downloading
@@ -127,15 +144,18 @@ impl Controller {
             }
         }
         #[cfg(target_os = "android")]
-        if (page.active > 0) != (s.get_active() > 0) || action.is_none() {
-            crate::android::dispatch(
-                "active",
-                if self.engine.has_running_transfers() {
-                    "yes"
-                } else {
-                    "no"
-                },
+        {
+            let wanted = service_wanted(
+                page.active > 0,
+                self.engine.has_continuing_work(),
+                &mut self.idle_since,
+                std::time::Instant::now(),
             );
+            // Android refuses a start from the background. Ask again on every refresh.
+            if self.service != wanted || matches!(action, None | Some(ActionId::Refresh)) {
+                self.service = wanted;
+                crate::android::dispatch("active", if wanted { "yes" } else { "no" });
+            }
         }
         #[cfg(windows)]
         crate::windows::refresh(&self.engine);
@@ -262,10 +282,17 @@ impl Controller {
             };
             models::update(s.get_history(), points, |_, _| true, |m| s.set_history(m));
         }
+        // The service has a time limit while nothing runs.
+        #[cfg(target_os = "android")]
+        let serving = self.service;
+        #[cfg(not(target_os = "android"))]
+        let serving = false;
         if countdown
+            || serving
             || page.active > 0
             || self.engine.has_running_transfers()
             || !self.restoring.is_empty()
+            || self.is_cleaning_up()
         {
             if !self.tick.running() {
                 let weak = app.as_weak();
@@ -286,6 +313,26 @@ impl Controller {
     }
 }
 
+/// Android limits the daily run time of the service. A lost network gets this long to return.
+#[cfg(any(target_os = "android", test))]
+const SERVICE_WAIT: Duration = Duration::from_secs(15 * 60);
+
+/// Once stopped, the service cannot start again from the background. Keep it
+/// for work that goes on by itself, such as after a short network drop.
+#[cfg(any(target_os = "android", test))]
+fn service_wanted(
+    active: bool,
+    continues: bool,
+    idle_since: &mut Option<std::time::Instant>,
+    now: std::time::Instant,
+) -> bool {
+    if active || !continues {
+        *idle_since = None;
+        return active;
+    }
+    now.duration_since(*idle_since.get_or_insert(now)) < SERVICE_WAIT
+}
+
 fn feedback(row: &mut Transfer, activity: bododownload_engine::TransferActivity) {
     if let Some(seconds) = activity.retry_in_seconds {
         row.feedback = format!("Retry in {seconds}s").into();
@@ -295,5 +342,28 @@ fn feedback(row: &mut Transfer, activity: bododownload_engine::TransferActivity)
         row.state = "Verifying".into();
         row.rate = "".into();
         row.remaining = "".into();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn the_background_service_survives_a_short_network_drop() {
+        let start = Instant::now();
+        let mut idle = None;
+        assert!(service_wanted(true, true, &mut idle, start));
+        assert!(service_wanted(false, true, &mut idle, start));
+        let end = start + SERVICE_WAIT;
+        let last = end - Duration::from_secs(1);
+        assert!(service_wanted(false, true, &mut idle, last));
+        assert!(!service_wanted(false, true, &mut idle, end));
+        // A download that ran again earns another wait.
+        assert!(service_wanted(true, true, &mut idle, end));
+        assert!(service_wanted(false, true, &mut idle, end));
+        // Paused and finished downloads need no service.
+        assert!(!service_wanted(false, false, &mut idle, end));
     }
 }

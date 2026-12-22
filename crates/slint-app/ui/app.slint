@@ -73,10 +73,40 @@ export component App inherits FlowWindow {
     changed viewport-height => { root.reindex-rows(false); }
     init => { Flow.phone = root.phone; keys.focus(); }
     Timer { running: Session.browser-pending; interval: 300ms; triggered => { Session.browser(BrowserAction.poll); } }
-    Timer { running: Session.shared-link != "" && !Session.opened && !Session.busy;
+    Timer { running: Session.shared-link != "" && !Session.opened && !Session.busy && !Session.release-modal;
         interval: 100ms; triggered => { Session.open-shared(); } }
+    // A layer that opens takes the focus. When it closes, the layer below gets it back, or
+    // Escape and the shortcuts would do nothing.
+    private property <int> card-focus;
     private property <bool> panel-open: Session.opened;
-    changed panel-open => { if (!panel-open) { keys.focus(); } }
+    changed panel-open => { if (!panel-open) { root.restore-focus(); } }
+    private property <bool> sheet-open: Session.setting != Setting.none;
+    private property <bool> sheet-owned;
+    private property <PanelId> sheet-panel;
+    changed sheet-open => {
+        if (sheet-open) {
+            root.sheet-owned = Interaction.sheet-has-owner;
+            root.sheet-panel = Session.opened ? Session.panel : PanelId.none;
+            Interaction.sheet-has-owner = false;
+        } else {
+            // Another panel or the update prompt can replace the one with the row.
+            Interaction.owner-leaving = Session.release-modal ||
+                (Session.opened ? Session.panel : PanelId.none) != root.sheet-panel;
+            // A link form or the browser card and the row would both take the focus in the next
+            // pass. The row wins, unless a new offer closed the options it is in.
+            if (!root.sheet-owned || Interaction.owner-leaving ||
+                (Session.compact ? !Session.more-options : !Session.opened || !panels.linking)) { root.restore-focus(); }
+        }
+    }
+    private property <bool> update-required: Session.release-modal;
+    changed update-required => { root.restore-focus(); }
+    function restore-focus() {
+        if (Session.compact) { root.card-focus += 1; }
+        else if (Session.release-modal) { update.focus(); }
+        else if (Session.opened && Session.panel == PanelId.actions) { commands.focus(); }
+        else if (Session.opened && Session.setting == Setting.none) { panels.restore-focus(); }
+        else { keys.focus(); }
+    }
     private property <bool> ready-tab: Session.ready;
     changed ready-tab => { root.swap-layout(); scroll.content-y = 0px; }
     private property <string> folder-view: Session.folder-view;
@@ -95,9 +125,12 @@ export component App inherits FlowWindow {
         Session.link = clipboard.text;
         clipboard.text = "";
     }
-    clipboard := TextInput { width: 0; height: 0; single-line: true; }
-    copy := TextInput { width: 0; height: 0; read-only: true; }
+    // These only reach the clipboard. Disabled fields still copy and paste, but take no focus.
+    clipboard := TextInput { width: 0; height: 0; single-line: true; enabled: false; accessible-role: none; }
+    copy := TextInput { width: 0; height: 0; read-only: true; enabled: false; accessible-role: none; }
     if Session.compact: FocusScope {
+        private property <int> wanted: root.card-focus;
+        changed wanted => { self.focus(); }
         init => { self.focus(); }
         key-pressed(event) => {
             if (Session.setting != Setting.none) {
@@ -267,12 +300,12 @@ export component App inherits FlowWindow {
             panels := Panels {}
             // Errors raised by the open form still belong above that form.
             NoticeBar { in-panel: true; available: parent.width; anchor: parent.height - (Flow.phone ? 90px : 28px); }
-            Commands {}
+            commands := Commands {}
             if !Session.opened && !Session.compact: SettingsSheet {
                 inset: Flow.phone ? Space.lg : Space.panel;
                 sheet-width: Flow.phone ? self.width : min(self.width, 420px);
             }
-            UpdatePrompt { }
+            update := UpdatePrompt { }
             TooltipLayer { available-width: parent.width; available-height: parent.height; }
         }
     }

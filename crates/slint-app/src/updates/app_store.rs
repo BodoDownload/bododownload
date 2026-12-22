@@ -4,6 +4,18 @@ use objc2_foundation::{NSLocale, NSLocaleCountryCode, NSString};
 use reqwest::Client;
 use semver::Version;
 use serde::Deserialize;
+use std::sync::Mutex;
+
+// A failed policy fetch says nothing about the minimum version. Keep applying
+// the last verified one, so a network error cannot lift a required update.
+static POLICY: Mutex<Option<Release>> = Mutex::new(None);
+
+fn latest_policy(known: &mut Option<Release>, fetched: Option<Release>) -> Option<&Release> {
+    if fetched.is_some() {
+        *known = fetched;
+    }
+    known.as_ref()
+}
 
 #[derive(Deserialize)]
 struct Lookup {
@@ -81,9 +93,10 @@ pub(super) async fn check(
     // App Review and store rollouts can lag the direct release. Only a verified
     // floor already satisfied by Apple's own listing can require an update.
     let required = if let Some(key) = key {
-        release_feed(client, Some(key))
-            .await
-            .is_ok_and(|(_, release)| required(&release, current, &version))
+        let fetched = release_feed(client, Some(key)).await.ok();
+        let mut known = POLICY.lock().unwrap();
+        latest_policy(&mut known, fetched.map(|(_, release)| release))
+            .is_some_and(|release| required(release, current, &version))
     } else {
         false
     };
@@ -136,5 +149,28 @@ mod tests {
         let installed = Version::new(1, 1, 1);
         assert!(!required(&policy, &installed, &Version::new(1, 3, 0)));
         assert!(required(&policy, &installed, &Version::new(1, 4, 0)));
+    }
+
+    #[test]
+    fn an_unreachable_policy_keeps_the_last_minimum_version() {
+        let policy = |minimum| {
+            Some(Release {
+                version: Version::new(2, 0, 0),
+                minimum_version: Some(minimum),
+                platforms: Default::default(),
+            })
+        };
+        let installed = Version::new(1, 1, 1);
+        let listed = Version::new(2, 0, 0);
+        let mut known = None;
+        let mut check = |fetched| {
+            latest_policy(&mut known, fetched)
+                .is_some_and(|release| required(release, &installed, &listed))
+        };
+        assert!(!check(None));
+        assert!(check(policy(Version::new(1, 4, 0))));
+        assert!(check(None));
+        assert!(!check(policy(Version::new(0, 0, 0))));
+        assert!(!check(None));
     }
 }

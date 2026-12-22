@@ -21,7 +21,7 @@ mod store;
 mod transfer;
 
 pub use events::{TransferActivity, TransferEnded};
-pub use folders::{file_category, file_folder, file_kind, FileCategory};
+pub use folders::{file_category, file_folder, file_kind, own_folder, FileCategory};
 pub use integrity::parse_sha256;
 pub use model::{AddRequest, Download, DownloadErrorCode, DownloadState, LinkProbe, Segment};
 pub use queue::CompletedCandidate;
@@ -37,11 +37,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
+pub use store::{publish_new, share_finished};
 use store::{stage_path, Store};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const DEFAULT_CONNECTIONS: usize = 8;
+/// New bytes that count as progress. Below this a server could keep a job busy forever.
+const WORTHWHILE: u64 = 1024 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(25);
 /// Some servers answer a request without a User-Agent with a short placeholder body
 /// (CacheFly sends 7 bytes instead of the file), so every request names the app.
@@ -103,8 +106,12 @@ pub enum Error {
     NoResumableProgress,
     #[error("The replacement link could not be verified against the saved file.")]
     ReplacementMismatch,
+    #[error("The replacement link was not checked: {0}.")]
+    Waiting(&'static str),
     #[error("A file with that name already exists.")]
     NameCollision,
+    #[error("An unfinished download already uses that file name. Resume or cancel it first.")]
+    NameReserved,
     #[error("The download queue is already open in another process.")]
     QueueInUse,
     #[error("This link was just added. Open the existing download or add it again explicitly.")]
@@ -125,6 +132,10 @@ pub enum Error {
     Timeout,
     #[error("The server changed the file or returned an invalid byte range. Retry to restart.")]
     InvalidRange,
+    #[error("The link returned something other than the file this download started. Saved progress was kept. Check your connection or the link, then retry. Remove the download to start over.")]
+    DifferentFile,
+    #[error("The server sent a web page instead of the file.")]
+    WebPage,
     #[error("The server stopped honoring byte-range requests.")]
     RangeIgnored,
     #[error("The server returned a content encoding this download cannot use.")]
@@ -164,6 +175,26 @@ pub enum Error {
 impl Error {
     fn interrupted_network(&self) -> bool {
         matches!(self, Self::Network | Self::Timeout | Self::IncompleteBody)
+    }
+}
+
+/// Every range holds its own file handle, and macOS starts programs with a limit of 256.
+fn raise_file_limit() {
+    #[cfg(unix)]
+    {
+        // 20 files with 64 ranges each, their connections and room for the rest of the app.
+        const WANTED: libc::rlim_t = 4096;
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: both calls only access this initialized structure.
+        unsafe {
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < WANTED {
+                limit.rlim_cur = WANTED.min(limit.rlim_max);
+                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+            }
+        }
     }
 }
 
@@ -207,6 +238,7 @@ enum Body {
 struct Inner {
     client: Client,
     native: OnceLock<Arc<dyn native::NativeWorker>>,
+    mark: OnceLock<fn(&Path)>,
     h2_clients: [OnceLock<Option<Client>>; MAX_H2_SESSIONS - 1],
     preview: Mutex<Option<http::preview::Preview>>,
     store: Store,
@@ -262,6 +294,8 @@ impl Engine {
             .no_brotli()
             .no_deflate()
             .no_zstd()
+            // A private link must not reach the server it redirects to.
+            .referer(false)
             .redirect(redirect::Policy::custom(|attempt| {
                 let downgrade = attempt.url().scheme() == "http"
                     && attempt.previous().iter().any(|url| url.scheme() == "https");
@@ -297,11 +331,13 @@ impl Engine {
     }
 
     fn from_store((store, records): (Store, Vec<Record>)) -> Result<Self> {
+        raise_file_limit();
         let settings = store.load_settings()?;
         Ok(Self {
             inner: Arc::new(Inner {
                 client: Self::http_client(false)?,
                 native: OnceLock::new(),
+                mark: OnceLock::new(),
                 h2_clients: Default::default(),
                 preview: Mutex::new(None),
                 store,
@@ -329,6 +365,10 @@ impl Engine {
     pub fn download(&self, id: &str) -> Result<Download> {
         let queue = self.queue();
         Ok(queue.snapshot(queue.index(id)?))
+    }
+    fn record(&self, id: &str) -> Result<model::Record> {
+        let queue = self.queue();
+        Ok(queue.records()[queue.index(id)?].clone())
     }
     fn queue(&self) -> MutexGuard<'_, Queue> {
         self.inner.queue.lock().expect("download queue poisoned")

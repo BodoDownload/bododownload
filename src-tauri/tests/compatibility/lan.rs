@@ -73,14 +73,27 @@ fn local_address() -> Option<std::net::Ipv4Addr> {
 pub(crate) fn lan_device_name() -> String {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        if cfg!(target_os = "ios") { "iOS device".into() } else { "Android phone".into() }
+        if cfg!(target_os = "ios") {
+            "iOS device".into()
+        } else {
+            "Android phone".into()
+        }
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let host = gethostname::gethostname().to_string_lossy().into_owned();
-        let name = host.trim_end_matches(".local").trim_end_matches(".lan").replace('-', " ");
+        let name = host
+            .trim_end_matches(".local")
+            .trim_end_matches(".lan")
+            .replace('-', " ");
         if name.trim().is_empty() || name == "localhost" {
-            if cfg!(target_os = "macos") { "Mac".into() } else if cfg!(windows) { "Windows PC".into() } else { "Linux PC".into() }
+            if cfg!(target_os = "macos") {
+                "Mac".into()
+            } else if cfg!(windows) {
+                "Windows PC".into()
+            } else {
+                "Linux PC".into()
+            }
         } else {
             name
         }
@@ -119,17 +132,25 @@ impl Devices {
         let mut file = tempfile::NamedTempFile::new_in(directory)?;
         serde_json::to_writer(file.as_file_mut(), setting)?;
         file.as_file().sync_all()?;
-        file.persist(directory.join(RECEIVE_FILE)).map_err(|error| error.error)?;
+        file.persist(directory.join(RECEIVE_FILE))
+            .map_err(|error| error.error)?;
         Ok(())
     }
 
-    async fn start_receiving(&self, app: &AppHandle, engine: &Engine, setting: &ReceiveSetting) -> Result<SocketAddrV4> {
+    async fn start_receiving(
+        &self,
+        app: &AppHandle,
+        engine: &Engine,
+        setting: &ReceiveSetting,
+    ) -> Result<SocketAddrV4> {
         let mut receiver = self.receiver.lock().await;
         if let Some(host) = receiver.take() {
             host.stop().await.map_err(ipc_error)?;
         }
         let ip = local_address().ok_or_else(|| {
-            ipc_error(LanError::InvalidInput("Connect to Wi-Fi or a local network first.".into()))
+            ipc_error(LanError::InvalidInput(
+                "Connect to Wi-Fi or a local network first.".into(),
+            ))
         })?;
         let host = Host::start(
             engine.clone(),
@@ -203,7 +224,9 @@ pub(crate) async fn lan_set_receiving(
     }
     #[cfg(mobile)]
     if destination.is_some() {
-        return Err(ipc_error(LanError::InvalidInput("Received downloads use app storage.".into())));
+        return Err(ipc_error(LanError::InvalidInput(
+            "Received downloads use app storage.".into(),
+        )));
     }
     let mut setting = devices.receive_setting();
     setting.enabled = enabled;
@@ -319,7 +342,8 @@ pub(crate) async fn lan_list_incoming_peers(
     match receiver.as_ref() {
         Some(host) => host.peers(),
         None => Host::saved_peers(&devices.registry.directory().join("host")),
-    }.map_err(ipc_error)
+    }
+    .map_err(ipc_error)
 }
 
 #[tauri::command]
@@ -328,7 +352,8 @@ pub(crate) async fn lan_revoke_peer(devices: State<'_, Devices>, peer_id: String
     match receiver.as_ref() {
         Some(host) => host.revoke(&peer_id),
         None => Host::revoke_saved(&devices.registry.directory().join("host"), &peer_id),
-    }.map_err(ipc_error)
+    }
+    .map_err(ipc_error)
 }
 
 #[tauri::command]
@@ -345,12 +370,21 @@ pub(crate) async fn lan_pair_device(
     let previous = devices.registry.existing(&invite).map_err(ipc_error)?;
     let back = if both_ways.unwrap_or(false) {
         let receiver = devices.receiver.lock().await;
-        let host = receiver.as_ref().ok_or_else(|| ipc_error(LanError::Unavailable))?;
+        let host = receiver
+            .as_ref()
+            .ok_or_else(|| ipc_error(LanError::Unavailable))?;
         if host.local_addr() == invite.address {
-            return Err(ipc_error(LanError::InvalidInput("Use the other device’s code.".into())));
+            return Err(ipc_error(LanError::InvalidInput(
+                "Use the other device’s code.".into(),
+            )));
         }
-        let local_peer = previous.as_ref().and_then(|device| device.local_peer_id.as_deref());
-        Some(host.return_invite(*invite.address.ip(), local_peer).map_err(ipc_error)?)
+        let local_peer = previous
+            .as_ref()
+            .and_then(|device| device.local_peer_id.as_deref());
+        Some(
+            host.return_invite(*invite.address.ip(), local_peer)
+                .map_err(ipc_error)?,
+        )
     } else {
         None
     };

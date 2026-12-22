@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 // Other HTTP clients can enable a different rustls backend. Bind both ends
 // of pairing to one provider without changing the process-wide default.
@@ -44,10 +44,12 @@ pub struct PairingInvite {
     pub token: String,
 }
 
-/// Keep the locally assigned peer ID out of the wire format.
+/// Keep the locally assigned peer ID out of the wire format. Our own receiver
+/// fills it in when the other device uses the invite, because that device may
+/// keep an ID it already had.
 pub struct IssuedInvite {
     pub invite: PairingInvite,
-    pub(crate) peer_id: String,
+    pub(crate) accepted: Arc<OnceLock<String>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

@@ -171,6 +171,24 @@ fn inline_and_dialog_actions_keep_their_spacing() {
         assert!(delete.absolute_position().x - right(&cancel) >= 11.5);
         assert!(cancel.size().height >= 44. && delete.size().height >= 44.);
     }
+    // The warning wraps on a phone and pushes the buttons down.
+    session.set_undo_restarts(1);
+    for width in [300., 390., 1200.] {
+        render(width, 690.);
+        let find = |label| {
+            ElementHandle::find_by_accessible_label(&app, label)
+                .next()
+                .unwrap_or_else(|| panic!("missing {label}"))
+        };
+        let files = find("Also delete the files");
+        let warning = find("Undo will start one download from the beginning.");
+        let bottom = |item: &ElementHandle| item.absolute_position().y + item.size().height;
+        assert!(warning.absolute_position().y >= bottom(&files));
+        assert!(warning.size().height > 0. && right(&warning) < width);
+        assert!(button("Cancel").absolute_position().y >= bottom(&warning) + 11.5);
+        assert!(bottom(&button("Delete files")) < 690.);
+    }
+    session.set_undo_restarts(0);
     button("Cancel").invoke_accessible_default_action();
     assert!(!session.get_opened());
 
@@ -205,5 +223,21 @@ fn inline_and_dialog_actions_keep_their_spacing() {
             near(cancel.size().width, 112.);
             near(start.size().width, 160.);
         }
+    }
+
+    // Chrome waits for a decision. Only older extensions send a deadline to count down to.
+    session.set_from_browser(true);
+    session.set_offer_size("1 MB".into());
+    session.set_browser_seconds(9);
+    for (deadline, source) in [("", "From Chrome"), ("1", "Chrome resumes in 9s")] {
+        session.set_deadline(deadline.into());
+        render(420., 330.);
+        let note = format!("1 MB    {source}");
+        assert!(
+            ElementHandle::find_by_accessible_label(&app, &note)
+                .next()
+                .is_some(),
+            "missing {note}"
+        );
     }
 }

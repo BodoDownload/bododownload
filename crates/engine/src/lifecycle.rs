@@ -151,11 +151,15 @@ impl Engine {
             if !record.can_replace_source() {
                 return Err(Error::NoResumableProgress);
             }
+            // Comparing the saved ranges can download all of them again.
+            if let Some(reason) = queue.waiting_reason() {
+                return Err(Error::Waiting(reason));
+            }
             let previous = record.clone();
             // Reserve the same slot used by resume so the stage has no concurrent writers.
-            queue
-                .running
-                .insert(id.to_owned(), Run::for_verification(control.clone()));
+            let mut run = Run::for_verification(control.clone());
+            run.uses_network = true;
+            queue.running.insert(id.to_owned(), run);
             previous
         };
         let mut guard = StageReservation {
@@ -164,8 +168,12 @@ impl Engine {
             control: control.clone(),
             queued: false,
         };
-        let (validator, digests) =
-            http::verify_replacement(self, &url, &previous, &control.stop).await?;
+        let (validator, digests) = http::verify_replacement(self, &url, &previous, &control.stop)
+            .await
+            .map_err(|error| match (&error, self.waiting_reason()) {
+                (Error::Stopped, Some(reason)) => Error::Waiting(reason),
+                _ => error,
+            })?;
         let download = {
             let mut queue = self.queue();
             let index = queue.index(id)?;

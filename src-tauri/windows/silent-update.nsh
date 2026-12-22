@@ -4,6 +4,23 @@
 Var BodoUpdateLock
 Var BodoUpdateRetries
 Var BodoUpdateResult
+Var BodoUpdateRestart
+
+; The launcher already exited to let setup replace it. The template honors /R
+; only after a successful install, so a deferred restart opens the app here.
+!macro BODO_DEFER_UPDATE
+  ${If} $BodoUpdateLock != ""
+    ; The reopened app has to own instance.lock.
+    System::Call 'kernel32::CloseHandle(p $BodoUpdateLock)'
+    StrCpy $BodoUpdateLock ""
+  ${EndIf}
+  ${GetOptions} $CMDLINE "/R" $BodoUpdateRestart
+  ${IfNot} ${Errors}
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "--skip-update"
+  ${EndIf}
+  SetErrorLevel 1618
+  Abort
+!macroend
 
 !macro NSIS_HOOK_PREINSTALL
   ${If} $UpdateMode = 1
@@ -18,8 +35,7 @@ Var BodoUpdateResult
       ${If} $1 = -1
         IntOp $BodoUpdateRetries $BodoUpdateRetries - 1
         ${If} $BodoUpdateRetries = 0
-          SetErrorLevel 1618
-          Abort
+          !insertmacro BODO_DEFER_UPDATE
         ${EndIf}
         Sleep 100
         Goto BodoTakeUpdateLock
@@ -33,8 +49,7 @@ Var BodoUpdateResult
     BodoCheckUpdateImage:
       !insertmacro RestartManager_StartSession $RestartManagerSession
       ${If} $RestartManagerSession == ""
-        SetErrorLevel 1618
-        Abort
+        !insertmacro BODO_DEFER_UPDATE
       ${EndIf}
       !insertmacro RestartManager_RegisterFile $RestartManagerSession "$INSTDIR\${MAINBINARYNAME}.exe"
       ${If} $0 == 0
@@ -50,8 +65,7 @@ Var BodoUpdateResult
         Goto BodoCheckUpdateImage
       ${EndIf}
     ${If} $BodoUpdateResult != 0
-      SetErrorLevel 1618
-      Abort
+      !insertmacro BODO_DEFER_UPDATE
     ${EndIf}
   ${Else}
     !ifmacrodef BODO_MANUAL_PREINSTALL

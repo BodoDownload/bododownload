@@ -25,7 +25,7 @@ The build generates Slint resources and Rust list metrics from the repository's 
 
 Use `python3 desktop/package.py` from this directory after the resource setup. It reports the path of the package in Cargo’s output directory. Add `--release` for an optimized local build or `--target` for a configured cross toolchain.
 
-- macOS produces a locally signed `BodoDownload.app`. Closing the window keeps the menu bar active. Quit waits for active downloads to checkpoint.
+- macOS produces a locally signed `BodoDownload.app`. Closing the window keeps the menu bar active. Quit waits for active downloads to checkpoint and for new links and removals to be saved.
 - Windows produces `BodoDownload.exe` with its icon embedded. Install the Windows SDK for MSVC or provide `windres` for MinGW. Set `WINDRES` to override the compiler path.
 - Linux produces an ARM64 or x86-64 Debian package. Install `dpkg-deb` on the build host. Desktop folder selection uses the file picker and Reveal opens the parent directory.
 

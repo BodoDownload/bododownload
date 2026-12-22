@@ -33,7 +33,12 @@ const fn browser(name: &'static str, location: &'static str) -> Browser {
 
 #[cfg(target_os = "macos")]
 const BROWSERS: &[Browser] = &[
-    browser("Chrome", "Google/Chrome"),
+    // Registering Opera creates Chrome's folder. Chrome adds this file when it first runs.
+    Browser {
+        name: "Chrome",
+        location: "Google/Chrome",
+        detect: Some("Google/Chrome/Local State"),
+    },
     browser("Chrome Beta", "Google/Chrome Beta"),
     browser("Chromium", "Chromium"),
     browser("Edge", "Microsoft Edge"),
@@ -88,8 +93,20 @@ const BROWSERS: &[Browser] = &[
 
 /// Registers the host for every installed browser and reports which ones can reach the app.
 pub(crate) fn register() -> io::Result<Connector> {
-    let manifest = manifest(&std::env::current_exe()?)?;
-    platform::register(&manifest)
+    let manifest = installed(std::env::current_exe()?)
+        .map(|path| manifest(&path))
+        .transpose()?;
+    platform::register(manifest.as_deref())
+}
+
+/// The file that starts the app. An update on Linux replaces it while the app runs, and the
+/// system then adds a suffix to the old path. None keeps the registration as it is.
+fn installed(executable: PathBuf) -> Option<PathBuf> {
+    if executable.is_file() {
+        return Some(executable);
+    }
+    let path = PathBuf::from(executable.to_str()?.strip_suffix(" (deleted)")?);
+    path.is_file().then_some(path)
 }
 
 fn manifest(executable: &Path) -> io::Result<String> {
@@ -146,14 +163,18 @@ mod platform {
         }
     }
 
-    pub(super) fn register(manifest: &str) -> io::Result<Connector> {
+    pub(super) fn register(manifest: Option<&str>) -> io::Result<Connector> {
         let root = root().ok_or(io::ErrorKind::NotFound)?;
+        Ok(register_in(&root, manifest))
+    }
+
+    pub(super) fn register_in(root: &Path, manifest: Option<&str>) -> Connector {
         let mut browsers = Vec::new();
         for browser in BROWSERS {
             // Only browsers that have run at least once; the next start picks up new ones.
             if !root
                 .join(browser.detect.unwrap_or(browser.location))
-                .is_dir()
+                .exists()
             {
                 continue;
             }
@@ -161,13 +182,19 @@ mod platform {
                 .join(browser.location)
                 .join("NativeMessagingHosts")
                 .join(file_name());
-            match write_if_changed(&path, manifest) {
+            match manifest.map_or(Ok(()), |manifest| write_if_changed(&path, manifest)) {
                 Ok(()) => add(&mut browsers, browser.name),
                 Err(error) => eprintln!("Could not connect {}: {error}", browser.name),
             }
         }
-        Ok(Connector { browsers })
+        Connector { browsers }
     }
+}
+
+/// Registering Opera creates Chrome's key. Chrome adds more to it when it first runs.
+#[cfg(any(windows, test))]
+fn has_run(values: u32, mut keys: impl Iterator<Item = String>) -> bool {
+    values > 0 || keys.any(|key| !key.eq_ignore_ascii_case("NativeMessagingHosts"))
 }
 
 #[cfg(windows)]
@@ -176,13 +203,15 @@ mod platform {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
 
-    pub(super) fn register(manifest: &str) -> io::Result<Connector> {
+    pub(super) fn register(manifest: Option<&str>) -> io::Result<Connector> {
         let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or(io::ErrorKind::NotFound)?);
         let path = root
             .join("BodoDownload")
             .join("NativeMessagingHosts")
             .join(file_name());
-        write_if_changed(&path, manifest)?;
+        if let Some(manifest) = manifest {
+            write_if_changed(&path, manifest)?;
+        }
         let path = path.to_str().ok_or(io::ErrorKind::InvalidData)?;
         let user = RegKey::predef(HKEY_CURRENT_USER);
         let mut browsers = Vec::new();
@@ -192,7 +221,12 @@ mod platform {
             let installed = match detect.strip_prefix(r"%APPDATA%\") {
                 Some(folder) => std::env::var_os("APPDATA")
                     .is_some_and(|appdata| PathBuf::from(appdata).join(folder).is_dir()),
-                None => user.open_subkey(format!(r"Software\{detect}")).is_ok(),
+                None => user
+                    .open_subkey(format!(r"Software\{detect}"))
+                    .is_ok_and(|key| {
+                        let values = key.query_info().map_or(0, |info| info.values);
+                        has_run(values, key.enum_keys().map_while(Result::ok))
+                    }),
             };
             if !installed {
                 continue;
@@ -244,6 +278,67 @@ mod tests {
                 "chrome-extension://gjjjikammdocmkfdbahglcnoidlbfbbb/"
             ])
         );
+    }
+
+    #[test]
+    fn a_replaced_executable_keeps_its_installed_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("bododownload");
+        let deleted = directory.path().join("bododownload (deleted)");
+        assert_eq!(installed(deleted.clone()), None);
+        std::fs::write(&path, "new version").unwrap();
+        assert_eq!(installed(deleted), Some(path.clone()));
+        assert_eq!(installed(path.clone()), Some(path.clone()));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(installed(path), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unknown_executable_leaves_registered_browsers_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = BROWSERS
+            .iter()
+            .find(|browser| browser.name == "Vivaldi")
+            .unwrap()
+            .location;
+        let host = root
+            .path()
+            .join(folder)
+            .join("NativeMessagingHosts")
+            .join(file_name());
+        write_if_changed(&host, "installed").unwrap();
+        let connected = platform::register_in(root.path(), None);
+        assert_eq!(connected.browsers, ["Vivaldi"]);
+        assert_eq!(std::fs::read_to_string(&host).unwrap(), "installed");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn registering_opera_does_not_report_chrome() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("com.operasoftware.Opera")).unwrap();
+        for _ in 0..2 {
+            let connected = platform::register_in(root.path(), Some("host"));
+            assert_eq!(connected.browsers, ["Opera"]);
+        }
+        let chrome = root.path().join("Google/Chrome");
+        assert!(chrome
+            .join("NativeMessagingHosts")
+            .join(file_name())
+            .is_file());
+        std::fs::write(chrome.join("Local State"), "{}").unwrap();
+        let connected = platform::register_in(root.path(), Some("host"));
+        assert_eq!(connected.browsers, ["Chrome", "Opera"]);
+    }
+
+    #[test]
+    fn a_registry_key_with_only_our_host_is_not_an_installed_browser() {
+        let ours = || ["NativeMessagingHosts".to_owned()].into_iter();
+        assert!(!has_run(0, std::iter::empty()));
+        assert!(!has_run(0, ours()));
+        assert!(has_run(0, ours().chain(["BLBeacon".to_owned()])));
+        assert!(has_run(1, ours()));
     }
 
     #[test]

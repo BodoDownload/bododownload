@@ -19,7 +19,8 @@ impl Engine {
         if required == 0 {
             return Ok(());
         }
-        let mut available = self.remote_space(queue, directory, 0, Some(id))?;
+        let available = self.remote_space(queue, directory, 0, Some(id))?;
+        let mut reserved = 0_u64;
         for (other, run) in &queue.running {
             if other == id {
                 continue;
@@ -33,20 +34,14 @@ impl Engine {
                 && d.state == DownloadState::Downloading
                 && crate::remote::shares_destination_space(directory, Path::new(&d.directory))
             {
-                available = available.saturating_sub(
+                reserved = reserved.saturating_add(
                     d.total_bytes
                         .unwrap_or_default()
-                        .saturating_sub(run.received),
+                        .saturating_sub(run.received.max(store::allocated_stage(record))),
                 );
             }
         }
-        if required > available {
-            return Err(Error::InsufficientSpace {
-                required,
-                available,
-            });
-        }
-        Ok(())
+        store::require_space(directory, required, available, reserved)
     }
 
     /// Reserve the stage against concurrent resume, removal and handoff.
@@ -92,17 +87,7 @@ impl Engine {
                 &directory,
                 label,
                 queue.records(),
-                true,
-            )?;
-            self.check_local_space(
-                &queue,
-                &directory,
-                id,
-                record
-                    .download
-                    .total_bytes
-                    .or(record.expected_length)
-                    .unwrap_or(record.download.bytes_written),
+                admission::Naming::Exact,
             )?;
             let record = record.clone();
             queue
@@ -129,7 +114,14 @@ impl Engine {
             let metadata = input.metadata()?;
             http::validate_stage_file(&metadata)?;
             let identity = store::read_publication_identity(source)?;
-            let mut tmp = tempfile::NamedTempFile::new_in(&directory)?;
+            // A fixed name lets the next move clear what a killed one left behind.
+            let name = format!(".bododownload-{id}.moving");
+            match std::fs::remove_file(directory.join(&name)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error.into())
+                }
+                _ => (),
+            }
             if previous.ready_to_publish {
                 if identity.length != previous.download.bytes_written
                     || !previous
@@ -138,28 +130,57 @@ impl Engine {
                 {
                     return Err(Error::InvalidStage);
                 }
-                copy_extent(&mut input, tmp.as_file_mut(), 0, identity.length, &control)?;
-            } else {
-                if !http::has_reusable_stage(&previous) {
-                    return Err(Error::InvalidStage);
-                }
-                #[cfg(windows)]
-                store::set_sparse(tmp.as_file(), true);
-                for segment in &previous.download.segments {
-                    copy_extent(
-                        &mut input,
-                        tmp.as_file_mut(),
-                        segment.start,
-                        segment.written,
-                        &control,
-                    )?;
-                }
+            } else if !http::has_reusable_stage(&previous) {
+                return Err(Error::InvalidStage);
             }
-            tmp.as_file().sync_all()?;
+            // Many drives can share the bytes with a file in another of their folders.
+            let path = directory.join(&name);
+            let tmp = if store::clone_file(source, &path).is_ok() {
+                tempfile::TempPath::try_from_path(path)?
+            } else {
+                let written = previous.download.bytes_written;
+                let total = previous
+                    .download
+                    .total_bytes
+                    .or(previous.expected_length)
+                    .unwrap_or(written);
+                // On the same drive, the old copy makes room for the rest of the file.
+                let same = crate::remote::shares_destination_space(
+                    &directory,
+                    Path::new(&previous.download.directory),
+                );
+                let required = if same {
+                    written.max(total.saturating_sub(written))
+                } else {
+                    total
+                };
+                self.check_local_space(&self.queue(), &directory, id, required)?;
+                let mut tmp = tempfile::Builder::new()
+                    .prefix(&name)
+                    .rand_bytes(0)
+                    .tempfile_in(&directory)?;
+                if previous.ready_to_publish {
+                    copy_extent(&mut input, tmp.as_file_mut(), 0, identity.length, &control)?;
+                } else {
+                    #[cfg(windows)]
+                    store::set_sparse(tmp.as_file(), true);
+                    for segment in &previous.download.segments {
+                        copy_extent(
+                            &mut input,
+                            tmp.as_file_mut(),
+                            segment.start,
+                            segment.written,
+                            &control,
+                        )?;
+                    }
+                }
+                tmp.as_file().sync_all()?;
+                tmp.into_temp_path()
+            };
             if !identity.matches(store::read_publication_identity(source)?) {
                 return Err(Error::InvalidStage);
             }
-            staged = Some((tmp.into_temp_path(), identity));
+            staged = Some((tmp, identity));
         }
         let mut queue = self.queue();
         let index = queue.index(id)?;
@@ -174,10 +195,10 @@ impl Engine {
             &directory,
             label,
             queue.records(),
-            true,
+            admission::Naming::Exact,
         )?;
         let old_identity = if let Some((tmp, identity)) = staged {
-            tmp.persist_noclobber(&target).map_err(|e| e.error)?;
+            store::publish_new(&tmp, &target)?;
             Some(identity)
         } else {
             // A fresh transfer would otherwise truncate a pre-existing .part file.
@@ -216,7 +237,8 @@ impl Engine {
         }
         if let (Ok(old), Some(identity)) = (old, old_identity) {
             if store::read_publication_identity(&old).is_ok_and(|actual| identity.matches(actual)) {
-                std::fs::remove_file(old)?;
+                // The download already uses the new folder, so this must not report a failure.
+                let _ = store::remove_file_soon(&old);
             }
         }
         Ok(())

@@ -11,6 +11,12 @@ export function dragOrigin(target: Element): 'file' | 'space' | 'control' {
   return 'space';
 }
 
+// Space belongs to a control someone tabbed to. Browsers also leave the focus on a clicked row or
+// select box, where Space must still pause or resume the selection.
+export function keepsSpace(target: Element, tabbed: boolean): boolean {
+  return tabbed && target.closest('button, a[href], summary') !== null;
+}
+
 export function rangeOf(order: readonly string[], from: string, to: string): string[] {
   const a = order.indexOf(from), b = order.indexOf(to);
   if (a < 0 || b < 0) return [];

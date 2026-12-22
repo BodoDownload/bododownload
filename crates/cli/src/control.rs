@@ -4,7 +4,7 @@
 //! Every run has a fresh ID so a crashed command cannot replay on restart.
 use crate::{args::Request, output::Row};
 use anyhow::{bail, Context, Result};
-use bododownload_engine::{Download, Engine};
+use bododownload_engine::{Download, Engine, Error};
 use std::{
     fs,
     io::{ErrorKind, Read},
@@ -19,7 +19,15 @@ impl Request {
         let item: Download = match self {
             Self::List => return Ok(engine.list().into_iter().map(Row::from).collect()),
             Self::Status { id } => engine.download(id)?,
-            Self::Pause { id } => engine.pause(id)?,
+            Self::Pause {
+                id,
+                discard_progress,
+            } => match engine.pause_checked(id, *discard_progress) {
+                Err(Error::PauseWouldRestart) => bail!(
+                    "The server cannot resume this file, so pausing would start it over. Add --discard-progress to pause anyway."
+                ),
+                result => result?,
+            },
             Self::Resume { id } => engine.resume(id)?,
             Self::Cancel { id } => engine.cancel(id)?,
         };
@@ -47,9 +55,13 @@ impl Owner {
         })
     }
 
-    pub fn service(&self, mut apply: impl FnMut(Request) -> Result<Vec<Row>>) -> Result<()> {
-        for entry in fs::read_dir(&self.directory)? {
-            let entry = entry?;
+    /// Nothing that goes wrong with a request may interrupt the transfers. Its sender
+    /// gives up after a few seconds.
+    pub fn service(&self, mut apply: impl FnMut(Request) -> Result<Vec<Row>>) {
+        let Ok(entries) = fs::read_dir(&self.directory) else {
+            return;
+        };
+        for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(token) = name
                 .to_str()
@@ -81,13 +93,21 @@ impl Owner {
                 continue;
             };
             let reply: Reply = apply(request).map_err(|e| e.to_string());
-            let mut temp = NamedTempFile::new_in(&self.directory)?;
-            serde_json::to_writer(&mut temp, &reply)?;
-            // A client that exited or left a stale reply must not interrupt a transfer.
-            if let Err(error) = temp.persist_noclobber(path.with_extension("reply")) {
-                if error.error.kind() != ErrorKind::AlreadyExists {
-                    return Err(error.into());
+            let _ = self.reply(&path.with_extension("reply"), &reply);
+        }
+    }
+
+    fn reply(&self, path: &Path, reply: &Reply) -> Result<()> {
+        let mut temp = NamedTempFile::new_in(&self.directory)?;
+        serde_json::to_writer(&mut temp, reply)?;
+        for _ in 0..10 {
+            match temp.persist_noclobber(path) {
+                // Windows refuses while a scanner has the new file open.
+                Err(error) if error.error.kind() == ErrorKind::PermissionDenied => {
+                    temp = error.file;
+                    std::thread::sleep(Duration::from_millis(10));
                 }
+                result => return result.map(drop).map_err(Into::into),
             }
         }
         Ok(())
@@ -97,6 +117,30 @@ impl Owner {
 impl Drop for Owner {
     fn drop(&mut self) {
         let _ = fs::remove_file(self.directory.join("owner"));
+    }
+}
+
+/// Open the queue, or return nothing when a transfer owns it. Other commands only hold it
+/// for a moment, so wait for those.
+pub async fn open(
+    root: &Path,
+    open: impl Fn() -> bododownload_engine::Result<Engine>,
+) -> Result<Option<Engine>> {
+    let owner = root.join("control").join("owner");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match open() {
+            Ok(engine) => {
+                // Holding the queue proves that whoever wrote this is gone.
+                let _ = fs::remove_file(owner);
+                return Ok(Some(engine));
+            }
+            Err(Error::QueueInUse) if owner.exists() => return Ok(None),
+            Err(Error::QueueInUse) if Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(error) => return Err(error.into()),
+        }
     }
 }
 

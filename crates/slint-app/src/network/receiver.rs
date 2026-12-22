@@ -5,7 +5,7 @@ use bododownload_lan::{Host, HostConfig};
 use serde::{Deserialize, Serialize};
 use slint::ComponentHandle;
 use std::{
-    net::{SocketAddrV4, UdpSocket},
+    net::{Ipv4Addr, SocketAddrV4},
     path::PathBuf,
 };
 use tokio::sync::MutexGuard;
@@ -14,8 +14,13 @@ use super::{pairing::name, save, view::show, Network, Result};
 
 #[derive(Serialize, Deserialize, Default)]
 pub(super) struct Config {
-    enabled: bool,
+    pub(super) enabled: bool,
     destination: Option<PathBuf>,
+}
+
+/// iOS can close the socket of a suspended app without changing its address.
+pub(super) fn needs_rebind(bound: Option<Ipv4Addr>, ip: Option<Ipv4Addr>, listening: bool) -> bool {
+    bound != ip || (bound.is_some() && !listening)
 }
 
 impl Network {
@@ -38,67 +43,104 @@ impl Network {
             .unwrap_or_else(|| self.downloads.clone())
     }
 
-    fn local_ip() -> Result<std::net::Ipv4Addr> {
-        let socket = UdpSocket::bind("0.0.0.0:0")?;
-        socket.connect("192.168.255.254:9")?;
-        let std::net::IpAddr::V4(ip) = socket.local_addr()?.ip() else {
-            return Err("Connect to a local network.".into());
-        };
-        if !ip.is_private() && !ip.is_link_local() {
-            return Err("Connect to a private network first.".into());
+    fn receive_folder(&self, config: &Config) -> Result<PathBuf> {
+        let folder = self.destination(config);
+        folder.canonicalize().map_err(|_| {
+            format!(
+                "The receiving folder {} is unavailable. Choose another folder.",
+                folder.display()
+            )
+            .into()
+        })
+    }
+
+    fn local_ip(&self, host: Option<&Host>) -> Option<Ipv4Addr> {
+        (self.address)(host.map(|host| *host.local_addr().ip()))
+    }
+
+    /// Why receiving is on but not running. Empty when there is nothing to explain.
+    pub(super) fn receive_problem(&self, config: &Config, host: Option<&Host>) -> &'static str {
+        if !config.enabled || host.is_some() {
+            ""
+        } else if self.receive_folder(config).is_err() {
+            "The receiving folder is unavailable. Choose another folder."
+        } else if self.local_ip(None).is_none() {
+            "Receiving starts when you connect to a local network."
+        } else {
+            "Receiving could not start. BodoDownload keeps trying."
         }
-        Ok(ip)
     }
 
     pub(super) async fn start_receiver(&self) -> Result<()> {
         let mut receiver = self.receiver.lock().await;
         let config = self.config()?;
         if config.enabled {
-            self.bind(&mut receiver, config).await?;
+            self.receive_folder(&config)?;
+            // Opening the app offline is not an error. The address check starts it later.
+            if let Some(ip) = self.local_ip(None) {
+                self.bind(&mut receiver, config, Some(ip)).await?;
+            }
         }
         Ok(())
     }
 
     pub(super) async fn set_receiving(&self, enabled: bool) -> Result<()> {
         let mut receiver = self.receiver.lock().await;
+        let ip = self.local_ip(receiver.as_ref());
         self.bind(
             &mut receiver,
             Config {
                 enabled,
                 ..self.config()?
             },
+            ip,
         )
         .await
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(super) async fn set_folder(&self, folder: PathBuf) -> Result<()> {
         let mut receiver = self.receiver.lock().await;
-        self.bind(
-            &mut receiver,
-            Config {
-                enabled: true,
-                destination: Some(folder),
-            },
-        )
-        .await
+        let ip = self.local_ip(receiver.as_ref());
+        let config = Config {
+            enabled: self.config()?.enabled,
+            destination: Some(folder),
+        };
+        if config.enabled && ip.is_none() {
+            // Keep the choice for the next network instead of asking again.
+            self.receive_folder(&config)?;
+            save(&self.registry.directory().join("receive.json"), &config)?;
+            if let Some(old) = receiver.take() {
+                old.stop().await?;
+            }
+            return Ok(());
+        }
+        self.bind(&mut receiver, config, ip).await
     }
 
     pub(super) async fn ensure_receiver(&self) -> Result<MutexGuard<'_, Option<Host>>> {
         let mut receiver = self.receiver.lock().await;
         if receiver.is_none() {
+            let ip = self.local_ip(None);
             self.bind(
                 &mut receiver,
                 Config {
                     enabled: true,
                     ..self.config()?
                 },
+                ip,
             )
             .await?;
         }
         Ok(receiver)
     }
 
-    async fn bind(&self, lock: &mut Option<Host>, config: Config) -> Result<()> {
+    async fn bind(
+        &self,
+        lock: &mut Option<Host>,
+        config: Config,
+        ip: Option<Ipv4Addr>,
+    ) -> Result<()> {
         let path = self.registry.directory().join("receive.json");
         if !config.enabled {
             save(&path, &config)?;
@@ -107,8 +149,8 @@ impl Network {
             }
             return Ok(());
         }
-        let destination = self.destination(&config).canonicalize()?;
-        let ip = Self::local_ip()?;
+        let destination = self.receive_folder(&config)?;
+        let ip = ip.ok_or("Connect to a private network first.")?;
         if let Some(old) = lock.take() {
             old.stop().await?;
         }
@@ -143,7 +185,7 @@ impl Network {
         Ok(())
     }
 
-    /// Check for DHCP changes without running any network discovery while idle.
+    /// Check for address changes without running any network discovery while idle.
     /// Read the preference under the receiver lock so Disable always wins.
     pub(super) async fn rebind_if_moved(&self) -> Result<()> {
         let mut host = self.receiver.lock().await;
@@ -151,15 +193,20 @@ impl Network {
         if !config.enabled {
             return Ok(());
         }
-        let ip = Self::local_ip().ok();
-        if host.as_ref().map(|host| *host.local_addr().ip()) == ip {
+        let ip = self.local_ip(host.as_ref());
+        let bound = host.as_ref().map(|host| *host.local_addr().ip());
+        let listening = match host.as_ref() {
+            Some(host) if platform::MOBILE => host.is_listening().await,
+            _ => true,
+        };
+        if !needs_rebind(bound, ip, listening) {
             return Ok(());
         }
         if let Some(old) = host.take() {
             old.stop().await?;
         }
         let result = if ip.is_some() {
-            self.bind(&mut host, config).await
+            self.bind(&mut host, config, ip).await
         } else {
             Ok(())
         };

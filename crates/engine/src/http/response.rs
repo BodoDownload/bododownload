@@ -1,7 +1,10 @@
 //! Shared HTTP response checks and retry decisions for probes, full bodies and ranges.
 use crate::{Error, Result};
 use reqwest::{
-    header::{CONTENT_ENCODING, CONTENT_RANGE, ETAG, RETRY_AFTER},
+    header::{
+        HeaderName, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_RANGE, CONTENT_TYPE, ETAG,
+        RETRY_AFTER,
+    },
     Response,
 };
 use std::time::{Duration, SystemTime};
@@ -83,6 +86,20 @@ pub(super) fn check_encoding(response: &Response) -> Result<()> {
     } else {
         Err(Error::UnsupportedEncoding)
     }
+}
+
+/// A page to read in the browser. Sites can also label a real file as HTML, but then ask the
+/// browser to save it.
+pub(super) fn is_web_page(response: &Response) -> bool {
+    let is = |name: HeaderName, wanted: &str| {
+        response.headers().get(name).is_some_and(|value| {
+            // A file name after the semicolon can hold any bytes.
+            let value = value.as_bytes().split(|byte| *byte == b';').next();
+            value.is_some_and(|value| value.trim_ascii().eq_ignore_ascii_case(wanted.as_bytes()))
+        })
+    };
+    (is(CONTENT_TYPE, "text/html") || is(CONTENT_TYPE, "application/xhtml+xml"))
+        && !is(CONTENT_DISPOSITION, "attachment")
 }
 
 pub(super) fn network_error(error: reqwest::Error) -> Error {

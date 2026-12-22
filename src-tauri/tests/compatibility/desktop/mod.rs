@@ -1,8 +1,8 @@
 #[path = "../../../../crates/slint-app/src/desktop/browsers.rs"]
 pub(crate) mod browsers;
-mod notifications;
 #[cfg(windows)]
 pub(crate) mod native_queue;
+mod notifications;
 #[cfg(any(target_os = "macos", windows))]
 mod tray;
 
@@ -68,7 +68,8 @@ fn open_offer_window(app: &AppHandle) {
     let built = built.build();
     if let Err(error) = built {
         eprintln!("Could not open the download window: {error}");
-        app.state::<Inbox>().close_window();
+        // Nobody can answer these offers now. The browser continues with its own downloads.
+        app.state::<Inbox>().decline_all(false);
         #[cfg(windows)]
         if native_queue::finish_offers(app) {
             return;
@@ -85,7 +86,10 @@ pub(crate) fn second_launch_later(app: &AppHandle, args: Vec<String>) {
     let app = app.clone();
     std::thread::spawn(move || {
         let handle = app.clone();
-        if app.run_on_main_thread(move || second_launch(&handle, &args)).is_err() {
+        if app
+            .run_on_main_thread(move || second_launch(&handle, &args))
+            .is_err()
+        {
             eprintln!("Could not take a download from the browser: the app is closing");
         }
     });
@@ -147,7 +151,10 @@ fn has_queue_work(app: &AppHandle) -> bool {
     engine.has_transfer_work()
         || engine.has_running_transfers()
         || (engine.settings().queue_held
-            && engine.list().iter().any(|job| job.state == DownloadState::Queued))
+            && engine
+                .list()
+                .iter()
+                .any(|job| job.state == DownloadState::Queued))
 }
 
 pub(crate) fn setup(app: &App) -> tauri::Result<()> {

@@ -717,6 +717,15 @@ test('flags the button when the app is missing or the link cannot be handed off'
   }
 });
 
+test('flags the button only when the app gives a link back', async () => {
+  for (const [reply, badges] of [['accepted', 0], ['cancelled', 0], ['declined', 1], ['unavailable', 1]]) {
+    const { calls, clicked } = menuFixture({ reply });
+    clicked.emit({ menuItemId: 'bododownload-link', linkUrl: item.url }, { id: 4 });
+    await flush(); await flush();
+    assert.equal(calls.filter(call => call[0] === 'badge').length, badges, reply);
+  }
+});
+
 test('ignores other menu items', async () => {
   const { calls, clicked } = menuFixture();
   clicked.emit({ menuItemId: 'other', linkUrl: 'https://example.com/file.zip' }, { id: 4 });

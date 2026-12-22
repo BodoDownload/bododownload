@@ -1,6 +1,6 @@
 # Browser handoff
 
-A browser download stays in Chrome until the app accepts it or the person cancels. Manual menu offers have no paused Chrome download. Both use the same native messaging port.
+A browser download stays in Chrome until the app accepts it or the person cancels. Quitting the app returns it to Chrome. Manual menu offers have no paused Chrome download, so they stay in the app when the person closes another offer. Both use the same native messaging port.
 
 ## Where a change belongs
 
@@ -23,6 +23,16 @@ Use [native-messages.json](../browser/chrome/test/native-messages.json) as share
 - A captured offer from an older extension may omit `untilDecided`. The host limits it to 13 seconds or the requested earlier deadline. An older manual offer has ten minutes. Missing `captured` means manual.
 - A captured download is discarded in Chrome on `accepted` or `cancelled`. Chrome keeps responsibility on `declined`, `unavailable`, unexpected replies or disconnect. Respect a pause the person has since taken over.
 
+## When the app cannot decide
+
+The host and the app each hold a lock in the private offer folder. The system releases a lock when its process ends, even after a crash.
+
+- The app stops showing an offer when the host has released `host.lock`.
+- The app takes `app.lock` when it receives the offer and keeps it until the decision is written. If the lock is released without a result, the host replies `unavailable`.
+- The host also replies `unavailable` when the launched app exits with an error, when a successful launch is not followed by `app.lock` within 30 seconds, or when `offer.json` is gone. The app removes that file if it cannot write its decision. An older app that is still running after its package was updated never takes `app.lock`, so its offers return to the browser after 30 seconds until it restarts.
+
+The app requests the file without the browser's cookies. The engine refuses a web page in place of a captured file before it saves anything, and Chrome continues its own copy. Pages offered as a page, files that the site sends as an attachment and bodies with exactly the size that Chrome saw are kept.
+
 ## Verifying a change
 
 Add a fixture before changing a field. Keep prior examples for installed versions. Use synthetic URLs and filenames. The JS tests drive the registered listeners and check the browser's final decision. The Rust tests decode the same requests with a fixed clock and check framed replies without starting a GUI.
@@ -31,6 +41,7 @@ Add a fixture before changing a field. Keep prior examples for installed version
 node --test browser/chrome/test/handoff.test.mjs scripts/dev-extension.test.mjs
 cargo test --manifest-path crates/slint-app/Cargo.toml --locked --features production,gallery browser_host
 cargo test --manifest-path crates/slint-app/Cargo.toml --locked --features production,gallery incoming::desktop
+cargo test -p bododownload-engine --test transfers captured
 ```
 
 The desktop bundle includes top-level extension modules. The extension ZIP omits the test directory. The [release workflow](release.md) builds the bundled and store variants with separate extension IDs.

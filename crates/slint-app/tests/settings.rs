@@ -378,10 +378,33 @@ fn settings_controls_and_back_navigation() {
             assert_eq!(s.get_panel(), PanelId::Settings);
         }
         click("Devices");
+        let shows = |label: &str| {
+            ElementHandle::find_by_accessible_label(&app, label)
+                .next()
+                .is_some()
+        };
+        // A missing folder keeps receiving off, so it must stay replaceable here.
+        assert!(!shows("Choose folder"));
+        s.set_receive_folder("/Volumes/Backup".into());
+        settle();
+        assert_eq!(shows("Choose folder"), !mobile);
+        s.set_receive_folder("".into());
+        let problem = "Receiving starts when you connect to a local network.";
+        s.set_receiving(true);
+        s.set_receive_problem(problem.into());
+        settle();
+        assert!(shows(problem));
+        s.set_receiving(false);
+        s.set_receive_problem("".into());
+        settle();
         click("Send and receive");
         assert_eq!(network.take(), Some(NetworkAction::Enable));
         click("Pair a device");
         assert_eq!(s.get_panel(), PanelId::PairDevice);
+        click("Show my code");
+        assert_eq!(network.take(), Some(NetworkAction::Invite));
+        assert!(shows("Copy code"));
+        assert!(!shows("Let it reuse files already here"));
         s.set_code("example".into());
         s.invoke_dismiss();
         settle();
@@ -622,5 +645,9 @@ fn settings_controls_and_back_navigation() {
     settle();
     assert_eq!(s.get_streams(), 32);
     assert_eq!(s.get_setting(), Setting::None);
+    // The Connections row has the focus again, so one more Return only opens it.
+    key(Key::Return.into());
+    settle();
     assert!(actions.borrow().is_empty());
+    assert_eq!(s.get_setting(), Setting::FileConnections);
 }

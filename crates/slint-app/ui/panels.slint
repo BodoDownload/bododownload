@@ -17,16 +17,19 @@ component NewDownload inherits Rectangle {
     private property <bool> expanded;
     height: submit.y + submit.height;
     private property <bool> entering: Session.opened;
-    function focus-empty-link() {
-        // Prefilled shares are ready to review. Don't start a composing
-        // session or cover the download options until the user edits the URL.
-        if (root.entering && root.link == "") { url.focus(); }
+    in property <int> focus-request;
+    changed focus-request => { root.focus-link(); }
+    function focus-link() {
+        // On a phone, a prefilled share is ready to review. Don't start a composing session or
+        // cover the download options until the user edits the URL. With a keyboard, Return must
+        // reach this form and not the paste field behind it.
+        if (root.entering && !Session.release-modal && (root.link == "" || !Session.mobile-storage)) { url.focus(); }
     }
-    changed entering => { if (entering) { root.expanded = false; root.focus-empty-link(); } }
-    init => { root.focus-empty-link(); }
+    changed entering => { if (entering) { root.expanded = false; root.focus-link(); } }
+    init => { root.focus-link(); }
     link-row := FormRow {
         y: 0; title: "Download URL";
-        url := Field { min-width: 0px; horizontal-stretch: 1; value <=> root.link; hint: "https://example.com/file.zip";
+        url := Field { min-width: 0px; horizontal-stretch: 1; value <=> root.link; hint: "https://example.com/file.zip"; label: "Download URL";
             submitted => { Session.submit(); } }
         Action { height: Size.touch; icon: Icons.clipboard; icon-size: IconSize.action;
             label: "Paste link"; base: Flow.fill; clicked => { url.paste-link(); } }
@@ -60,6 +63,7 @@ component NewDownload inherits Rectangle {
     if !refresh && Session.target == "" && !Session.mobile-storage: DestinationRow {
         y: root.destination-y;
         browse => { Session.act(ActionId.browse,""); }
+        submitted => { Session.submit(); }
     }
     if !refresh && Session.target == "" && Session.mobile-storage: Rectangle {
         y: root.destination-y; height: 100px;
@@ -84,7 +88,7 @@ component NewDownload inherits Rectangle {
         y: root.refresh ? 96px : options.y + options.height + Space.md;
         primary-only: Flow.phone; stretch-primary: Session.target != "";
         caption: Session.busy ? (Session.target != "" ? "Sending…" : "Adding…") : root.refresh ? "Use a fresh link" : Session.target != "" ? "Download on " + Session.target-name : Session.several-links(root.link) ? "Review links" : "Start download";
-        enabled: !Session.busy;
+        enabled: !Session.busy; cancel-enabled: !Session.busy;
         canceled => { Session.dismiss(); }
         accepted => { Session.submit(); }
     }
@@ -113,6 +117,8 @@ component Details inherits Rectangle {
         clicked => { Session.act(ActionId.select-batch,Session.detail.id); }
     }
     property <bool> completed: Session.detail.status == TransferStatus.completed;
+    private property <bool> moving: Session.moving != "" && Session.moving == Session.detail.id;
+    private property <bool> sending: Session.sending != "" && Session.sending == Session.detail.id;
     Tile { x: 0; y: 0; item: Session.detail; checked: Session.detail.selected;
         clicked => { Session.act(ActionId.toggle, Session.detail.id); } }
     Label { x: 58px; y: 0; width: parent.width - 58px; text: Session.detail.title + Session.detail.tail; font-weight: Weight.strong; }
@@ -131,7 +137,7 @@ component Details inherits Rectangle {
             width: min(root.completed ? 144px : 166px,
                 max(0px, other-actions.x - (root.completed ? Space.compact : Space.xl)));
             caption: ActionStyle.primary-label(Session.detail.primary);
-            enabled: !Session.moving && Session.detail.primary != ActionId.none;
+            enabled: !root.moving && !root.sending && Session.detail.primary != ActionId.none;
             base: Flow.t.chrome; tint: Flow.t.on-chrome; hoverable: false;
             clicked => { Session.act(Session.detail.primary, Session.detail.id); }
         }
@@ -141,13 +147,13 @@ component Details inherits Rectangle {
                 clicked => { Session.act(ActionId.reveal,Session.detail.id); } }
             Action { icon: Icons.copy; label: "Copy link"; base: Flow.fill;
                 clicked => { Session.act(ActionId.copy,Session.detail.id); } }
-            Action { icon: Icons.trash; label: "Delete"; enabled: !Session.moving; tint: Flow.t.danger-ink; base: Flow.t.tint;
+            Action { icon: Icons.trash; label: "Delete"; enabled: !root.moving && !root.sending; tint: Flow.t.danger-ink; base: Flow.t.tint;
                 clicked => { Session.act(ActionId.delete,Session.detail.id); } }
         }
     }
-    private property <bool> can-continue: Session.can-handoff && Session.targets.length > 0;
+    private property <bool> can-continue: root.sending || (Session.can-handoff && Session.targets.length > 0);
     if can-continue: PickerRow {
-        y: actions.y + 60px; kind: handoff; icon: Outlines.devices; value: "Paired device";
+        y: actions.y + 60px; kind: handoff; icon: Outlines.devices; value: root.sending ? "Sending…" : "Paired device";
     }
     facts := Rectangle {
         y: actions.y + 74px + (root.can-continue ? 64px : 0px); height: file.y + file.height;
@@ -185,15 +191,15 @@ component Details inherits Rectangle {
             }
         }
         file := Rectangle {
-            y: transfer.y + transfer.height + Space.section-wide; height: saved.y + saved.height + (Session.detail.status == TransferStatus.queued || Session.can-relocate || Session.moving ? Space.hero : Space.md);
+            y: transfer.y + transfer.height + Space.section-wide; height: saved.y + saved.height + (Session.detail.status == TransferStatus.queued || Session.can-relocate || root.moving ? Space.hero : Space.md);
             Heading { y: 0; text: "FILE"; }
             Fact { y: Space.panel; title: "Kind"; value: Session.detail.kind; }
             Fact { y: 50px; title: "From"; value: Session.detail.host; }
             saved := Fact { y: 76px; path: true; title: "Saved to"; value: Session.detail.location; }
-            if Session.can-relocate || Session.moving: Pill {
+            if Session.can-relocate || root.moving: Pill {
                 x: 0; y: saved.y + saved.height + Space.md; height: Size.touch; width: parent.width;
-                caption: Session.moving ? "Moving download…" : "Change folder…";
-                enabled: !Session.moving;
+                caption: root.moving ? "Moving download…" : "Change folder…";
+                enabled: Session.moving == "";
                 clicked => { Session.act(ActionId.relocate, Session.detail.id); }
             }
             if Session.detail.status == TransferStatus.queued: Rectangle {
@@ -227,11 +233,20 @@ component Confirm inherits Rectangle {
     }
     if Session.deleting != 1: Label { x: 0; y: 0; width: parent.width; font-weight: Weight.strong;
         text: Session.deleting + " downloads"; }
-    FormCheckbox { y: 38px; x: 0; width: parent.width;
+    files := FormCheckbox { y: 38px; x: 0; width: parent.width;
         title: "Also delete the files"; on: Session.delete-files;
         change => { Session.delete-files = !Session.delete-files; } }
+    warning := Label {
+        visible: Session.undo-restarts > 0;
+        x: 0; y: files.y + files.height + Space.sm; width: parent.width;
+        height: self.visible ? self.preferred-height : 0px;
+        wrap: word-wrap; font-size: TypeScale.control;
+        text: Session.deleting == 1 ? "Undo will start this download from the beginning." :
+            Session.undo-restarts == 1 ? "Undo will start one download from the beginning." :
+            "Undo will start " + Session.undo-restarts + " downloads from the beginning.";
+    }
     actions := DialogActions {
-        y: 112px; destructive: true;
+        y: Session.undo-restarts > 0 ? warning.y + warning.height + Space.section : 112px; destructive: true;
         caption: !Session.delete-files ? "Remove" : Session.deleting == 1 ? "Delete file" : "Delete files";
         canceled => { Session.dismiss(); }
         accepted => { Session.act(ActionId.confirm, ""); }
@@ -277,8 +292,14 @@ export component Panels inherits Rectangle {
     changed selected-panel => {
         if (root.showing) {
             scroll.content-y = 0px;
-            if (root.settings && Session.setting == Setting.none) { navigation.focus(); }
+            // The link forms focus their own field. A required update keeps the focus.
+            if (!root.linking && Session.setting == Setting.none && !Session.release-modal) { navigation.focus(); }
         }
+    }
+    out property <bool> linking: Session.panel == PanelId.new-download || Session.panel == PanelId.fresh-link;
+    private property <int> link-focus;
+    public function restore-focus() {
+        if (root.linking) { root.link-focus += 1; } else { navigation.focus(); }
     }
     Rectangle {
         background: Paint.scrim; opacity: root.shade;
@@ -326,8 +347,8 @@ export component Panels inherits Rectangle {
                 if Session.panel == PanelId.details: Details {}
                 if Session.panel == PanelId.confirm-removal: Confirm {}
                 if Session.panel == PanelId.confirm-pause: ConfirmPause {}
-                if Session.panel == PanelId.new-download: NewDownload { link <=> Session.link; }
-                if Session.panel == PanelId.fresh-link: NewDownload { link <=> Session.replacement-link; refresh: true; }
+                if Session.panel == PanelId.new-download: NewDownload { link <=> Session.link; focus-request: root.link-focus; }
+                if Session.panel == PanelId.fresh-link: NewDownload { link <=> Session.replacement-link; refresh: true; focus-request: root.link-focus; }
             }
         }
         if root.visible && (root.drawer || Session.panel == PanelId.new-download): SettingsSheet { inset: panel.pad; }

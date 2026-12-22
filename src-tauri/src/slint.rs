@@ -12,6 +12,8 @@ pub fn run_desktop() {
         }
     }) {
         eprintln!("BodoDownload could not start: {error}");
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        bododownload_slint::show_startup_error(&*error);
         std::process::exit(1);
     }
     // LaunchServices can start the replacement before this process exits.

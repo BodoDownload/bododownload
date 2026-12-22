@@ -12,29 +12,26 @@ impl Engine {
         let queue = self.queue();
         let record = &queue.records()[queue.index(id)?];
         let run = queue.running.get(id).expect("active run");
-        if run.active_streams != record.download.segments.len() {
-            return Ok(None);
-        }
-
-        let Some((index, slowest)) = run
+        // Large files start with fewer connections than ranges. Compare the ones that started.
+        let every = run.active_streams == record.download.segments.len();
+        let started: Vec<_> = run
             .written
             .iter()
             .copied()
             .enumerate()
-            .min_by_key(|(_, bytes)| *bytes)
-        else {
+            .filter(|(_, bytes)| every || *bytes > 0)
+            .collect();
+        if started.len() < 3 || started.len() != run.active_streams {
+            return Ok(None);
+        }
+        let Some(&(index, slowest)) = started.iter().min_by_key(|(_, bytes)| *bytes) else {
             return Ok(None);
         };
         let segment = &record.download.segments[index];
         let remaining = (segment.end - segment.start).saturating_sub(slowest);
-        let healthy_peers = run
-            .written
-            .iter()
-            .copied()
-            .enumerate()
-            .all(|(peer, bytes)| {
-                peer == index || bytes >= MIN_PEER_BYTES.max(slowest.saturating_mul(4))
-            });
+        let healthy_peers = started.iter().all(|&(peer, bytes)| {
+            peer == index || bytes >= MIN_PEER_BYTES.max(slowest.saturating_mul(4))
+        });
         Ok((healthy_peers && remaining >= MIN_BYTES_TO_RESTART).then_some(index))
     }
 
@@ -138,6 +135,11 @@ impl Engine {
             .expect("active run")
             .reset_progress(&updated.download.segments);
         Ok(updated)
+    }
+
+    /// Bytes this run has added so far.
+    pub(super) fn gained(&self, id: &str) -> u64 {
+        self.queue().running.get(id).map_or(0, |run| run.gained)
     }
 
     pub(super) fn report(&self, id: &str, segment: Option<usize>, bytes: u64) {

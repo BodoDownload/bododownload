@@ -116,6 +116,29 @@ fn new_sheets_keep_content_and_move_continuously_until_dismissed() {
                 "{caption} skipped its entrance at {width}"
             );
             assert!(at_rest > 0. && at_rest < height);
+            if kind == Setting::Handoff {
+                let stopped = std::rc::Rc::new(std::cell::Cell::new(false));
+                let stop = stopped.clone();
+                s.on_stop_sending(move || stop.set(true));
+                s.set_sending("partial".into());
+                frame(0);
+                frame(40);
+                let growing = center(&close);
+                frame(500);
+                assert!(
+                    at_rest > growing && growing > center(&close),
+                    "the sending row skipped its entrance at {width}"
+                );
+                ElementHandle::find_by_accessible_label(&app, "Stop sending")
+                    .next()
+                    .unwrap()
+                    .invoke_accessible_default_action();
+                assert!(stopped.get());
+                s.set_sending("".into());
+                frame(0);
+                frame(500);
+                assert_eq!(center(&close), at_rest);
+            }
             if let Some(dir) = std::env::var_os("BODO_SHEET_SNAPSHOTS") {
                 let file = std::path::Path::new(&dir).join(format!("{kind:?}-{width}.png"));
                 image::save_buffer(

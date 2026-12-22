@@ -66,8 +66,9 @@ component NumberSetting inherits SheetContent {
     private property <string> input: field.text;
     private property <bool> incomplete: input.ends-with(".") || input.ends-with(",");
     private property <float> number: input.is-float() ? input.to-float() : -1;
+    // 32-bit numbers cannot hold most tenths exactly, so allow for the rounding.
     private property <bool> valid: !incomplete && number >= (speed ? 0.1 : 1) && number <= maximum &&
-        (speed ? round(number * 10) / 10 == number : round(number) == number);
+        (speed ? abs(round(number * 10) / 10 - number) < 0.005 : round(number) == number);
     private property <bool> attempted;
     private property <float> selected: input == "" ? amount : valid ? number : -1;
     pure function preset(n: float) -> bool {
@@ -208,8 +209,14 @@ export component SettingsSheet inherits SheetLayer {
         if (root.showing) {
             root.kind = root.active;
             scroll.content-y = 0px;
-            if (!root.numeric || Session.mobile-storage || Flow.phone) { close.focus(); }
+            root.take-focus();
         }
+    }
+    // Leaving Pair a device creates this sheet with its setting already open.
+    init => { if (root.showing) { root.take-focus(); } }
+    function take-focus() {
+        if (Session.release-modal) { return; }
+        if (!root.numeric || Session.mobile-storage || Flow.phone) { close.focus(); }
     }
     scrim: Paint.sheet-scrim; sheet-height: sheet.height; dragging: grab.pressed;
     sheet := Rectangle {

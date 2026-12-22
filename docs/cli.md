@@ -27,6 +27,7 @@ bododownload-cli download --help
 You can omit `download` when supplying a URL. Quote links containing shell characters such as `&`. A download runs in the foreground and saves in the current directory by default. It processes only the links you supply. Use `run` for previously queued files.
 
 - **Choose a file** with `-o FILE` or `--output FILE`. An existing file at that path stops the download. With no explicit filename, the CLI derives a safe name from the URL and adds a number if needed.
+- **Try again** by running the same command. It continues a paused or failed download of that link in that folder instead of adding another.
 - **Choose a folder** with `-d DIR` or `--directory DIR`. Add `--organize` to sort by type, for example PDFs into `Documents` and ZIPs into `Compressed`. Use `-o` separately from these options.
 - **Verify a file** with `--sha256 HEX`. Supply the publisher's 64 hexadecimal digits. The engine checks the digest before making the finished file available. Both `--sha256` and `-o` require a single URL.
 
@@ -55,11 +56,11 @@ Use `bododownload-cli list` to find a download ID. Replace `ID` in the commands 
 | Command | Effect |
 | --- | --- |
 | `bododownload-cli status ID` | Show one download's current state and progress. |
-| `bododownload-cli pause ID` | Pause a queued or active download and keep its progress. |
+| `bododownload-cli pause ID` | Pause a queued or active download and keep its progress. If the server cannot resume the file, the command stops with an error and the download continues. Add `--discard-progress` to pause it anyway and start over later. |
 | `bododownload-cli resume ID` | Continue a paused file or retry a failed transfer. |
 | `bododownload-cli cancel ID` | Cancel an unfinished download and discard its partial file. |
 
-Press **Ctrl+C** to pause active transfers and exit with code 130. Use `resume ID` for a paused download. `run` processes queued files and leaves paused files alone.
+Press **Ctrl+C** to pause active transfers and exit with code 130. A file from a server that cannot resume starts over next time. Press it again to exit without waiting. Use `resume ID` for a paused download. `run` processes queued files and leaves paused files alone.
 
 ## Scripts and separate queues
 

@@ -35,15 +35,18 @@ pub(crate) struct Store {
 impl Store {
     /// A container shares its storage budget with the queue journal itself.
     /// Reject an oversized transfer before consuming the remaining space.
+    /// Room for the copy that Android makes of a finished file before the partial one goes.
+    pub(crate) fn publishing_copy(&self, length: u64) -> u64 {
+        if self.publisher.is_some() {
+            length
+        } else {
+            0
+        }
+    }
+
     pub(crate) fn check_container_space(&self, required: u64) -> Result<()> {
         if let Some(directory) = &self.container {
-            let available = fs2::available_space(directory)?;
-            if required > available {
-                return Err(Error::InsufficientSpace {
-                    required,
-                    available,
-                });
-            }
+            require_space(directory, required, fs2::available_space(directory)?, 0)?;
         }
         Ok(())
     }
@@ -97,6 +100,9 @@ impl Store {
             publisher,
             _lock: lock,
         };
+        if let Some(stages) = &store.private_stages {
+            remove_abandoned_uploads(stages, std::time::Duration::ZERO);
+        }
         let mut downloads = match File::open(store.directory.join("queue.json")) {
             Ok(file) => {
                 let queue: Queue = serde_json::from_reader(BufReader::new(file))?;
@@ -548,6 +554,221 @@ pub(crate) fn rename_no_replace(stage: &Path, output: &Path) -> std::io::Result<
     }
 }
 
+/// Delete what another device was still sending when the app was killed. Copies of the app
+/// with a queue of their own can use the same folder, so keep files that change.
+pub(crate) fn remove_abandoned_uploads(directory: &Path, age: std::time::Duration) {
+    for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let abandoned = name
+            .to_str()
+            .is_some_and(|name| name.starts_with(".bododownload-") && name.ends_with(".incoming"))
+            && entry.metadata().is_ok_and(|file| {
+                file.is_file()
+                    && file
+                        .modified()
+                        .is_ok_and(|time| time.elapsed().is_ok_and(|passed| passed >= age))
+            });
+        if abandoned {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Make a copy that shares its data with the source, which takes no time and no space.
+pub(crate) fn clone_file(source: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let path = |path: &Path| std::ffi::CString::new(path.as_os_str().as_bytes());
+        let (source, target) = (path(source)?, path(target)?);
+        // SAFETY: both paths end in NUL and outlive the call.
+        match unsafe { libc::clonefile(source.as_ptr(), target.as_ptr(), 0) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        let input = open_regular_file(source)?;
+        let output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(target)?;
+        output.set_permissions(input.metadata()?.permissions())?;
+        // SAFETY: both files stay open during the call, which changes no memory.
+        if unsafe { libc::ioctl(output.as_raw_fd(), libc::FICLONE, input.as_raw_fd()) } == 0 {
+            return output.sync_all();
+        }
+        let error = std::io::Error::last_os_error();
+        drop(output);
+        let _ = fs::remove_file(target);
+        Err(error)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (source, target);
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// Delete a file that a virus scanner or backup can hold open for a moment on Windows.
+pub(crate) fn remove_file_soon(path: &Path) -> std::io::Result<()> {
+    let mut attempts = if cfg!(windows) { 40 } else { 1 };
+    loop {
+        attempts -= 1;
+        match fs::remove_file(path) {
+            Err(_) if attempts > 0 => std::thread::sleep(std::time::Duration::from_millis(25)),
+            result => return result,
+        }
+    }
+}
+
+/// Give a finished file its name without replacing one that is already there. Returns
+/// whether the source moved. Otherwise it remains as a second link to the same file.
+pub fn publish_new(source: &Path, target: &Path) -> std::io::Result<bool> {
+    use std::io::ErrorKind::{AlreadyExists, NotFound};
+    match fs::hard_link(source, target) {
+        // FAT, exFAT and some network drives have no hard links. Each system reports that
+        // with a code of its own.
+        Err(error) if !matches!(error.kind(), AlreadyExists | NotFound) => {
+            move_new(source, target).map(|()| true)
+        }
+        result => result.map(|()| false),
+    }
+}
+
+/// Partial files are private to their owner. Give a finished one the access any other
+/// new file gets. Drives without Unix permissions refuse, and have none to correct.
+pub fn share_finished(path: &Path) {
+    #[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        static UMASK: std::sync::OnceLock<libc::mode_t> = std::sync::OnceLock::new();
+        // SAFETY: umask cannot fail. It can only be read by setting it, so do that once and
+        // use a value that keeps files created at the same moment private.
+        let mask = *UMASK.get_or_init(|| unsafe {
+            let mask = libc::umask(0o077);
+            libc::umask(mask);
+            mask
+        });
+        #[allow(clippy::unnecessary_cast)]
+        let mode = 0o666 & !(mask as u32);
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+    }
+    #[cfg(not(all(unix, not(any(target_os = "android", target_os = "ios")))))]
+    let _ = path;
+}
+
+/// Check for room beside what other downloads still need. Asking the system what it can clear is
+/// slow and takes memory, so only do that when space looks short.
+pub(crate) fn require_space(
+    directory: &Path,
+    required: u64,
+    free: u64,
+    reserved: u64,
+) -> Result<()> {
+    if required.saturating_add(reserved) <= free {
+        return Ok(());
+    }
+    let available = free
+        .saturating_add(purgeable_space(directory))
+        .saturating_sub(reserved);
+    if required > available {
+        return Err(Error::InsufficientSpace {
+            required,
+            available,
+        });
+    }
+    Ok(())
+}
+
+/// Space that macOS and iOS free on demand, which the plain free space leaves out.
+fn purgeable_space(directory: &Path) -> u64 {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        let free = fs2::available_space(directory).unwrap_or(u64::MAX);
+        important_space(directory)
+            .unwrap_or_default()
+            .saturating_sub(free)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    {
+        let _ = directory;
+        0
+    }
+}
+
+/// The free space Finder and Settings show. External drives can report none.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn important_space(directory: &Path) -> Option<u64> {
+    use std::{ffi::c_void, os::unix::ffi::OsStrExt, ptr::null};
+    type Ref = *const c_void;
+    const SINT64: isize = 4;
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFURLVolumeAvailableCapacityForImportantUsageKey: Ref;
+        fn CFURLCreateFromFileSystemRepresentation(
+            allocator: Ref,
+            path: *const u8,
+            length: isize,
+            directory: u8,
+        ) -> Ref;
+        fn CFURLCopyResourcePropertyForKey(
+            url: Ref,
+            key: Ref,
+            value: *mut Ref,
+            error: *mut Ref,
+        ) -> u8;
+        fn CFNumberGetValue(number: Ref, kind: isize, value: *mut i64) -> u8;
+        fn CFRelease(value: Ref);
+    }
+    let path = directory.as_os_str().as_bytes();
+    let length = isize::try_from(path.len()).ok()?;
+    let mut number: Ref = null();
+    let mut bytes = 0_i64;
+    // SAFETY: the path outlives the call that copies it. Both created objects are checked for
+    // null and released once. This key always has a CFNumber value.
+    unsafe {
+        let url = CFURLCreateFromFileSystemRepresentation(null(), path.as_ptr(), length, 1);
+        if url.is_null() {
+            return None;
+        }
+        let key = kCFURLVolumeAvailableCapacityForImportantUsageKey;
+        CFURLCopyResourcePropertyForKey(url, key, &mut number, std::ptr::null_mut());
+        CFRelease(url);
+        if number.is_null() {
+            return None;
+        }
+        CFNumberGetValue(number, SINT64, &mut bytes);
+        CFRelease(number);
+    }
+    u64::try_from(bytes).ok()
+}
+
+/// Space the partial file already holds, which some drives reserve for its full length.
+pub(crate) fn allocated_stage(record: &Record) -> u64 {
+    open_regular_file(&stage_path(record))
+        .and_then(|file| fs2::FileExt::allocated_size(&file))
+        .unwrap_or(0)
+}
+
+/// Reserve the name with an empty file, which fails if the name is taken, then
+/// move the source over that reservation.
+fn move_new(source: &Path, target: &Path) -> std::io::Result<()> {
+    drop(
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(target)?,
+    );
+    fs::rename(source, target).inspect_err(|_| {
+        if fs::symlink_metadata(target).is_ok_and(|file| file.is_file() && file.len() == 0) {
+            let _ = fs::remove_file(target);
+        }
+    })
+}
+
 pub(crate) fn remove_stage(record: &Record) -> Result<()> {
     match fs::remove_file(stage_path(record)) {
         Ok(()) => Ok(()),
@@ -604,6 +825,7 @@ mod tests {
             requested_connections: 1,
             connection_override: None,
             expected_length: None,
+            captured: false,
             expected_sha256: None,
             remote: None,
             validator: None,
@@ -719,6 +941,87 @@ mod tests {
         assert_eq!(records[0].download.state, DownloadState::Paused);
         assert!(records[0].download.completed_at_ms.is_none());
         assert_eq!(fs::read(final_path(&records[0])).unwrap(), b"other");
+    }
+
+    #[test]
+    fn publishing_without_hard_links_moves_the_file_and_never_replaces_another() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = journaled_file(directory.path());
+        let (stage, output) = (stage_path(&record), final_path(&record));
+        fs::write(&output, b"other").unwrap();
+        let link: fn(&Path, &Path) -> std::io::Result<()> =
+            |from, to| publish_new(from, to).map(|_| ());
+        for publish in [move_new, link] {
+            let error = publish(&stage, &output).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read(&stage).unwrap(), b"alpha");
+            assert_eq!(fs::read(&output).unwrap(), b"other");
+        }
+        fs::remove_file(&output).unwrap();
+        // A failed move leaves no empty file holding the name.
+        assert!(move_new(&directory.path().join("missing"), &output).is_err());
+        assert!(!output.exists());
+        move_new(&stage, &output).unwrap();
+        assert!(stage_is_published(&record));
+        assert_eq!(fs::read(&output).unwrap(), b"alpha");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn space_that_the_system_can_free_counts_as_available() {
+        let directory = tempfile::tempdir().unwrap();
+        assert!(important_space(directory.path()).unwrap() > 0);
+        assert_eq!(purgeable_space(&directory.path().join("missing")), 0);
+    }
+
+    #[test]
+    fn uploads_cut_off_by_a_crash_are_deleted() {
+        use std::time::Duration;
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("files");
+        fs::create_dir(&root).unwrap();
+        let open = || {
+            let state = directory.path().join("state");
+            Store::load(state, Some(&root), Some(root.clone()), None)
+        };
+        let (store, _) = open().unwrap();
+        let stages = store.private_stages.clone().unwrap();
+        drop(store);
+        let upload = stages.join(".bododownload-abc.incoming");
+        let other = stages.join(".bododownload-abc.part");
+        fs::write(&upload, b"part").unwrap();
+        fs::write(&other, b"part").unwrap();
+        remove_abandoned_uploads(&stages, Duration::from_secs(60));
+        assert!(upload.exists());
+        open().unwrap();
+        assert!(!upload.exists());
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn a_reserved_partial_counts_as_space_already_taken() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = journaled_file(directory.path());
+        fs::write(stage_path(&record), vec![1; 1 << 20]).unwrap();
+        assert!(allocated_stage(&record) >= 1 << 20);
+        fs::remove_file(stage_path(&record)).unwrap();
+        assert_eq!(allocated_stage(&record), 0);
+    }
+
+    #[test]
+    fn a_drive_mounted_again_under_another_number_keeps_its_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut record = journaled_file(directory.path());
+        fs::rename(stage_path(&record), final_path(&record)).unwrap();
+        let identity = record.publication_identity.as_mut().unwrap();
+        identity.device += 1;
+        assert!(stage_is_published(&record));
+        let identity = record.publication_identity.as_mut().unwrap();
+        identity.created = identity.created.map(|created| created + 1);
+        assert!(!stage_is_published(&record));
+        // Older records have no creation time, so the volume still has to match.
+        record.publication_identity.as_mut().unwrap().created = None;
+        assert!(!stage_is_published(&record));
     }
 
     #[cfg(target_os = "linux")]

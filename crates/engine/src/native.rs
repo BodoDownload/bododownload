@@ -152,6 +152,21 @@ fn https(url: &str) -> bool {
     crate::parse_url(url).is_ok_and(|url| url.scheme() == "https")
 }
 
+/// The system worker re-encodes characters that URLs should escape but servers accept, and
+/// that breaks signed links. Leave those to the HTTP worker, which sends them unchanged.
+pub(super) fn https_verbatim(url: &str) -> bool {
+    let escaped = |rest: &str| {
+        rest.as_bytes()
+            .get(..2)
+            .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+    };
+    https(url)
+        && url.char_indices().all(|(at, c)| match c {
+            '%' => escaped(&url[at + 1..]),
+            _ => c.is_ascii_alphanumeric() || "-._~:/?#@!$&'()*+,;=".contains(c),
+        })
+}
+
 fn eligible(record: &Record) -> bool {
     let download = &record.download;
     record.stage_directory.is_some()
@@ -164,7 +179,7 @@ fn eligible(record: &Record) -> bool {
         && download.bytes_written == 0
         && download.segments.iter().all(|s| s.written == 0)
         && Uuid::parse_str(&download.id).is_ok_and(|id| id.to_string() == download.id)
-        && https(&download.url)
+        && https_verbatim(&download.url)
 }
 
 impl Response {
@@ -316,6 +331,9 @@ pub(super) async fn try_run<'a>(
             _ = &mut idle, if *active.borrow() => return Err(Error::Timeout),
         }
     };
+    if let Some(run) = engine.queue().running.get_mut(id) {
+        run.arrived = true;
+    }
     let size = tokio::task::spawn_blocking({
         let body = body.clone();
         move || store::sync_received_file(&body)
@@ -449,6 +467,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn links_the_system_would_rewrite_stay_with_http() {
+        for url in [
+            URL,
+            "https://example.org/a%20b/c;d=1,2?q=x+y&sig=a%2Fb~!$'()*:@-._#part",
+        ] {
+            assert!(https_verbatim(url), "{url}");
+        }
+        for url in [
+            "https://example.org/[Group]%20Show.mkv",
+            "https://example.org/file?sig=a|b",
+            "https://example.org/a?x[]=1",
+            "https://example.org/a?q={b}",
+            "https://example.org/100%",
+            "https://example.org/a%2",
+            "https://example.org/a%zz",
+            "http://example.org/a",
+        ] {
+            assert!(!https_verbatim(url), "{url}");
+        }
+    }
+
     #[tokio::test]
     async fn previous_sequential_identity_stays_with_http() {
         let temp = tempfile::tempdir().unwrap();
@@ -460,6 +500,25 @@ mod tests {
             etag: "\"previous\"".into(),
         });
         assert!(!eligible(&record));
+        engine.pause(&id).unwrap();
+        wait(|| !engine.has_running_transfers()).await;
+    }
+
+    #[tokio::test]
+    async fn the_os_worker_keeps_its_progress_while_the_device_is_offline() {
+        let temp = tempfile::tempdir().unwrap();
+        let (engine, session, id) = start(temp.path()).await;
+        for online in [false, true] {
+            engine
+                .set_conditions(crate::Conditions {
+                    online: Some(online),
+                    ..Default::default()
+                })
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            assert!(engine.has_running_transfers());
+            assert!(session.stopped.lock().unwrap().is_empty());
+        }
         engine.pause(&id).unwrap();
         wait(|| !engine.has_running_transfers()).await;
     }
@@ -677,6 +736,7 @@ mod tests {
         let old = session.events.lock().unwrap().clone().unwrap();
         assert!(engine.uses_background_for_link(URL));
         assert!(!engine.uses_background_for_link("http://example.invalid/"));
+        assert!(!engine.uses_background_for_link("https://example.org/[1].pdf"));
         old.send(Some(Event::Progress {
             received: 2,
             total: Some(3),

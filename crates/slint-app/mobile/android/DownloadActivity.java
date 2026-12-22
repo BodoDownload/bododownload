@@ -4,9 +4,6 @@ import android.app.NativeActivity;
 import android.app.NotificationManager;
 import android.os.Build;
 import android.os.Bundle;
-import java.net.URI;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import android.content.Intent;
 import android.net.Uri;
 import android.view.WindowManager.LayoutParams;
@@ -34,7 +31,8 @@ public final class DownloadActivity extends NativeActivity {
 
     @Override protected void onCreate(Bundle state) {
         loadNativeLibrary();
-        readShare(getIntent());
+        // A restored activity gets its first intent again, with the old link.
+        if (state == null) readShare(getIntent());
         super.onCreate(state);
         // NativeActivity resets the manifest's soft input mode. Let Slint
         // explicitly request input, including when returning via the launcher.
@@ -75,17 +73,8 @@ public final class DownloadActivity extends NativeActivity {
         try {
             CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             intent.removeExtra(Intent.EXTRA_TEXT);
-            if (text == null || text.length() > 8192) return;
-            Matcher match = Pattern.compile("(?:^|\\s)(https?://\\S+)", Pattern.CASE_INSENSITIVE).matcher(text);
-            StringBuilder links = new StringBuilder();
-            while (match.find()) {
-                URI uri = URI.create(match.group(1));
-                if (uri.getHost() == null || uri.getRawUserInfo() != null) return;
-                if (links.length() > 0) links.append(' ');
-                links.append(uri.toString().split("#", 2)[0]);
-            }
-            if (links.length() > 0) shared = links.toString();
-        } catch (IllegalArgumentException | android.os.BadParcelableException ignored) { }
+            if (text != null && text.length() <= 8192) shared = text.toString();
+        } catch (android.os.BadParcelableException ignored) { }
     }
 
     private void deliverShare() {
@@ -100,9 +89,14 @@ public final class DownloadActivity extends NativeActivity {
         else moveTaskToBack(true);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        TransferService.resume(this);
+    }
+
     @Override protected void onDestroy() {
         attached = false;
-        TransferService.update(this, false);
+        TransferService.update(this, false, false);
         super.onDestroy();
     }
 
@@ -167,8 +161,8 @@ public final class DownloadActivity extends NativeActivity {
                     moveTaskToBack(true);
                     break;
                 case "active":
-                    boolean active = "yes".equals(value);
-                    TransferService.update(this, active);
+                    boolean active = !"no".equals(value);
+                    TransferService.update(this, active, "waiting".equals(value));
                     if (active && !asked && Build.VERSION.SDK_INT >= 33 &&
                         checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0 &&
                         !shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS")) {
@@ -224,6 +218,10 @@ public final class DownloadActivity extends NativeActivity {
 
     public void removeDownload(String id, String name, long size, boolean delete) throws java.io.IOException {
         SavedDownloads.remove(this, id, name, size, delete);
+    }
+
+    public void discardDownload(String id) throws java.io.IOException {
+        SavedDownloads.discard(this, id);
     }
 
     @Override protected void onActivityResult(int code, int status, Intent data) {

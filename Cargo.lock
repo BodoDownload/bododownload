@@ -308,25 +308,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "apk-info-axml"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7af147082b58f6690b566f1620201b5f372b5c75dd66b10d8f2b643e0107cc8c"
-dependencies = [
- "apk-info-xml",
- "bitflags 2.13.2",
- "log",
- "thiserror 2.0.21",
- "winnow",
-]
-
-[[package]]
-name = "apk-info-xml"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34214c70a83350c5c28b57a677c945057850fdd744de4890aabbdbe7391aa348"
-
-[[package]]
 name = "arboard"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -985,7 +966,6 @@ dependencies = [
 name = "bododownload-slint"
 version = "0.1.0"
 dependencies = [
- "apk-info-axml",
  "base64 0.22.1",
  "bododownload-engine",
  "bododownload-lan",

@@ -1,9 +1,27 @@
 import { ActionId } from "actions.slint";
 import { Flow, Icons, Outlines, Curves, Space, Size, IconSize, TypeScale, Weight } from "@flow";
-import { Tracking, Face, Radius, Label, Glyph, Action, IconField, Filename, ClickArea } from "@flow";
+import { Tracking, Face, Radius, Label, Glyph, Action, IconField, Filename, ClickArea, Interaction } from "@flow";
 import { Session, Transfer } from "state.slint";
 import { FilenameTip, FileTouchArea, FileGutter, TransferTile, TransferActions } from "transfer-controls.slint";
 import { PickerRow, ReadyOrder } from "settings-controls.slint";
+
+component SortHeader inherits Rectangle {
+    in property <string> title;
+    accessible-role: button;
+    accessible-label: "Sort by " + title + (Session.sort != title ? "" : Session.descending ? ", descending" : ", ascending");
+    accessible-action-default => { Session.order(root.title); }
+    border-radius: Radius.focus; border-color: Flow.t.ink;
+    border-width: focus.has-focus && Flow.keyboard ? Size.focus : 0;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                Interaction.keyboard-action(); Session.order(root.title); return accept;
+            }
+            return reject;
+        }
+    }
+    ClickArea { clicked => { Flow.keyboard = false; Session.order(root.title); } }
+}
 
 component Column inherits Rectangle {
     in property <string> title;
@@ -18,7 +36,8 @@ component Column inherits Rectangle {
         color: root.header ? (Session.sort == root.title ? Flow.t.ink : Flow.t.mute) : root.value-color;
         horizontal-alignment: Flow.phone && root.title == "Size" ? right : left;
     }
-    if header: ClickArea { clicked => { Session.order(root.title); } }
+    // The focus ring keeps a small distance from the text, which starts at the edge.
+    if header: SortHeader { title: root.title; x: -Space.sm; width: parent.width; }
 }
 
 component Record inherits Rectangle {
@@ -134,6 +153,7 @@ export component Ready inherits Rectangle {
             x: all.width + Space.sm + i * filters.step;
             width: filters.step - 8px; height: Size.segment; icon-size: 0px;
             label: f.category + ", " + f.count; tip: f.category;
+            tint: f.selected ? Flow.t.on-chrome : Flow.t.ink;
             base: f.selected ? Flow.t.chrome : Flow.fill;
             hoverable: !f.selected;
             Rectangle { x: Space.md; width: Size.mark; height: Size.mark; border-radius: Radius.xs;

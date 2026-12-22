@@ -27,7 +27,7 @@
   import { listDevices, loadSent, remoteDownload, saveSent, lanError, type Device, type Sent } from '$lib/api/lan';
   import SwipeRow from '$features/downloads/SwipeRow.svelte';
   import { dragSelect } from '$lib/ui/dragSelect';
-  import { groupState, selectAll as toggleAll, toggleGroup, toggleRow } from '$lib/ui/selection';
+  import { groupState, keepsSpace, selectAll as toggleAll, toggleGroup, toggleRow } from '$lib/ui/selection';
   import {
     actionTarget, bulkTargets, primaryAction, removable, type FileAction, type BulkCommand, type SelectionAction,
   } from '$features/downloads/actions';
@@ -240,6 +240,21 @@
     if (bySection.queued.length) return { value: engineSettings?.queueHeld ? 'Held' : 'Up next', unit: '', label: '' };
     if (completed.length) return { value: 'All here', unit: '', label: '' };
     return { value: 'Ready', unit: '', label: '' };
+  });
+
+  // ───────── Settings and Details cover the page: they take the focus, then hand it back
+  let panelOpen = $derived(settingsOpen || Boolean(details));
+  let settingsPanel = $state<ReturnType<typeof Panel>>();
+  let detailsPanel = $state<ReturnType<typeof Panel>>();
+  let panelOpener: HTMLElement | undefined;
+  // Read the opener before the page goes inert and drops its focus.
+  $effect.pre(() => {
+    if (panelOpen && document.activeElement instanceof HTMLElement) panelOpener = document.activeElement;
+  });
+  $effect(() => {
+    if (panelOpen) { (settingsOpen ? settingsPanel : detailsPanel)?.focus(); return; }
+    panelOpener?.focus({ preventScroll: true });
+    panelOpener = undefined;
   });
 
   // ───────── Motion: rows glide between sections (crossfade + flip), 280 ms ease-in-out, and section
@@ -766,7 +781,9 @@
   }
 
   // ───────── Keyboard (Mac/desktop)
+  let tabbed = false; // the focus was last moved with Tab, not a click
   function onKey(event: KeyboardEvent) {
+    if (event.key === 'Tab') tabbed = true;
     if (event.defaultPrevented || event.altKey || addOpen || cancelOpen || freshOpen || menu) return;
     const mod = event.ctrlKey || event.metaKey;
     const target = event.target as HTMLElement;
@@ -776,7 +793,7 @@
       if (detailsId) detailsId = ''; else settingsOpen = false;
       return;
     }
-    if (typing) return;
+    if (typing || panelOpen) return;
     if (mod && event.key.toLowerCase() === 'a') { event.preventDefault(); selectAll(); return; }
     if (mod) return;
     if (event.key === 'Escape') {
@@ -792,6 +809,7 @@
     }
     if (!selecting) return;
     if (event.key === ' ') {
+      if (keepsSpace(target, tabbed)) return;
       event.preventDefault();
       if (selectedTargets.shortcut) dispatchSelection(selectedTargets.shortcut);
     } else if (event.key === 'Backspace' || event.key === 'Delete') {
@@ -807,7 +825,7 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={width} onkeydown={onKey} />
+<svelte:window bind:innerWidth={width} onkeydown={onKey} onpointerdown={() => (tabbed = false)} />
 
 <!-- ───────── Shared pieces -->
 {#snippet heroBlock(size: number)}
@@ -970,7 +988,7 @@
 
 <!-- ───────── Layouts -->
 {#if mobile}
-  <main class="phone" use:dragSelect={{ selected: () => selectedIds, apply: (ids) => (selectedIds = ids), touch: true }}>
+  <main class="phone" inert={panelOpen} use:dragSelect={{ selected: () => selectedIds, apply: (ids) => (selectedIds = ids), touch: true }}>
     {#if tab === 'ready'}
       <ReadyTable bind:this={readyTable} items={completed} {platform} {selectedIds} busyIds={commandIds} bind:query={readyQuery}
         onToggle={toggle} onActivate={activate} onReveal={(item) => dispatchFile('reveal', item)} onMenu={openMenu} />
@@ -982,17 +1000,19 @@
     {#if !native}<p class="preview-tag" style="align-self: center">Preview · sample data</p>{/if}
   </main>
   <div class="dock-fade"></div>
-  {#if selecting}
-    {@render selectionBar()}
-  {:else}
-    <nav class="dock" aria-label="Main" transition:rise|global>
-      <button type="button" class="tab" aria-pressed={tab === 'all'} aria-label={'Downloads, ' + downloads.length} onclick={() => (tab = 'all')}><IconList size={19} />{downloads.length}</button>
-      <button type="button" class="tab" aria-pressed={tab === 'ready'} aria-label={'Ready, ' + completed.length} onclick={() => (tab = 'ready')}><IconCheck size={19} />{completed.length}</button>
-      <button type="button" class="tab icon" aria-label="Settings" onclick={() => (settingsOpen = true)}><IconSettings size={20} /></button>
-    </nav>
-  {/if}
+  <div inert={panelOpen}>
+    {#if selecting}
+      {@render selectionBar()}
+    {:else}
+      <nav class="dock" aria-label="Main" transition:rise|global>
+        <button type="button" class="tab" aria-pressed={tab === 'all'} aria-label={'Downloads, ' + downloads.length} onclick={() => (tab = 'all')}><IconList size={19} />{downloads.length}</button>
+        <button type="button" class="tab" aria-pressed={tab === 'ready'} aria-label={'Ready, ' + completed.length} onclick={() => (tab = 'ready')}><IconCheck size={19} />{completed.length}</button>
+        <button type="button" class="tab icon" aria-label="Settings" onclick={() => (settingsOpen = true)}><IconSettings size={20} /></button>
+      </nav>
+    {/if}
+  </div>
 {:else}
-  <div class="app" use:dragSelect={{ selected: () => selectedIds, apply: (ids) => (selectedIds = ids), touch: false }}>
+  <div class="app" inert={panelOpen} use:dragSelect={{ selected: () => selectedIds, apply: (ids) => (selectedIds = ids), touch: false }}>
     <header class="topbar">
       <nav class="tabs" aria-label="Show">
         <button type="button" aria-pressed={tab === 'all'} onclick={() => (tab = 'all')} data-tip="Downloads"><IconList size={17} />{downloads.length}</button>
@@ -1039,13 +1059,13 @@
 {/if}
 
 {#if details}
-  <Panel title="Details" page={mobile} onClose={() => (detailsId = '')}>
+  <Panel bind:this={detailsPanel} title="Details" page={mobile} onClose={() => (detailsId = '')}>
     <Details item={details} busy={commandIds.has(details.id)} {platform} onAction={dispatchFile} />
   </Panel>
 {/if}
 
 {#if settingsOpen}
-  <Panel title="Settings" page={mobile} onClose={() => (settingsOpen = false)}>
+  <Panel bind:this={settingsPanel} title="Settings" page={mobile} onClose={() => (settingsOpen = false)}>
     <Settings bind:nativeQueue bind:themeId bind:appearance bind:connections shownThemeId={shownTheme.id} desktop={platform === 'desktop' || platform === 'preview'} onError={message => notify(message, 'error')} engine={engineSettings}
       onMaxActive={(count) => applySettings(setMaxActive(count))} onSpeedLimit={(bps) => applySettings(setSpeedLimit(bps))} />
     <Devices bind:this={devicesPanel} {platform} {mobile} {notify} onDevices={(value) => (pairedDevices = value)} />

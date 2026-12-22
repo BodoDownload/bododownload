@@ -19,8 +19,9 @@ struct Import<'a> {
     batch: Option<&'a str>,
     allow_copy: bool,
     explicit_directory: bool,
-    exact_name: bool,
+    naming: Option<Naming>,
     expected_sha256: Option<[u8; 32]>,
+    captured: bool,
 }
 
 impl Engine {
@@ -55,12 +56,45 @@ impl Engine {
     ) -> Result<Download> {
         let import = Import {
             allow_copy: true,
-            exact_name: request.file_name.is_some(),
+            naming: Some(if request.file_name.is_some() {
+                Naming::Exact
+            } else {
+                Naming::Reuse
+            }),
             expected_sha256,
             ..Import::default()
         };
         self.add_request(request, None, None, None, Some(import))
             .await
+    }
+
+    /// The stopped or failed download that an earlier `add_file` with this request left
+    /// behind. Continuing it avoids a second row with a partial file of its own.
+    pub fn unfinished(
+        &self,
+        request: &AddRequest,
+        expected_sha256: Option<[u8; 32]>,
+    ) -> Option<Download> {
+        let url = parse_url(&request.url).ok()?;
+        let directory = Path::new(&request.directory);
+        let organized = self.inner.store.organized.as_deref() == Some(directory);
+        let queue = self.queue();
+        let record = queue.records().iter().rev().find(|record| {
+            let saved = Path::new(&record.download.directory);
+            matches!(
+                record.download.state,
+                DownloadState::Paused | DownloadState::Failed
+            ) && record.matches_link(url.as_str())
+                && record.remote.is_none()
+                && record.expected_sha256 == expected_sha256
+                && !queue.running.contains_key(&record.download.id)
+                && (saved == directory || (organized && saved.parent() == Some(directory)))
+                && request
+                    .file_name
+                    .as_ref()
+                    .is_none_or(|name| *name == record.download.file_name)
+        })?;
+        Some(record.download.clone())
     }
 
     pub async fn add_with_expected_length(
@@ -139,6 +173,30 @@ impl Engine {
                 allow_copy,
                 explicit_directory,
                 expected_sha256: Some(digest),
+                ..Import::default()
+            }),
+        )
+        .await
+    }
+
+    /// A download the browser has paused and still holds. Fail instead of saving a web page
+    /// in place of the file, so that the browser can continue its own copy.
+    pub async fn import_captured(
+        &self,
+        request: AddRequest,
+        expected_length: Option<u64>,
+        explicit_directory: bool,
+        allow_copy: bool,
+    ) -> Result<Download> {
+        self.add_request(
+            request,
+            expected_length,
+            None,
+            None,
+            Some(Import {
+                allow_copy,
+                explicit_directory,
+                captured: true,
                 ..Import::default()
             }),
         )
@@ -247,6 +305,7 @@ impl Engine {
                 .map(str::trim)
                 .map(str::to_owned),
             reserve_bytes,
+            entity: None,
         };
         self.add_request(request, Some(expected_length), Some(remote), seed, None)
             .await
@@ -341,9 +400,10 @@ impl Engine {
                 let available =
                     self.remote_space(&queue, &directory, remote.reserve_bytes, None)?;
                 // Imported ranges are already allocated on this volume.
-                let required = expected_length
-                    .expect("remote downloads have a length")
-                    .saturating_sub(seed.as_ref().map_or(0, handoff::Seed::written));
+                let length = expected_length.expect("remote downloads have a length");
+                let required = length
+                    .saturating_sub(seed.as_ref().map_or(0, handoff::Seed::allocated))
+                    .saturating_add(self.inner.store.publishing_copy(length));
                 if required > available {
                     return Err(Error::InsufficientSpace {
                         required,
@@ -356,9 +416,12 @@ impl Engine {
                     self.check_local_space(&queue, &directory, &id, required)?;
                 }
             }
-            let exact = import.as_ref().is_some_and(|i| i.exact_name);
+            let naming = import
+                .as_ref()
+                .and_then(|i| i.naming)
+                .unwrap_or(Naming::Distinct);
             let file_name =
-                available_name(&name, &directory, &directory_label, queue.records(), exact)?;
+                available_name(&name, &directory, &directory_label, queue.records(), naming)?;
             let download = Download {
                 id: id.clone(),
                 url: url.into(),
@@ -384,6 +447,7 @@ impl Engine {
                 download,
                 stage_directory: self.inner.store.private_stages.clone(),
                 expected_sha256: import.as_ref().and_then(|i| i.expected_sha256),
+                captured: import.as_ref().is_some_and(|i| i.captured),
                 batch: import.and_then(|i| i.batch.map(String::from)),
                 queue_order: Some(order),
                 requested_connections,
@@ -414,13 +478,23 @@ impl Engine {
     }
 }
 
+/// Which rows still hold a name whose file is not in the folder. `Exact` accepts just the
+/// requested name. `Reuse` can add a number, but ignores rows that are finished or failed.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Naming {
+    Distinct,
+    Reuse,
+    Exact,
+}
+
 pub(super) fn available_name(
     name: &str,
     directory: &Path,
     directory_label: &str,
     records: &[Record],
-    exact: bool,
+    naming: Naming,
 ) -> Result<String> {
+    let exact = naming == Naming::Exact;
     let (stem, extension) = folders::split_name(name);
     let attempts = if exact { 1 } else { 10_000 };
     for attempt in 0..attempts {
@@ -442,10 +516,17 @@ pub(super) fn available_name(
             record.download.directory == directory_label
                 && record.download.file_name.eq_ignore_ascii_case(&candidate)
                 && record.download.state != DownloadState::Canceled
-                // An explicit path is reusable after its completed file has
-                // moved away. The filesystem and pending jobs still take precedence.
-                && !(exact && record.download.state == DownloadState::Completed)
+                // A path is reusable after its completed file has moved away or its
+                // download has failed. The filesystem and pending jobs still take precedence.
+                && !(naming != Naming::Distinct
+                    && matches!(
+                        record.download.state,
+                        DownloadState::Completed | DownloadState::Failed
+                    ))
         }) {
+            if exact {
+                return Err(Error::NameReserved);
+            }
             continue;
         }
         match std::fs::symlink_metadata(directory.join(&candidate)) {

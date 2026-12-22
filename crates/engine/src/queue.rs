@@ -27,6 +27,9 @@ pub(super) struct Queue {
     pub(super) recovery: HashMap<String, Recovery>,
     pub(super) dispatch_suspended: bool,
     pub(super) dispatch_scope: Option<HashSet<String>>,
+    /// Downloads that conditions stopped, with the order in which they had started.
+    deferred: HashMap<String, u64>,
+    claims: u64,
 }
 
 impl Queue {
@@ -41,6 +44,8 @@ impl Queue {
             recovery: HashMap::new(),
             dispatch_suspended: false,
             dispatch_scope: None,
+            deferred: HashMap::new(),
+            claims: 0,
         };
         queue.reindex();
         queue
@@ -93,6 +98,25 @@ impl Queue {
             .map_or(0, |last| last.saturating_add(1))
     }
 
+    /// Make room ahead of the waiting downloads, except those that were stopped together
+    /// with this one and had started before it.
+    pub(super) fn deferred_order(&mut self, id: &str, claim: u64) -> usize {
+        let waiting = self.waiting_indices();
+        let place = waiting
+            .iter()
+            .take_while(|&&index| {
+                self.deferred
+                    .get(&self.records[index].download.id)
+                    .is_some_and(|&earlier| earlier < claim)
+            })
+            .count();
+        for (order, index) in waiting.into_iter().enumerate() {
+            self.records[index].queue_order = Some(order + usize::from(order >= place));
+        }
+        self.deferred.insert(id.to_owned(), claim);
+        place
+    }
+
     pub(super) fn snapshots(&self) -> Vec<Download> {
         let mut waiting = self.waiting_indices().into_iter();
         self.records
@@ -127,6 +151,7 @@ impl Queue {
         if current != destination {
             waiting.remove(current);
             waiting.insert(destination, index);
+            self.deferred.remove(&self.records[index].download.id);
             let previous: Vec<_> = waiting
                 .iter()
                 .enumerate()
@@ -196,7 +221,11 @@ impl Queue {
             .map(|index| {
                 let id = self.records[index].download.id.clone();
                 let control = Control::new();
-                self.running.insert(id.clone(), Run::new(control.clone()));
+                let mut run = Run::new(control.clone());
+                self.claims += 1;
+                run.claim = self.claims;
+                self.deferred.remove(&id);
+                self.running.insert(id.clone(), run);
                 (id, control)
             })
             .collect()
@@ -325,13 +354,21 @@ pub(super) struct Run {
     pub(super) range_limit: Option<tokio::sync::watch::Sender<usize>>,
     pub(super) written: Vec<u64>,
     pub(super) received: u64,
+    /// New bytes from this run. Unlike `received`, it leaves out what was already saved.
+    pub(super) gained: u64,
+    /// Counts up with every start, to keep the order when several stop at once.
+    pub(super) claim: u64,
     recent_bytes: u64,
     recent_start: Instant,
     speed: u64,
     pub(super) active_streams: usize,
     pub(super) native: bool,
+    /// The system delivered the whole file. Only its checks are left.
+    pub(super) arrived: bool,
     pub(super) checking_digest: Option<Arc<std::sync::atomic::AtomicU64>>,
     verification: bool,
+    /// This verification reads from the server, so download conditions apply to it.
+    pub(super) uses_network: bool,
 }
 
 impl Run {
@@ -341,13 +378,17 @@ impl Run {
             range_limit: None,
             written: Vec::new(),
             received: 0,
+            gained: 0,
+            claim: 0,
             recent_bytes: 0,
             recent_start: Instant::now(),
             speed: 0,
             active_streams: 0,
             native: false,
+            arrived: false,
             checking_digest: None,
             verification: false,
+            uses_network: false,
         }
     }
 
@@ -371,6 +412,7 @@ impl Run {
             self.written[segment] += bytes;
         }
         self.received += bytes;
+        self.gained += bytes;
         self.recent_bytes += bytes;
         let elapsed = self.recent_start.elapsed();
         if elapsed >= Duration::from_millis(350) {
@@ -413,6 +455,7 @@ mod tests {
             requested_connections: 1,
             connection_override: None,
             expected_length: None,
+            captured: false,
             expected_sha256: None,
             remote: None,
             validator: None,

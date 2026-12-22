@@ -20,7 +20,14 @@ pub(crate) async fn probe_name(engine: &Engine, link: &str) -> Option<String> {
     if engine.settings().queue_held || engine.waiting_reason().is_some() {
         return None;
     }
-    engine.probe_link(link).await.ok().map(|p| p.file_name)
+    let mut probe = std::pin::pin!(engine.probe_link(link));
+    // Quit waits for links that are being added, but not for a slow server.
+    while !engine.dispatch_suspended() {
+        if let Ok(result) = tokio::time::timeout(Duration::from_millis(100), probe.as_mut()).await {
+            return result.ok().map(|p| p.file_name);
+        }
+    }
+    None
 }
 
 pub(crate) fn checksum(s: &Session) -> Result<Option<[u8; 32]>, &'static str> {

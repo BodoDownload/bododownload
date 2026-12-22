@@ -29,6 +29,13 @@ impl Job {
         self.tracking_error.is_none() && !matches!(self.last.state, Completed | Failed | Canceled)
     }
 
+    /// The other device can retry a failed download, so this row may still change.
+    pub(super) fn failed_on(&self, peer: &str) -> bool {
+        self.peer == peer
+            && self.tracking_error.is_none()
+            && self.last.state == bododownload_engine::DownloadState::Failed
+    }
+
     pub(super) fn note(&self) -> String {
         match self.tracking_error {
             Some(TrackingError::Removed) => format!("{} · No longer listed", self.name),
@@ -156,6 +163,33 @@ impl Network {
         Ok(())
     }
 
+    /// Ask about failed rows once their device answers. A row only changes when
+    /// that download was retried there. True means the rows need an update.
+    pub(super) async fn refresh_failed(&self, peer: &str) -> Result<bool> {
+        let failed: Vec<_> = self
+            .jobs
+            .lock()
+            .await
+            .iter()
+            .filter(|job| job.failed_on(peer))
+            .map(|job| job.last.id.clone())
+            .collect();
+        let mut changed = false;
+        for id in failed {
+            let previous = self.registry.paired(peer).ok();
+            match self.remote_status(peer, &id).await {
+                Ok(download) if download.state != bododownload_engine::DownloadState::Failed => {
+                    self.apply_poll(peer, &id, previous.as_ref(), Ok(download))
+                        .await?;
+                    changed = true;
+                }
+                Ok(_) | Err(bododownload_lan::LanError::Remote(_)) => {}
+                Err(_) => break,
+            }
+        }
+        Ok(changed)
+    }
+
     pub(super) async fn apply_poll(
         &self,
         peer: &str,
@@ -173,16 +207,18 @@ impl Network {
         }
         if let Some(found) = jobs
             .iter_mut()
-            .find(|j| j.peer == peer && j.last.id == id && j.pending())
+            .find(|j| j.last.id == id && (j.failed_on(peer) || j.peer == peer && j.pending()))
         {
+            let pending = found.pending();
             match update {
                 // A response belongs only to the job we requested. Never swap
                 // a tracked row's identity for an unrelated receipt.
                 Ok(download) if download.id != id => return Ok(()),
                 Ok(download) => found.last = download,
-                Err(issue) => found.tracking_error = Some(issue),
+                Err(issue) if pending => found.tracking_error = Some(issue),
+                Err(_) => return Ok(()),
             }
-            if !found.pending() {
+            if !pending || !found.pending() {
                 self.save_jobs(&jobs)?;
             }
         }

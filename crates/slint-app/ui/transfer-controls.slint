@@ -123,6 +123,7 @@ export component Tile inherits Rectangle {
         ChoiceMark { width: IconSize.file; selected: root.displayed; outline: Flow.t.ink.with-alpha(0.45); }
     }
     accessible-role: checkbox;
+    accessible-checkable: true;
     accessible-enabled: selectable;
     accessible-checked: checked;
     accessible-label: (checked ? "Deselect " : "Select ") + item.title + item.tail;

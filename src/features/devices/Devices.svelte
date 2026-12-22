@@ -2,7 +2,7 @@
   import { Button, IconButton, Modal, ModalFooter, Segmented, Stat, Switch } from '$lib/ui';
   import { onDestroy, onMount } from 'svelte';
   import { Dialog } from 'bits-ui';
-  import { IconCheck, IconClipboard, IconFile, IconClock, IconClose, IconCopy, IconDown, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
+  import { IconCheck, IconClipboard, IconClock, IconClose, IconCopy, IconDown, IconFolder, IconLaptop, IconOffline, IconPhone, IconPlus, IconQr, IconScan, IconTrash } from '$lib/icons';
   import PairQr from '$features/devices/PairQr.svelte';
   import { chooseDirectory, units, isPhone, type RuntimePlatform } from '$lib/api/downloads';
   import {
@@ -101,7 +101,6 @@
   // ── Invite: either device shows a QR code that lasts two minutes and renews itself.
   let inviteOpen = $state(false);
   let inviteText = $state('');
-  let allowCopy = $state(false);
   let secondsLeft = $state(INVITE_SECONDS);
   let paired = $state.raw<Peer>();
   let inviteError = $state('');
@@ -109,25 +108,21 @@
   // Wall-clock expiry: timers slow down while the window is covered, so never count ticks.
   let expiresAt = 0;
   let renewing: Promise<void> | undefined;
-  let renewingFor = true;
 
   function newInvite(): Promise<void> {
-    // A renewal already on its way for the same setting is enough; a changed setting needs its own code.
-    const wanted = allowCopy;
-    if (renewing && renewingFor === wanted) return renewing;
-    renewingFor = wanted;
+    // A renewal already on its way is enough.
+    if (renewing) return renewing;
     const run: Promise<void> = (async () => {
       inviteError = '';
       try {
-        const invite = await createInvite(wanted);
-        if (wanted !== allowCopy) return;
+        const invite = await createInvite(false);
         inviteText = encodeInvite(invite);
         expiresAt = Date.now() + (INVITE_SECONDS - 2) * 1000;
         secondsLeft = INVITE_SECONDS - 2;
       } catch (error) {
         inviteError = lanError(error).message;
       } finally {
-        if (renewingFor === wanted) renewing = undefined;
+        renewing = undefined;
       }
     })();
     renewing = run;
@@ -147,7 +142,6 @@
     code = ''; addError = '';
     pane = phone ? 'enter' : 'show';
     bothWays = false;
-    allowCopy = false;
     paired = undefined;
     pairOpen = true;
     if (pane === 'show') void openInvite();
@@ -380,10 +374,6 @@
       <div class="pair-meta">
         <Stat tip="A new code appears when this one runs out"><IconClock size={16} />{clock}</Stat>
         <IconButton label="Copy code" variant="soft" disabled={!inviteText} onclick={copyInvite}><IconCopy size={17} /></IconButton>
-      </div>
-      <div class="srow">
-        <span class="sl" id="copy-label"><IconFile size={18} /><span>Let it reuse files already here<small>Share matching completed files with this device.</small></span></span>
-        <Switch checked={allowCopy} labelledby="copy-label" onchange={(next) => { allowCopy = next; void newInvite(); }} />
       </div>
       {#if inviteError}
         <p class="form-error" role="alert">{inviteError}</p>

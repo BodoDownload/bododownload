@@ -1,10 +1,53 @@
 //! Resume a peer transfer using its receipt before sending any saved ranges.
-use std::time::Duration;
+use std::{
+    pin::Pin,
+    sync::{Arc, Mutex, PoisonError},
+    task::Poll,
+    time::Duration,
+};
 
+use axum::body::Bytes;
+use futures_util::Stream;
 use reqwest::{header::ACCEPT, Method, Response, StatusCode};
 
 use super::{decode_json, Client, JSON_TIMEOUT};
 use crate::{routes, LanError, PairedDevice, RemoteDownload};
+
+type Chunks = dyn Stream<Item = bododownload_engine::Result<Bytes>> + Send;
+
+/// The saved ranges of one upload. Dropping this releases the download at once. The connection
+/// keeps its request body until it has closed, and a receiver that stopped reading delays that.
+struct Upload(Arc<Mutex<Option<Pin<Box<Chunks>>>>>);
+
+impl Upload {
+    fn new(
+        chunks: impl Stream<Item = bododownload_engine::Result<Bytes>> + Send + 'static,
+    ) -> Self {
+        Self(Arc::new(Mutex::new(Some(Box::pin(chunks)))))
+    }
+
+    fn body(&self) -> reqwest::Body {
+        let chunks = self.0.clone();
+        reqwest::Body::wrap_stream(futures_util::stream::poll_fn(move |cx| {
+            match chunks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_mut()
+            {
+                Some(chunks) => chunks.as_mut().poll_next(cx),
+                None => Poll::Ready(Some(Err(bododownload_engine::Error::Stopped))),
+            }
+        }))
+    }
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        // Drop the file after the lock. Its reservation locks the queue.
+        let chunks = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(chunks);
+    }
+}
 
 impl PairedDevice {
     pub async fn send_handoff(
@@ -40,16 +83,18 @@ impl PairedDevice {
             return Ok(download);
         }
         let (progress, mut observed) = tokio::sync::watch::channel(());
-        let chunks =
-            futures_util::stream::try_unfold((source, progress), |(mut source, progress)| async {
+        let upload = Upload::new(futures_util::stream::try_unfold(
+            (source, progress),
+            |(mut source, progress)| async {
                 let chunk = source.next_chunk().await?;
                 progress.send_replace(());
                 Ok::<_, bododownload_engine::Error>(chunk.map(|chunk| (chunk, (source, progress))))
-            });
+            },
+        ));
         let sending = client
             .request(Method::POST, routes::HANDOFF)
             .header(ACCEPT, "application/json")
-            .body(reqwest::Body::wrap_stream(chunks))
+            .body(upload.body())
             .send();
         tokio::pin!(sending);
         let response = loop {

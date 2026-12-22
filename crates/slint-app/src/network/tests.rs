@@ -1,9 +1,11 @@
 use super::*;
 use super::{
+    receiver::needs_rebind,
     submission::{sent, Draft},
     tracking::TrackingError,
 };
-use bododownload_engine::DownloadState;
+use crate::{PanelId, Setting};
+use bododownload_engine::{AddRequest, DownloadState};
 use bododownload_lan::{HostConfig, RemoteDownload};
 use slint::Model;
 
@@ -24,6 +26,21 @@ async fn fixture(dir: &Path) -> (Network, Host, String) {
     receiver_fixture(dir, Engine::open(dir.join("receiver")).unwrap()).await
 }
 
+/// Tests never listen on the real network, so there is no address by default.
+fn unpaired(dir: &Path) -> Network {
+    Network {
+        registry: Arc::new(devices::DeviceRegistry::new(dir.join("registry"))),
+        receiver: Mutex::new(None),
+        address: |_| None,
+        engine: Engine::open(dir.join("sender")).unwrap(),
+        downloads: dir.to_owned(),
+        jobs: Mutex::new(vec![]),
+        unresolved: Mutex::new(None),
+        stop_sending: tokio::sync::watch::Sender::new(Stop::None),
+        ui: Default::default(),
+    }
+}
+
 async fn receiver_fixture(dir: &Path, receiver: Engine) -> (Network, Host, String) {
     let host = Host::start(
         receiver,
@@ -41,15 +58,7 @@ async fn receiver_fixture(dir: &Path, receiver: Engine) -> (Network, Host, Strin
         .await
         .unwrap();
     let id = saved.peer_id.clone();
-    let network = Network {
-        registry: Arc::new(devices::DeviceRegistry::new(dir.join("registry"))),
-        receiver: Mutex::new(None),
-        engine: Engine::open(dir.join("sender")).unwrap(),
-        downloads: dir.to_owned(),
-        jobs: Mutex::new(vec![]),
-        unresolved: Mutex::new(None),
-        ui: Default::default(),
-    };
+    let network = unpaired(dir);
     network.registry.remember(saved).unwrap();
     (network, host, id)
 }
@@ -348,4 +357,371 @@ async fn an_unrelated_poll_reply_cannot_replace_the_tracked_download() {
         assert!(jobs[0].pending());
     }
     host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_edited_retry_is_a_new_request_and_the_original_still_replays() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let dir = tempfile::tempdir().unwrap();
+    let receiver = Engine::open(dir.path().join("receiver")).unwrap();
+    receiver.set_queue_held(true).unwrap();
+    let (network, host, target) = receiver_fixture(dir.path(), receiver.clone()).await;
+    let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut draft = Draft {
+        link: format!("http://{}/file", origin.local_addr().unwrap()),
+        name: "first.zip".into(),
+        target,
+        key: "form".into(),
+    };
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = origin.accept().await.unwrap();
+            let mut headers = BufReader::new(&mut socket).lines();
+            while headers
+                .next_line()
+                .await
+                .unwrap()
+                .is_some_and(|l| !l.is_empty())
+            {}
+            let response = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc";
+            socket.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    let names = || {
+        let mut names: Vec<_> = receiver.list().into_iter().map(|d| d.file_name).collect();
+        names.sort();
+        names
+    };
+    // The receiver admits the first draft, but its receipt is lost here.
+    let receipts = network.registry.directory().join("sent.json");
+    std::fs::create_dir(&receipts).unwrap();
+    assert!(network.send(&draft).await.is_err());
+    std::fs::remove_dir(&receipts).unwrap();
+    assert_eq!(names(), ["first.zip"]);
+
+    draft.name = "second.zip".into();
+    network.send(&draft).await.unwrap();
+    assert_eq!(names(), ["first.zip", "second.zip"]);
+    draft.name = "first.zip".into();
+    network.send(&draft).await.unwrap();
+    assert_eq!(names(), ["first.zip", "second.zip"]);
+    assert_eq!(network.jobs.lock().await.len(), 2);
+    server.abort();
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_missing_receiving_folder_is_explained_and_can_be_replaced() {
+    i_slint_backend_testing::init_no_event_loop();
+    let app = App::new().unwrap();
+    let session = app.global::<Session>();
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("unplugged");
+    let mut network = unpaired(dir.path());
+    save(
+        &network.registry.directory().join("receive.json"),
+        &serde_json::json!({"enabled": true, "destination": missing}),
+    )
+    .unwrap();
+    // Having a network does not help until the folder is back.
+    network.address = |_| Some(Ipv4Addr::LOCALHOST);
+    for request in [Request::Start, Request::Receiving(true), Request::Invite] {
+        let error = request.run(&network).await.unwrap_err().to_string();
+        assert!(error.contains("unplugged"), "{error}");
+        assert!(error.contains("Choose another folder."), "{error}");
+    }
+    show(&session, network.view().await.unwrap());
+    assert!(session.get_receiving(), "the saved choice is still on");
+    assert!(session.get_receive_problem().contains("folder"));
+    assert_eq!(session.get_receive_folder(), missing.to_str().unwrap());
+
+    // Choosing a folder works before the next network is there.
+    network.address = |_| None;
+    let valid = dir.path().join("valid");
+    std::fs::create_dir(&valid).unwrap();
+    Request::Folder(valid.clone()).run(&network).await.unwrap();
+    show(&session, network.view().await.unwrap());
+    assert!(session.get_receiving());
+    assert_eq!(session.get_receive_folder(), valid.to_str().unwrap());
+    assert!(session.get_receive_problem().contains("local network"));
+
+    // Opening the app offline is not an error, and receiving can be turned off there.
+    Request::Start.run(&network).await.unwrap();
+    Request::Receiving(false).run(&network).await.unwrap();
+    show(&session, network.view().await.unwrap());
+    assert!(!session.get_receiving());
+    assert!(session.get_receive_problem().is_empty());
+    Request::Folder(dir.path().to_owned())
+        .run(&network)
+        .await
+        .unwrap();
+    let config = network.config().unwrap();
+    assert!(!config.enabled, "a new folder must not turn receiving on");
+    assert_eq!(network.destination(&config), dir.path());
+    assert!(network.receiver.lock().await.is_none());
+}
+
+#[test]
+fn a_receiver_restarts_when_its_address_or_its_socket_is_gone() {
+    let ip = Some(Ipv4Addr::new(192, 168, 1, 20));
+    assert!(!needs_rebind(ip, ip, true));
+    assert!(needs_rebind(ip, ip, false));
+    assert!(needs_rebind(None, ip, true));
+    assert!(needs_rebind(ip, None, true));
+    assert!(!needs_rebind(None, None, true));
+}
+
+#[tokio::test]
+async fn a_failed_row_follows_a_retry_on_the_other_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let receiver = Engine::open(dir.path().join("receiver")).unwrap();
+    receiver.set_queue_held(true).unwrap();
+    let (network, host, id) = receiver_fixture(dir.path(), receiver.clone()).await;
+    let retried = receiver
+        .add_remote(
+            AddRequest {
+                url: "http://127.0.0.1:9/file.zip".into(),
+                directory: dir.path().to_str().unwrap().into(),
+                file_name: Some("file.zip".into()),
+                connections: None,
+            },
+            3,
+            0,
+            &id,
+            "request",
+        )
+        .await
+        .unwrap();
+    let mut failed = RemoteDownload::from(retried);
+    failed.state = DownloadState::Failed;
+    let _ = network.track(&id, "Receiver".into(), failed.clone()).await;
+    assert!(!network.jobs.lock().await[0].pending());
+    let view = network.view().await.unwrap();
+    assert_eq!(Request::Start.devices_to_check(&view), [id.as_str()]);
+
+    assert!(network.refresh_failed(&id).await.unwrap());
+    assert!(network.jobs.lock().await[0].pending());
+    let saved = std::fs::read(network.registry.directory().join("sent.json")).unwrap();
+    let restored: Vec<Job> = serde_json::from_slice(&saved).unwrap();
+    assert!(restored[0].pending());
+    let view = network.view().await.unwrap();
+    assert!(Request::Start.devices_to_check(&view).is_empty());
+    assert!(!network.refresh_failed(&id).await.unwrap());
+
+    // A device that does not answer says nothing about the row.
+    let _ = network.track(&id, "Receiver".into(), failed).await;
+    host.stop().await.unwrap();
+    assert!(!network.refresh_failed(&id).await.unwrap());
+    assert!(network.jobs.lock().await[0].failed_on(&id));
+}
+
+#[tokio::test]
+async fn a_code_pairs_back_a_known_device_without_granting_copies() {
+    // This phone can already send to the computer. Now the computer enters its code.
+    let dir = tempfile::tempdir().unwrap();
+    let (phone, host, id) = fixture(dir.path()).await;
+    let phone_host = Host::start(
+        Engine::open(dir.path().join("phone")).unwrap(),
+        HostConfig {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            destination: dir.path().to_owned(),
+            state_directory: dir.path().join("phone-host"),
+            reserve_bytes: 0,
+            device_name: "Phone".into(),
+        },
+    )
+    .await
+    .unwrap();
+    *phone.receiver.lock().await = Some(phone_host);
+    let code = phone.invite().await.unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let computer = unpaired(other.path());
+    *computer.receiver.lock().await = Some(host);
+    computer.pair(&code, true).await.unwrap();
+
+    let phones = computer.receiver.lock().await;
+    let phones = phones.as_ref().unwrap().peers().unwrap();
+    assert_eq!(phones.len(), 1, "the phone must not be listed twice");
+    assert_eq!(phones[0].peer_id, id);
+    assert_eq!(
+        computer.registry.list().unwrap()[0].local.as_ref(),
+        Some(&id)
+    );
+    let computers = phone.registry.list().unwrap();
+    assert_eq!(computers.len(), 1);
+    assert_eq!(computers[0].id, id);
+    phone.connected(&id).await.unwrap();
+    let granted = phone.receiver.lock().await;
+    let granted = granted.as_ref().unwrap().peers().unwrap();
+    assert_eq!(granted.len(), 1);
+    assert!(!granted[0].allow_copy);
+}
+
+#[test]
+fn sending_a_partial_download_only_locks_that_download() {
+    i_slint_backend_testing::init_no_event_loop();
+    let app = App::new().unwrap();
+    let session = app.global::<Session>();
+    session.set_detail(crate::Transfer {
+        id: "partial".into(),
+        ..Default::default()
+    });
+    session.invoke_show(PanelId::Details);
+    let request = Request::capture(&session, NetworkAction::Handoff, "peer".into()).unwrap();
+    request.set_busy(&session, true);
+    assert_eq!(session.get_sending(), "partial");
+    assert!(!session.get_busy());
+    assert!(!session.get_network_busy());
+    assert!(
+        Request::capture(&session, NetworkAction::Handoff, "peer".into()).is_none(),
+        "only one download can be sent at a time"
+    );
+    session.invoke_dismiss();
+    assert!(!session.get_opened(), "Details must close while sending");
+
+    // Finishing must not close Details that were opened for something else.
+    session.invoke_show(PanelId::Details);
+    request.set_busy(&session, false);
+    assert!(session.get_sending().is_empty());
+    request.finish(&session, Ok(None));
+    assert!(session.get_opened());
+    session.set_setting(Setting::Handoff);
+    request.finish(&session, Ok(None));
+    assert!(!session.get_opened());
+}
+
+#[tokio::test]
+async fn stopping_a_send_releases_the_paused_download() {
+    stop_a_send(false).await;
+}
+
+#[tokio::test]
+async fn removing_a_device_stops_the_send_to_it() {
+    stop_a_send(true).await;
+}
+
+async fn stop_a_send(remove: bool) {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    const RANGE: usize = 4 * 1024 * 1024;
+    async fn until(test: impl Fn() -> bool) {
+        tokio::time::timeout(Duration::from_secs(12), async {
+            while !test() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (network, host, peer) = fixture(dir.path()).await;
+    let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/partial.zip", origin.local_addr().unwrap());
+    let silent = Arc::new(AtomicBool::new(false));
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let (hold, held) = (silent.clone(), waiting.clone());
+    // One range never arrives. Later no request gets an answer at all.
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = origin.accept().await.unwrap();
+            let (hold, held) = (hold.clone(), held.clone());
+            tokio::spawn(async move {
+                let mut headers = BufReader::new(&mut socket).lines();
+                let mut range = None;
+                while let Ok(Some(line)) = headers.next_line().await {
+                    if line.is_empty() {
+                        break;
+                    }
+                    if let Some(value) = line.to_lowercase().strip_prefix("range: bytes=") {
+                        let (start, end) = value.split_once('-').unwrap();
+                        let end: usize = end.trim().parse().unwrap();
+                        range = Some((start.parse::<usize>().unwrap(), end));
+                    }
+                }
+                let (start, end) = range.unwrap();
+                if hold.load(SeqCst) || start == RANGE {
+                    held.fetch_add(1, SeqCst);
+                    std::future::pending::<()>().await;
+                }
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\n\
+                     Content-Range: bytes {start}-{end}/{}\r\nETag: \"fixture\"\r\n\
+                     Connection: close\r\n\r\n",
+                    end + 1 - start,
+                    3 * RANGE
+                );
+                let _ = socket.write_all(head.as_bytes()).await;
+                let _ = socket.write_all(&vec![b'x'; end + 1 - start]).await;
+            });
+        }
+    });
+    let engine = network.engine.clone();
+    let id = engine
+        .add(AddRequest {
+            url,
+            directory: dir.path().to_str().unwrap().into(),
+            file_name: None,
+            connections: Some(3),
+        })
+        .await
+        .unwrap()
+        .id;
+    let item = || engine.download(&id).unwrap();
+    until(|| item().bytes_written == (2 * RANGE) as u64).await;
+    engine.pause(&id).unwrap();
+    until(|| item().state == DownloadState::Paused).await;
+    until(|| engine.transfer_activity(&id).unwrap().can_handoff).await;
+
+    // The receiver checks the link before it reads the saved data.
+    silent.store(true, SeqCst);
+    waiting.store(0, SeqCst);
+    let request = Request::Handoff {
+        peer: peer.clone(),
+        download: id.clone(),
+    };
+    let stop = async {
+        until(|| waiting.load(SeqCst) > 0).await;
+        assert!(engine.resume(&id).is_err(), "the send reserves the file");
+        if remove {
+            network.remove_device(&peer).await.unwrap();
+        } else {
+            network.stop_sending.send_replace(Stop::Any);
+        }
+    };
+    let (sent, ()) = tokio::join!(request.run(&network), stop);
+    assert!(sent.unwrap_err().to_string().contains("stays paused"));
+    assert!(network.jobs.lock().await.is_empty());
+    assert_eq!(item().state, DownloadState::Paused);
+    assert_eq!(item().bytes_written, (2 * RANGE) as u64);
+    engine.resume(&id).unwrap();
+    server.abort();
+    host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn quit_asks_once_before_it_stops_a_send() {
+    use std::{cell::Cell, cell::RefCell, rc::Rc};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let app = App::new().unwrap();
+    let session = app.global::<Session>();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(dir.path().join("queue")).unwrap();
+    crate::lifecycle::connect(&app, &engine, false);
+    let stops = Rc::new(Cell::new(0));
+    let count = stops.clone();
+    session.on_stop_sending(move || count.set(count.get() + 1));
+    let notices = Rc::new(RefCell::new(Vec::new()));
+    let log = notices.clone();
+    session.on_act(move |_, text| log.borrow_mut().push(text.to_string()));
+    session.on_finish_removal(|| true);
+    session.set_sending("partial".into());
+    assert!(!session.invoke_request_quit());
+    assert_eq!(stops.get(), 0);
+    assert!(notices.borrow()[0].contains("Quit again"));
+    session.invoke_request_quit();
+    assert_eq!(stops.get(), 1);
 }

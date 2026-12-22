@@ -1,4 +1,4 @@
-use crate::{Control, Download, DownloadState, Engine, Queue, Result};
+use crate::{native, Control, Download, DownloadState, Engine, Queue, Result};
 use tokio::sync::{broadcast, watch};
 
 /// The result of a single live transfer, with the queue state at the time it ended.
@@ -83,7 +83,7 @@ impl Engine {
     pub fn uses_background_for_link(&self, url: &str) -> bool {
         self.inner.native.get().is_some()
             && self.settings().allows_native_worker()
-            && crate::parse_url(url).is_ok_and(|url| url.scheme() == "https")
+            && crate::parse_url(url).is_ok_and(|url| native::https_verbatim(url.as_str()))
     }
 
     /// Subscribe to live terminal events after a worker stops or finishes.

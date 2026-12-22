@@ -11,6 +11,7 @@ use destination::Destination;
 use output::{Progress, Row};
 use std::{
     fs,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -84,26 +85,33 @@ async fn transfer(
     engine.resume_dispatch();
     while engine.has_transfer_work() || engine.has_running_transfers() {
         tokio::select! {
-            result = &mut interrupt, if !interrupted => {
+            result = &mut interrupt => {
                 result?;
+                if interrupted {
+                    // Stopping can wait on a system call that never returns.
+                    std::process::exit(130);
+                }
+                interrupt.set(tokio::signal::ctrl_c());
                 interrupted = true;
                 engine.suspend_dispatch();
                 engine.pause_active()?;
             }
             _ = tick.tick() => {
                 progress.tick(engine);
-                if !interrupted {
-                    owner.service(|request| {
-                        let rows = request.apply(engine)?;
-                        if let Request::Resume { id } = request {
-                            if !ids.contains(&id) {
-                                ids.push(id);
-                                engine.set_dispatch_scope(Some(&ids));
-                            }
+                owner.service(|request| {
+                    anyhow::ensure!(
+                        !interrupted || matches!(request, Request::List | Request::Status { .. }),
+                        "The active queue is stopping. Try again in a moment."
+                    );
+                    let rows = request.apply(engine)?;
+                    if let Request::Resume { id } = request {
+                        if !ids.contains(&id) {
+                            ids.push(id);
+                            engine.set_dispatch_scope(Some(&ids));
                         }
-                        Ok(rows)
-                    })?;
-                }
+                    }
+                    Ok(rows)
+                });
             }
         }
     }
@@ -122,11 +130,15 @@ async fn execute(root: &Path, command: Command, silent: bool) -> Result<(Vec<Row
     let ids = match command {
         Command::Download(input) => {
             let destination = Destination::new(&input, root)?;
-            engine = if input.organize {
-                Engine::open_organized(state, &destination.directory, false, None)?
-            } else {
-                Engine::open(state)?
-            };
+            engine = control::open(root, || {
+                if input.organize {
+                    Engine::open_organized(state.clone(), &destination.directory, false, None)
+                } else {
+                    Engine::open(state.clone())
+                }
+            })
+            .await?
+            .ok_or(Error::QueueInUse)?;
             engine.suspend_dispatch();
             let ids = destination.enqueue(&engine, &input).await?;
             configure(&engine, input.limits)?;
@@ -136,7 +148,9 @@ async fn execute(root: &Path, command: Command, silent: bool) -> Result<(Vec<Row
             ids
         }
         Command::Run(limits) => {
-            engine = Engine::open(state)?;
+            engine = control::open(root, || Engine::open(state.clone()))
+                .await?
+                .ok_or(Error::QueueInUse)?;
             engine.suspend_dispatch();
             configure(&engine, limits)?;
             engine
@@ -147,10 +161,9 @@ async fn execute(root: &Path, command: Command, silent: bool) -> Result<(Vec<Row
                 .collect()
         }
         Command::Control(request) => {
-            engine = match Engine::open(state) {
-                Ok(engine) => engine,
-                Err(Error::QueueInUse) => return Ok((control::send(root, request).await?, 0)),
-                Err(err) => return Err(err.into()),
+            engine = match control::open(root, || Engine::open(state.clone())).await? {
+                Some(engine) => engine,
+                None => return Ok((control::send(root, request).await?, 0)),
             };
             engine.suspend_dispatch();
             let rows = request.apply(&engine)?;
@@ -171,17 +184,29 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             Command::Control(Request::List | Request::Status { .. })
         );
     let (rows, code) = execute(&root, cli.command, quiet || cli.json).await?;
-    output::report(&rows, cli.json, quiet)?;
+    match output::report(&rows, cli.json, quiet) {
+        // The reader, such as `head`, has everything it wanted.
+        Err(error) if error.kind() == ErrorKind::BrokenPipe => {}
+        result => result?,
+    }
     Ok(ExitCode::from(code))
 }
 
-#[tokio::main(worker_threads = 2)]
-async fn main() -> ExitCode {
-    match run(Cli::parse()).await {
-        Ok(code) => code,
-        Err(error) => {
-            eprintln!("bododownload-cli: {error:#}");
-            ExitCode::FAILURE
-        }
-    }
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(anyhow::Error::from)
+        .and_then(|runtime| {
+            let result = runtime.block_on(run(cli));
+            // Transfers have stopped. Do not wait for a name lookup that hangs.
+            runtime.shutdown_background();
+            result
+        });
+    result.unwrap_or_else(|error| {
+        let _ = writeln!(std::io::stderr(), "bododownload-cli: {error:#}");
+        ExitCode::FAILURE
+    })
 }

@@ -19,6 +19,8 @@ pub(super) struct Progress<'a> {
     pub(super) id: &'a str,
     pub(super) segment: Option<usize>,
     pub(super) written: u64,
+    /// The server answered the last request with the right range.
+    pub(super) accepted: bool,
     guard: Option<(&'a Path, u64)>,
 }
 
@@ -35,6 +37,7 @@ impl<'a> Progress<'a> {
             id,
             segment,
             written,
+            accepted: false,
             guard,
         }
     }

@@ -25,6 +25,9 @@ import java.util.Locale;
 // pathname from a title, which can be changed to avoid a name collision.
 final class SavedDownloads {
     private static final boolean SCOPED = Build.VERSION.SDK_INT >= 29;
+    // MediaStore has no pending state before Android 10. An entry with this
+    // suffix marks a copy that was not finished yet.
+    private static final String COPYING = ".copying";
 
     private static SharedPreferences index(Context context) {
         return context.getSharedPreferences("saved-downloads", Context.MODE_PRIVATE);
@@ -80,19 +83,37 @@ final class SavedDownloads {
         boolean pending;
     }
 
-    private static Item item(ContentResolver resolver, Uri uri) throws IOException {
+    private static Item item(Context context, String id, Uri uri) throws IOException {
         String[] columns = SCOPED
             ? new String[]{MediaColumns.DISPLAY_NAME, MediaColumns.SIZE, MediaColumns.IS_PENDING}
             : new String[]{MediaColumns.DISPLAY_NAME, MediaColumns.SIZE};
-        try (Cursor c = resolver.query(uri, columns, null, null, null)) {
+        try (Cursor c = context.getContentResolver().query(uri, columns, null, null, null)) {
             if (c == null) throw new IOException("Storage is unavailable");
             if (!c.moveToFirst()) return null;
             Item result = new Item();
             result.name = c.getString(0);
             result.size = c.getLong(1);
-            result.pending = SCOPED && c.getInt(2) == 1;
+            result.pending = SCOPED ? c.getInt(2) == 1 : index(context).contains(id + COPYING);
             return result;
         }
+    }
+
+    // Before Android 10 MediaStore can drop its entry and leave the file behind.
+    // Delete the file first, so that a failure can be tried again.
+    private static boolean deleteItem(ContentResolver resolver, Uri uri) throws IOException {
+        if (!SCOPED) {
+            String path = null;
+            try (Cursor c = resolver.query(uri, new String[]{MediaColumns.DATA}, null, null, null)) {
+                if (c != null && c.moveToFirst()) path = c.getString(0);
+            }
+            if (path == null) return false;
+            File file = new File(path).getCanonicalFile();
+            File folder = new File(Environment.getExternalStorageDirectory(),
+                Environment.DIRECTORY_DOWNLOADS + "/BodoDownload").getCanonicalFile();
+            if (!file.getPath().startsWith(folder.getPath() + File.separator)) return false;
+            if (!file.delete() && file.exists()) return false;
+        }
+        return resolver.delete(uri, null, null) == 1;
     }
 
     static String publish(Context context, String id, File stage, String name, String folder) throws IOException {
@@ -100,7 +121,7 @@ final class SavedDownloads {
         SharedPreferences prefs = index(context);
         Uri uri = lookup(context, id);
         if (uri != null) {
-            Item old = item(resolver, uri);
+            Item old = item(context, id, uri);
             if (old == null) uri = null;
             else if (!old.pending) {
                 if (old.size != stage.length()) throw new IOException("Saved file has changed");
@@ -115,7 +136,9 @@ final class SavedDownloads {
         try {
             // Commit the reservation first. A restart can resume a pending copy
             // or recognize an already published file before the queue journal catches up.
-            if (!prefs.edit().putString(id, uri.toString()).commit()) throw new IOException("No journal");
+            SharedPreferences.Editor entry = prefs.edit().putString(id, uri.toString());
+            if (!SCOPED) entry.putBoolean(id + COPYING, true);
+            if (!entry.commit()) throw new IOException("No journal");
             try (FileInputStream in = new FileInputStream(stage);
                  ParcelFileDescriptor fd = resolver.openFileDescriptor(uri, "wt")) {
                 if (fd == null) throw new IOException("No output");
@@ -135,14 +158,17 @@ final class SavedDownloads {
             if (SCOPED) update.put(MediaColumns.IS_PENDING, 0);
             else update.put(MediaColumns.SIZE, stage.length());
             if (resolver.update(uri, update, null, null) != 1) throw new IOException("Publish failed");
+            if (!SCOPED && !prefs.edit().remove(id + COPYING).commit()) throw new IOException("No journal");
             visible = true;
-            Item saved = item(resolver, uri);
+            Item saved = item(context, id, uri);
             if (saved == null || saved.pending || saved.size != stage.length()) throw new IOException("Could not verify download");
             return saved.name;
         } finally {
             if (!visible) {
-                resolver.delete(uri, null, null);
-                prefs.edit().remove(id).commit();
+                // Keep the entry when the copy stays, and report the first error.
+                try {
+                    if (deleteItem(resolver, uri)) prefs.edit().remove(id).remove(id + COPYING).commit();
+                } catch (IOException | RuntimeException ignored) { }
             }
         }
     }
@@ -152,7 +178,7 @@ final class SavedDownloads {
             Uri uri = legacy ? PrivateDownloadProvider.uri(activity, name) : lookup(activity, id);
             if (uri == null) throw new IOException("Missing download");
             if (!legacy) {
-                Item saved = item(activity.getContentResolver(), uri);
+                Item saved = item(activity, id, uri);
                 if (saved == null || saved.pending || !name.equals(saved.name)) throw new IOException("Missing download");
             }
             Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime(name))
@@ -177,13 +203,22 @@ final class SavedDownloads {
         Uri uri = lookup(context, id);
         if (delete) {
             if (uri == null) throw new IOException("Unknown download");
-            ContentResolver resolver = context.getContentResolver();
-            Item saved = item(resolver, uri);
+            Item saved = item(context, id, uri);
             if (saved != null && (saved.pending || !name.equals(saved.name) || saved.size != size ||
-                    resolver.delete(uri, null, null) != 1)) throw new IOException("Download changed");
+                    !deleteItem(context.getContentResolver(), uri))) throw new IOException("Download changed");
             return;
         }
         // Keep the URI until the queue journal has committed the removal.
-        index(context).edit().remove(id).apply();
+        index(context).edit().remove(id).remove(id + COPYING).apply();
+    }
+
+    // A download that never completed can still own a copy that was cut short.
+    static void discard(Context context, String id) throws IOException {
+        Uri uri = lookup(context, id);
+        if (uri == null) return;
+        Item saved = item(context, id, uri);
+        if (saved != null && saved.pending && !deleteItem(context.getContentResolver(), uri))
+            throw new IOException("Could not delete the copy");
+        index(context).edit().remove(id).remove(id + COPYING).apply();
     }
 }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   actionTarget, bulkTargets, menuCommands, primaryAction, selectionCommands, sheetCommands, swipeCommand,
 } from './actions.ts';
-import { dragOrigin, groupState, rangeOf, selectAll, toggleGroup, toggleRow } from '../../lib/ui/selection.ts';
+import { dragOrigin, groupState, keepsSpace, rangeOf, selectAll, toggleGroup, toggleRow } from '../../lib/ui/selection.ts';
 
 const paused = { id: 'a', state: 'paused' };
 const failed = { id: 'b', state: 'failed', error: 'Connection interrupted' };
@@ -28,6 +28,17 @@ test('only a drag starting on blank space can draw a selection box', () => {
   for (const control of ['button', 'input', '.thead', '.section-head', '.row', '.selection-bar']) {
     assert.equal(start(control), 'control');
   }
+});
+
+test('Space keeps its meaning on a control reached with Tab, but not on a clicked row', () => {
+  const inside = (...ancestors) => ({
+    closest: selectors => selectors.split(/,\s*/).find(selector => ancestors.includes(selector)) ?? null,
+  });
+  const checkbox = inside('button', '.tile', '[data-download-id]');
+  assert.equal(keepsSpace(checkbox, true), true);
+  assert.equal(keepsSpace(checkbox, false), false);
+  assert.equal(keepsSpace(inside('button', '.bar'), true), true);
+  assert.equal(keepsSpace(inside('.page'), true), false);
 });
 
 test('the row, menu, sheet and dispatcher agree on every primary action', () => {

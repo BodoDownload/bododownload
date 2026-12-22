@@ -66,6 +66,7 @@ fn main() {
             .flag("-fobjc-arc")
             .compile("bodo_tray");
         println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=CoreServices");
     }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
         println!("cargo:rerun-if-changed=mobile/ios/conditions.m");

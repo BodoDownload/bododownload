@@ -28,8 +28,17 @@ pub(super) struct View {
     pub(super) devices: Vec<DeviceInfo>,
     incoming: Vec<PairedPeer>,
     jobs: Vec<Job>,
-    enabled: bool,
+    // The saved choice. The receiver only runs on a local network.
+    receiving: bool,
+    running: bool,
+    problem: &'static str,
     folder: PathBuf,
+}
+
+impl View {
+    pub(super) fn has_failed(&self, peer: &str) -> bool {
+        self.jobs.iter().any(|job| job.failed_on(peer))
+    }
 }
 
 impl Network {
@@ -39,12 +48,15 @@ impl Network {
             Some(host) => host.peers()?,
             None => Host::saved_peers(&self.registry.directory().join("host"))?,
         };
+        let config = self.config()?;
         Ok(View {
             devices: self.registry.list()?,
             incoming,
             jobs: self.jobs.lock().await.clone(),
-            enabled: lock.is_some(),
-            folder: self.destination(&self.config()?),
+            receiving: config.enabled,
+            running: lock.is_some(),
+            problem: self.receive_problem(&config, lock.as_ref()),
+            folder: self.destination(&config),
         })
     }
 }
@@ -68,6 +80,7 @@ pub(super) async fn check_device(net: Arc<Network>, id: String) {
         return;
     }
     let address = current.address;
+    let answered = result.is_ok();
     let (available, problem) = match result {
         Ok(status) => (projection::units(status.available_bytes), ""),
         Err(bododownload_lan::LanError::Unauthorized) => {
@@ -75,10 +88,18 @@ pub(super) async fn check_device(net: Arc<Network>, id: String) {
         }
         Err(_) => (String::new(), "Not reachable now"),
     };
+    let peer = id.clone();
     let _ = net.ui.upgrade_in_event_loop(move |app| {
         let s = app.global::<Session>();
-        apply_status(&s, &id, address, &available, problem);
+        apply_status(&s, &peer, address, &available, problem);
     });
+    if answered && net.refresh_failed(&id).await.unwrap_or(false) {
+        if let Ok(view) = net.view().await {
+            let _ = net
+                .ui
+                .upgrade_in_event_loop(move |app| show(&app.global::<Session>(), view));
+        }
+    }
 }
 
 pub(super) fn apply_status(
@@ -120,7 +141,9 @@ pub(super) fn show(
         devices,
         incoming,
         jobs,
-        enabled,
+        receiving,
+        running,
+        problem,
         folder,
     }: View,
 ) {
@@ -132,7 +155,7 @@ pub(super) fn show(
             address: d.address.to_string().into(),
             outgoing: true,
             phone: phone(&d.name),
-            mutual: enabled
+            mutual: running
                 && incoming
                     .iter()
                     .any(|p| Some(&p.peer_id) == d.local.as_ref()),
@@ -160,7 +183,7 @@ pub(super) fn show(
                 name: peer.device_name.into(),
                 address: format!(
                     "{}{}",
-                    if enabled {
+                    if running {
                         "Sends here"
                     } else {
                         "Receiving off"
@@ -177,7 +200,8 @@ pub(super) fn show(
         }
     }
     publish_peers(s, peers);
-    s.set_receiving(enabled);
+    s.set_receiving(receiving);
+    s.set_receive_problem(problem.into());
     s.set_receive_folder(folder.to_string_lossy().as_ref().into());
     s.set_track_sent(jobs.iter().any(Job::pending));
     let sent: Vec<_> = jobs

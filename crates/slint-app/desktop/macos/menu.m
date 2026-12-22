@@ -6,6 +6,7 @@ extern void bodo_fill_menu(void);
 @interface BodoMenu : NSObject<NSMenuDelegate>
 @property(nonatomic,strong) NSStatusItem *status;
 @property(nonatomic,strong) NSMenuItem *speed, *remaining, *transfers, *pause;
+@property(nonatomic) NSAppleEventManagerSuspensionID quitting;
 @end
 
 static BodoMenu *owner;
@@ -32,6 +33,24 @@ static BodoMenu *owner;
 - (void)menuNeedsUpdate:(NSMenu *)menu { bodo_fill_menu(); }
 - (void)reopen:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
     bodo_action("open","");
+}
+// AppKit's own handler ends the process at once. Leave the event open until the
+// downloads are saved, so that logging out waits or learns that it was refused.
+- (void)quit:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    NSAppleEventManager *events = NSAppleEventManager.sharedAppleEventManager;
+    // The app is already quitting for an earlier event. Only the latest one gets the result.
+    if (self.quitting) [events resumeWithSuspensionID:self.quitting];
+    self.quitting = [events suspendCurrentAppleEvent];
+    bodo_action("system-quit","");
+}
+- (void)refuseQuit {
+    if (!self.quitting) return;
+    NSAppleEventManager *events = NSAppleEventManager.sharedAppleEventManager;
+    [[events replyAppleEventForSuspensionID:self.quitting]
+        setParamDescriptor:[NSAppleEventDescriptor descriptorWithInt32:userCanceledErr]
+        forKeyword:keyErrorNumber];
+    [events resumeWithSuspensionID:self.quitting];
+    self.quitting = NULL;
 }
 // Slint installs a new application menu on first window activation. Route
 // its Quit item through the same checkpoint path as the status menu.
@@ -74,12 +93,24 @@ static BodoMenu *owner;
     [self windowBecameKey:nil];
     [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(reopen:reply:)
         forEventClass:kCoreEventClass andEventID:kAEReopenApplication];
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:self andSelector:@selector(quit:reply:)
+        forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
 }
 @end
 
 void bodo_tray_install(const void *bytes, size_t length) {
     owner = [BodoMenu new];
     [owner install:[NSData dataWithBytes:bytes length:length]];
+}
+void bodo_quit_refused(void) { [owner refuseQuit]; }
+void bodo_quarantine(const char *path) {
+    @autoreleasepool {
+        NSURL *file = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+        [file setResourceValue:@{
+            (__bridge NSString *)kLSQuarantineAgentNameKey: @"BodoDownload",
+            (__bridge NSString *)kLSQuarantineTypeKey: (__bridge NSString *)kLSQuarantineTypeWebDownload,
+        } forKey:NSURLQuarantinePropertiesKey error:nil];
+    }
 }
 void bodo_tray_set(const char *speed, const char *remaining, bool active, bool canPause) {
     owner.speed.title = [NSString stringWithUTF8String:speed];

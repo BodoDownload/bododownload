@@ -231,8 +231,17 @@ mod macos {
                 .arg(&source)
                 .arg(stage.path().join(APP)))
         });
-        let eject = run(Command::new("/usr/sbin/diskutil").arg("eject").arg(&volume));
-        copy.and(eject)
+        // Another process can still be reading the volume. The copy no longer
+        // needs it, so a mounted image must not discard a complete one.
+        let eject = || run(Command::new("/usr/sbin/diskutil").arg("eject").arg(&volume));
+        let ejected = eject().or_else(|_| {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            eject()
+        });
+        if let Err(error) = ejected {
+            eprintln!("Cannot eject the Dev disk image: {error}");
+        }
+        copy
     }
 
     fn swap(first: &Path, second: &Path) -> io::Result<()> {

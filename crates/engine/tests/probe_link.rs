@@ -70,6 +70,14 @@ async fn resumability_requires_a_strong_validator_and_exactly_one_probe_byte() {
     assert_eq!(result.total_bytes, Some(50));
     assert!(result.resumable);
 
+    let (url, server) = serve_once(
+        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nContent-Disposition: attachment; filename=\"grün.pdf\"\r\n\r\n"
+            .as_bytes(),
+    )
+    .await;
+    assert_eq!(engine.probe_link(&url).await.unwrap().file_name, "grün.pdf");
+    server.await.unwrap();
+
     let (url, server) =
         serve_once(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/50\r\nContent-Length: 1\r\nETag: W/\"immutable\"\r\n\r\nx")
             .await;

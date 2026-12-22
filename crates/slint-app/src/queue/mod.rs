@@ -13,7 +13,7 @@ use crate::{
     Transfer,
 };
 use bododownload_engine::Engine;
-use removal::Removal;
+use removal::{Cleanup, Removal, Restart};
 use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 use std::{
     cell::RefCell,
@@ -44,10 +44,15 @@ struct Controller {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     file_drag: crate::desktop::file_drag::Source,
     pending: Removal,
-    restoring: Vec<String>,
+    cleanup: Cleanup,
+    restoring: Vec<Restart>,
     undo: Timer,
     toast: Timer,
     tick: Timer,
+    #[cfg(target_os = "android")]
+    service: bool,
+    #[cfg(target_os = "android")]
+    idle_since: Option<std::time::Instant>,
 }
 
 fn model<T: 'static + Clone>(values: Vec<T>) -> ModelRc<T> {
@@ -76,9 +81,14 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PreferenceS
         file_drag: crate::desktop::file_drag::Source::new(app),
         restoring: Vec::new(),
         pending: Removal::default(),
+        cleanup: Cleanup::default(),
         undo: Timer::default(),
         tick: Timer::default(),
         toast: Timer::default(),
+        #[cfg(target_os = "android")]
+        service: false,
+        #[cfg(target_os = "android")]
+        idle_since: None,
     }));
     controller.borrow_mut().sync(app, None);
     let weak = app.as_weak();
@@ -88,12 +98,9 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PreferenceS
             return true;
         };
         let mut ctrl = c.borrow_mut();
-        if let Err(e) = ctrl.commit_removal(&app) {
-            ctrl.sync(&app, Some(ActionId::Refresh));
-            ctrl.notify(&app, &e.to_string());
-            return false;
-        }
-        true
+        ctrl.commit_removal(&app);
+        ctrl.sync(&app, Some(ActionId::Refresh));
+        !ctrl.is_cleaning_up()
     });
     selection::connect(app, controller.clone());
     let weak = app.as_weak();

@@ -217,10 +217,18 @@ fn drag_box_selects_the_rows_it_touches() {
     let other = rows.iter().find(|(id, _)| id == "other-id").unwrap().1;
     assert_eq!(first[3], 72.);
     // From the margin above the first row down into the second: both, in list order.
-    let from_margin = [first[0] - 20., first[1] - 8., 60., other[1] + 10. - (first[1] - 8.)];
+    let from_margin = [
+        first[0] - 20.,
+        first[1] - 8.,
+        60.,
+        other[1] + 10. - (first[1] - 8.),
+    ];
     assert_eq!(marquee_hits(&rows, from_margin), ["keep-id", "other-id"]);
     // Inside the first row only.
-    assert_eq!(marquee_hits(&rows, [first[0] + 40., first[1] + 10., 30., 20.]), ["keep-id"]);
+    assert_eq!(
+        marquee_hits(&rows, [first[0] + 40., first[1] + 10., 30., 20.]),
+        ["keep-id"]
+    );
     // Beside the rows, never touching them.
     assert!(marquee_hits(&rows, [first[0] - 30., first[1], 20., 200.]).is_empty());
     // A row that scrolled away keeps its place in list coordinates.
@@ -244,7 +252,10 @@ fn drag_box_skips_rows_that_cannot_be_selected() {
         ..Ui::default()
     };
     let layout = draw(&mut c, 1200., 780., &q, None, &ui);
-    let ids: Vec<_> = row_rects(&layout, 0.).into_iter().map(|(id, _)| id).collect();
+    let ids: Vec<_> = row_rects(&layout, 0.)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
     assert_eq!(ids, ["keep-id"]);
 }
 

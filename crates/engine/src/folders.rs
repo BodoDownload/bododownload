@@ -107,6 +107,11 @@ pub(crate) fn valid_folder(name: &str) -> bool {
     !name.starts_with('.') && name.trim() == name && crate::valid_file_name(name)
 }
 
+/// Create or reuse a folder directly inside `root` and return its real path.
+pub fn own_folder(root: &Path, name: &str) -> Result<PathBuf> {
+    child(root, name)
+}
+
 // Only append a single, application-chosen component. A link inside
 // Downloads must never redirect an automatic write into another directory.
 pub(crate) fn child(root: &Path, component: &str) -> Result<PathBuf> {

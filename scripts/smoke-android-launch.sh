@@ -120,6 +120,25 @@ for key in BACK HOME; do
   [[ $observed == "$instance" ]] || fail "Reopening after $key lost the original activity."
 done
 
+# A new text or display size must not recreate the activity, which stops downloads.
+density="$(device shell wm density | awk 'NR == 1 { print $NF }' | tr -d '\r')"
+[[ $density =~ ^[0-9]+$ ]] || fail 'Android did not report its display density.'
+device logcat -b events -c
+device shell settings put system font_scale 1.3
+device shell wm density "$((density + 40))"
+sleep 5
+events="$(device logcat -b events -d)"
+observed="$(foreground_instance)" || observed=''
+device shell settings put system font_scale 1.0
+device shell wm density reset
+if awk -v package="$package" '
+  /wm_relaunch/ && index($0, package "/") { relaunched = 1 }
+  END { exit !relaunched }
+' <<< "$events"; then
+  fail 'A new text or display size recreated the BodoDownload activity.'
+fi
+[[ $observed == "$instance" ]] || fail 'A new text or display size closed BodoDownload.'
+
 crash_log="$(device logcat -b crash -d -t 300)"
 if awk -v package="$package" '
   index($0, "Process: " package ",") || index($0, ">>> " package " <<<") {

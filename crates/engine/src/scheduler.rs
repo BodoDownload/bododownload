@@ -84,17 +84,26 @@ impl Queue {
         for (id, run) in &self.running {
             // A native worker must yield to the engine when a newly enabled
             // restriction requires shared bandwidth or future policy checks.
-            if (blocked || (run.native && !self.settings.allows_native_worker()))
+            // The system waits for the network by itself, and stopping it would
+            // throw away everything it has received.
+            let yields = if run.native {
+                !self.settings.allows_native_worker()
+            } else {
+                blocked
+            };
+            if yields
+                && !run.arrived
                 && run.checking_digest.is_none()
                 && run.control.action() == 0
-                && self.index(id).is_ok_and(|index| {
-                    matches!(
-                        self.records()[index].download.state,
-                        DownloadState::Queued
-                            | DownloadState::Preparing
-                            | DownloadState::Downloading
-                    )
-                })
+                && (run.uses_network
+                    || self.index(id).is_ok_and(|index| {
+                        matches!(
+                            self.records()[index].download.state,
+                            DownloadState::Queued
+                                | DownloadState::Preparing
+                                | DownloadState::Downloading
+                        )
+                    }))
             {
                 run.control.request(Control::DEFER);
             }
@@ -250,6 +259,32 @@ impl Engine {
         self.queue().has_transfer_work()
     }
 
+    /// Transfers that run now, or go on by themselves after a retry delay or once
+    /// the network is back. Download hours, Wi-Fi and power can take a whole day.
+    pub fn has_continuing_work(&self) -> bool {
+        let queue = self.queue();
+        let expected = queue.conditions.map(|now| {
+            if now.online != Some(false) {
+                return now;
+            }
+            // Without any network, Wi-Fi is missing too and can return with it.
+            Conditions {
+                online: Some(true),
+                wifi: Some(true),
+                ..now
+            }
+        });
+        queue.active_run_count() > 0
+            || (!queue.settings.queue_held
+                && !queue.dispatch_suspended
+                && queue
+                    .settings
+                    .transfer_policy
+                    .waiting_reason(expected)
+                    .is_none()
+                && !queue.waiting_indices().is_empty())
+    }
+
     pub fn set_max_active(&self, count: usize) -> Result<Settings> {
         let settings = self.update_settings(|settings| settings.max_active = count)?;
         self.dispatch_if_running();
@@ -305,6 +340,10 @@ impl Engine {
 
     pub fn suspend_dispatch(&self) {
         self.queue().dispatch_suspended = true;
+    }
+
+    pub fn dispatch_suspended(&self) -> bool {
+        self.queue().dispatch_suspended
     }
 
     /// Limit new dispatches to a set of jobs for this session. The durable
@@ -408,6 +447,47 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn saved_progress_earns_a_fresh_set_of_retries() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::open(root.path().join("state")).unwrap();
+        let (id, _) = reserved(&engine, root.path(), "http://127.0.0.1:1/".into()).await;
+        let interrupt = |bytes: u64, resumable: bool| {
+            let control = Control::new();
+            let mut queue = engine.queue();
+            let index = queue.index(&id).unwrap();
+            queue.record_mut(index).validator = resumable.then(|| crate::model::Validator {
+                resource: "http://127.0.0.1:1/".into(),
+                etag: "\"v1\"".into(),
+                length: 1 << 40,
+            });
+            let mut run = crate::queue::Run::new(control.clone());
+            // Every attempt resumes a transfer that already has saved bytes.
+            run.reset_progress(&[crate::Segment {
+                start: 0,
+                end: 1 << 40,
+                written: 1 << 30,
+            }]);
+            run.report(None, bytes);
+            queue.running.insert(id.clone(), run);
+            drop(queue);
+            engine.finish_run(&id, &control, Err(Error::Network))
+        };
+        // A long transfer can be cut off many times. Each cut comes after new bytes were kept.
+        for _ in 0..10 {
+            assert!(interrupt(1 << 20, true));
+            assert_eq!(
+                engine.transfer_activity(&id).unwrap().retry_in_seconds,
+                Some(10)
+            );
+        }
+        // Neither silence nor bytes that have to be fetched again count as progress.
+        assert!(interrupt(0, true));
+        assert!(interrupt(1 << 20, false));
+        assert!(!interrupt(1 << 20, false));
+        assert_eq!(engine.download(&id).unwrap().state, DownloadState::Failed);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn manual_pause_invalidates_a_pending_timer_without_emitting_a_wakeup() {
         let root = tempfile::tempdir().unwrap();
         let engine = Engine::open(root.path().join("state")).unwrap();
@@ -423,6 +503,52 @@ mod tests {
         tokio::task::yield_now().await;
         assert!(!wake.has_changed().unwrap());
         assert_eq!(engine.download(&id).unwrap().state, DownloadState::Paused);
+    }
+
+    #[tokio::test]
+    async fn only_a_lost_network_counts_as_work_that_goes_on_by_itself() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::open(root.path().join("state")).unwrap();
+        let (id, control) = reserved(&engine, root.path(), "http://127.0.0.1:1/".into()).await;
+        assert!(engine.has_continuing_work());
+        let offline = Conditions {
+            online: Some(false),
+            wifi: Some(false),
+            ..Default::default()
+        };
+        engine.set_conditions(offline).unwrap();
+        assert!(engine.finish_run(&id, &control, Err(Error::Stopped)));
+        assert!(!engine.has_running_transfers() && !engine.has_transfer_work());
+        assert!(engine.has_continuing_work());
+
+        let policy = TransferPolicy {
+            wifi_only: true,
+            ..Default::default()
+        };
+        engine.set_transfer_policy(policy).unwrap();
+        assert!(engine.has_continuing_work());
+        let mobile_data = Conditions {
+            online: Some(true),
+            ..offline
+        };
+        engine.set_conditions(mobile_data).unwrap();
+        assert!(!engine.has_continuing_work());
+
+        engine.set_conditions(offline).unwrap();
+        let hours = TransferPolicy {
+            start_minute: Some(60),
+            end_minute: Some(120),
+            ..Default::default()
+        };
+        engine.set_transfer_policy(hours).unwrap();
+        assert!(!engine.has_continuing_work());
+
+        engine
+            .set_transfer_policy(TransferPolicy::default())
+            .unwrap();
+        assert!(engine.has_continuing_work());
+        engine.set_queue_held(true).unwrap();
+        assert!(!engine.has_continuing_work());
     }
 
     #[tokio::test]

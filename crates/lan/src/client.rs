@@ -40,7 +40,7 @@ pub async fn pair_with_return(
     back: Option<crate::IssuedInvite>,
     previous: Option<&PairedDevice>,
 ) -> Result<PairedDevice, LanError> {
-    let (return_invite, local_peer_id) = back.map(|back| (back.invite, back.peer_id)).unzip();
+    let (return_invite, accepted) = back.map(|back| (back.invite, back.accepted)).unzip();
     validate_token(&invite.token)?;
     // A new code can upgrade an existing link without changing who owns its
     // earlier submissions. Only authenticate to the exact same pinned receiver.
@@ -74,8 +74,8 @@ pub async fn pair_with_return(
         return Err(LanError::Protocol);
     }
     // Renewing just the outgoing direction doesn't revoke a saved incoming grant.
-    let local_peer_id = match local_peer_id {
-        Some(id) => response.paired_back.then_some(id),
+    let local_peer_id = match accepted {
+        Some(id) => id.get().filter(|_| response.paired_back).cloned(),
         None => previous
             .filter(|device| device.peer_id == response.peer_id)
             .and_then(|device| device.local_peer_id.clone()),

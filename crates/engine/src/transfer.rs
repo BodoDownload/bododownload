@@ -35,6 +35,10 @@ impl Engine {
             })?;
             queue.records()[index].clone()
         };
+        if record.stage_directory.is_none() {
+            // The partial file lives in that folder too.
+            self.restore_category(&record)?;
+        }
         if record.ready_to_publish {
             return self.publish(id, control).await;
         }
@@ -78,7 +82,11 @@ impl Engine {
             } => (Some(validator), has_stage, None),
             Body::Sequential(source) => (None, false, source),
         };
-        let resume = has_stage && validator == current.validator;
+        let resume = has_stage
+            && validator
+                .as_ref()
+                .zip(current.validator.as_ref())
+                .is_some_and(|(next, previous)| next.same_entity(previous));
         // A failed range request can fall back to a full body. A retry can
         // also switch back to ranges. Only merge checksums for the same
         // final URL and strong ETag, independently of partial-file reuse.
@@ -88,7 +96,7 @@ impl Engine {
                 current.sequential_source.as_ref(),
             );
             let next = model::ChecksumSource::key(validator.as_ref(), sequential_source.as_ref());
-            if previous.is_some() && previous == next {
+            if resume || (previous.is_some() && previous == next) {
                 digests.merge(&current.digests)?;
             }
         }
@@ -101,7 +109,12 @@ impl Engine {
             } else {
                 0
             };
-            let required = total.saturating_sub(written);
+            // Some drives reserve the whole file up front. Resuming keeps that space, and
+            // starting over releases it.
+            let saved = written.max(crate::store::allocated_stage(current));
+            let required = total
+                .saturating_sub(saved)
+                .saturating_add(self.inner.store.publishing_copy(total));
             if current.remote.is_none() && current.stage_directory.is_none() {
                 self.check_local_space(
                     &queue,
@@ -140,7 +153,17 @@ impl Engine {
     pub(super) fn finish_run(&self, id: &str, control: &Control, result: Result<()>) -> bool {
         let mut queue = self.queue();
         let index = queue.index(id).expect("active download exists");
-        queue.running.remove(id);
+        let run = queue.running.remove(id);
+        let record = &queue.records()[index];
+        // Interruptions hours apart must not add up to a failure. Only bytes that the next
+        // attempt can keep count, or a server that always cuts off would be retried forever.
+        if record.validator.is_some()
+            && run
+                .as_ref()
+                .is_some_and(|run| run.gained >= crate::WORTHWHILE)
+        {
+            queue.recovery.remove(id);
+        }
         let record = &queue.records()[index];
         let action = control.action();
         if record.download.state == DownloadState::Completed {
@@ -155,7 +178,12 @@ impl Engine {
         }
         let integrity_error = matches!(result, Err(Error::DigestMismatch | Error::InvalidDigest))
             .then_some(DownloadErrorCode::IntegrityFailure);
-        let invalidate = matches!(result, Err(Error::DigestMismatch))
+        // Without its file, a replaced link has no progress left to protect.
+        let lost = matches!(result, Err(Error::InvalidStage))
+            && std::fs::symlink_metadata(crate::store::stage_path(record))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+        let invalidate = lost
+            || matches!(result, Err(Error::DigestMismatch))
             || (!record.preserve_on_resume
                 && matches!(
                     result,
@@ -175,7 +203,13 @@ impl Engine {
             && error
                 .as_ref()
                 .is_some_and(|error| self.retry_later(&mut queue, id, error));
-        let order = (deferred || retrying).then(|| queue.next_queue_order());
+        let order = if deferred {
+            // Conditions stop every download at once. The ones that already started go on
+            // first, or a nightly schedule would start new files and never finish any.
+            Some(queue.deferred_order(id, run.map_or(0, |run| run.claim)))
+        } else {
+            retrying.then(|| queue.next_queue_order())
+        };
         let persisted = self.update(&mut queue, index, |record| {
             record.download.connections = 0;
             record.download.error_code = None;
@@ -213,6 +247,7 @@ impl Engine {
                         Error::HttpStatus(401 | 403 | 404 | 410)
                             | Error::RetryStatus(401 | 403 | 404 | 410, _)
                             | Error::ReplacementMismatch
+                            | Error::DifferentFile
                     )
                 ) && record.can_refresh_source()
                 {

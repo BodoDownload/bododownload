@@ -196,6 +196,13 @@ async fn paired_computer_fetches_only_the_gap_and_leaves_the_phone_paused() {
         computer.handoff_status(&serde_json::to_vec(&conflicting).unwrap(), &peer.peer_id),
         Err(bododownload_engine::Error::RemoteRequestConflict)
     ));
+    let mut other_file = original.clone();
+    other_file["entity"][0] = (original["entity"][0].as_u64().unwrap() ^ 1).into();
+    let other_file = serde_json::to_vec(&other_file).unwrap();
+    assert!(matches!(
+        computer.handoff_status(&other_file, &peer.peer_id),
+        Err(bododownload_engine::Error::RemoteRequestConflict)
+    ));
     let mut malformed = original;
     malformed["segments"][0]["written"] = u64::MAX.into();
     assert!(matches!(
@@ -224,4 +231,17 @@ async fn paired_computer_fetches_only_the_gap_and_leaves_the_phone_paused() {
     assert_eq!(after_completion.state, DownloadState::Completed);
     assert_eq!(computer.list().len(), 1);
     host.stop().await.unwrap();
+    drop(computer);
+
+    // The computer can finish from a newly signed address. The phone still gets its receipt.
+    let journal = dir.path().join("computer/queue.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
+    saved["downloads"][0]["validator"]["resource"] = "https://example.com/signed".into();
+    std::fs::write(&journal, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let computer =
+        Engine::open_organized(dir.path().join("computer"), &destination, false, None).unwrap();
+    let receipt = computer.handoff_status(metadata, &peer.peer_id).unwrap();
+    assert_eq!(receipt.unwrap().id, remote.id);
+    assert!(computer.handoff_status(&other_file, &peer.peer_id).is_err());
 }

@@ -72,6 +72,30 @@ fn linux_requires_the_exact_architecture_in_the_key_and_url() {
     assert!(release.available(&current, x64).is_none());
 }
 
+#[cfg(all(feature = "desktop-updater", any(windows, target_os = "macos")))]
+#[test]
+fn repeated_checks_recognize_a_staged_package_without_consuming_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let release = feed().parse(Some(PUBLIC_KEY)).unwrap();
+    let linux = target("linux", "aarch64").unwrap();
+    let artifact = release.available(&Version::new(1, 0, 0), linux).unwrap();
+    let staged = |version: &Version, artifact: &Artifact| {
+        is_pending(dir.path(), PUBLIC_KEY, version, artifact)
+    };
+    assert!(!staged(&release.version, artifact));
+    persist(dir.path(), &feed(), b"package").unwrap();
+    assert!(staged(&release.version, artifact));
+    // A newer release or a rebuilt package has to be downloaded.
+    assert!(!staged(&Version::new(1, 11, 0), artifact));
+    let rebuilt = Artifact {
+        url: artifact.url.clone(),
+        signature: "rebuilt".into(),
+    };
+    assert!(!staged(&release.version, &rebuilt));
+    assert!(take_pending(dir.path()).unwrap().is_some());
+    assert!(!staged(&release.version, artifact));
+}
+
 #[test]
 fn preview_and_build_metadata_never_trigger_updates() {
     for version in ["1.10.0-rc.1", "1.10.0+build.2"] {

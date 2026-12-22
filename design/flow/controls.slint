@@ -38,6 +38,9 @@ export component Action inherits Rectangle {
     in property <color> tint: Flow.t.ink;
     in property <color> base: transparent;
     in property <bool> hoverable: true;
+    in property <bool> focused: focus.has-focus && Flow.keyboard;
+    // An ink ring disappears on a filled button. Its ring goes inside, in the text color.
+    private property <bool> filled: base == Flow.t.chrome;
     callback clicked;
     accessible-role: button;
     accessible-label: label;
@@ -49,11 +52,16 @@ export component Action inherits Rectangle {
     background: !Flow.phone && hoverable && area.has-hover ? Flow.hover : base;
     border-radius: self.height / 2;
     border-color: Flow.t.ink;
-    border-width: focus.has-focus && Flow.keyboard ? Size.focus : 0;
+    border-width: focused && !filled ? Size.focus : 0;
     opacity: enabled ? 1 : 0.45;
     transform-scale: area.pressed && !Flow.reduced ? 0.95 : 1;
     animate transform-scale { duration: Flow.press; easing: Curves.ease-out; }
     animate background { duration: Flow.press; easing: ease; }
+    if focused && filled: Rectangle {
+        x: Size.focus; y: Size.focus;
+        width: parent.width - 2 * Size.focus; height: parent.height - 2 * Size.focus;
+        border-radius: self.height / 2; border-color: root.tint; border-width: Size.focus;
+    }
     if icon-size > 0px: Glyph {
         private property <length> start: max(Space.tight, (parent.width - self.width - text.preferred-width - Space.tight) / 2);
         x: root.caption == "" ? (parent.width - self.width) / 2 : root.trailing-icon ? parent.width - self.width - start : start;
@@ -212,6 +220,8 @@ export component InputRow inherits HorizontalLayout {
 export component Field inherits Rectangle {
     in-out property <string> value;
     in property <string> hint;
+    // What a screen reader calls the field. The hint can be an example value.
+    in property <string> label: hint;
     out property <bool> composing: edit.preedit-text != "";
     out property <bool> has-text: value != "" || composing;
     in property <bool> locked;
@@ -238,7 +248,7 @@ export component Field inherits Rectangle {
     edit := InputText {
         x: root.pad; width: max(0px, parent.width - root.pad - root.trailing);
         height: parent.height;
-        accessible-label: root.hint;
+        accessible-label: root.label;
         // URLs, paths and pairing codes must keep the characters typed.
         input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
         text <=> root.value;

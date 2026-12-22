@@ -48,7 +48,7 @@ pub fn acquire(state: &Path) -> io::Result<Option<fs::File>> {
     Ok(owner.then_some(lock))
 }
 
-fn drain(dir: &Path, inbox: &Inbox, app: &App) {
+fn drain(dir: &Path, inbox: &Inbox, app: Option<&App>) {
     let Ok(files) = dir.read_dir() else { return };
     for entry in files.flatten() {
         let path = entry.path();
@@ -69,14 +69,37 @@ fn drain(dir: &Path, inbox: &Inbox, app: &App) {
             inbox.receive(&["--browser-offer".into(), value]);
             continue;
         }
-        #[cfg(target_os = "macos")]
-        crate::macos::show(app);
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = app.show();
-            app.window().set_minimized(false);
+        if let Some(app) = app {
+            crate::lifecycle::show(app);
         }
     }
+}
+
+fn boxed(watcher: impl Watcher + 'static) -> Box<dyn Watcher> {
+    Box::new(watcher)
+}
+
+/// Tell the handler about launches from other processes. Linux can run out of file watches.
+/// The queue must still open then, so look at the folder every second instead.
+fn watch<H: notify::EventHandler + Clone>(
+    dir: &Path,
+    handler: H,
+    native: impl FnOnce(H) -> notify::Result<Box<dyn Watcher>>,
+) -> Option<Box<dyn Watcher>> {
+    let start = |watcher: notify::Result<Box<dyn Watcher>>| -> notify::Result<Box<dyn Watcher>> {
+        let mut watcher = watcher?;
+        watcher.watch(dir, notify::RecursiveMode::NonRecursive)?;
+        Ok(watcher)
+    };
+    let error = match start(native(handler.clone())) {
+        Ok(watcher) => return Some(watcher),
+        Err(error) => error,
+    };
+    eprintln!("Could not watch for browser downloads, checking every second: {error}");
+    let every = notify::Config::default().with_poll_interval(std::time::Duration::from_secs(1));
+    start(notify::PollWatcher::new(handler, every).map(boxed))
+        .inspect_err(|error| eprintln!("Could not check for browser downloads: {error}"))
+        .ok()
 }
 
 fn offers_done(app: &App, engine: &Engine, inbox: &Inbox) {
@@ -103,11 +126,13 @@ use crate::macos::notify as send_notification;
 
 #[cfg(not(target_os = "macos"))]
 fn send_notification(title: &str, body: &str) {
-    let _ = notify_rust::Notification::new()
-        .appname("BodoDownload")
-        .summary(title)
-        .body(body)
-        .show();
+    let mut notice = notify_rust::Notification::new();
+    notice.appname("BodoDownload").summary(title).body(body);
+    // The installer puts this ID on the Start menu shortcut. Without it, Windows shows the
+    // notice as one from PowerShell. A development build has no shortcut.
+    #[cfg(all(windows, feature = "production"))]
+    notice.app_id(env!("BODO_APP_ID"));
+    let _ = notice.show();
 }
 
 fn notifications(engine: Engine, inbox: Arc<Inbox>, app: &App) {
@@ -176,7 +201,7 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
     }
     let inbox = Arc::new(Inbox::default());
     let weak = app.as_weak();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+    let launched = move |event: notify::Result<notify::Event>| {
         if event.is_ok_and(|e| {
             matches!(
                 e.kind,
@@ -188,8 +213,10 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
                     .invoke_browser(crate::BrowserAction::Drain)
             });
         }
-    })?;
-    watcher.watch(&dir, notify::RecursiveMode::NonRecursive)?;
+    };
+    let watcher = watch(&dir, launched, |handler| {
+        notify::recommended_watcher(handler).map(boxed)
+    });
     notifications(engine.clone(), inbox.clone(), app);
     let s = app.global::<Session>();
     let weak = app.as_weak();
@@ -207,7 +234,7 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
             }
             crate::BrowserAction::Drain | crate::BrowserAction::Poll => {
                 if cmd == crate::BrowserAction::Drain {
-                    drain(&dir, &inbox, &app);
+                    drain(&dir, &inbox, Some(&app));
                 }
                 if !inbox.idle(false) && card.get().is_none() {
                     match offer::create(&app, engine.clone(), inbox.clone()) {
@@ -215,7 +242,7 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
                             let _ = card.set(window);
                         }
                         Err(e) => {
-                            inbox.close_window();
+                            inbox.decline_all(false);
                             s.invoke_act(crate::ActionId::Notify, e.to_string().into());
                         }
                     }
@@ -228,7 +255,9 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
                 }
             }
             crate::BrowserAction::Quit => {
-                inbox.close_window();
+                inbox.decline_all(true);
+                // Answer launches that arrived after the last look at the folder.
+                drain(&dir, &inbox, None);
                 s.invoke_stop_notifications();
             }
             _ => (),
@@ -246,4 +275,32 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
 
 pub fn offer_only() -> bool {
     std::env::args_os().any(|s| s == "--browser-offer")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn a_launch_still_arrives_when_the_system_cannot_watch_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (sender, events) = mpsc::channel();
+        let watcher = watch(
+            dir.path(),
+            move |event: notify::Result<notify::Event>| {
+                let _ = sender.send(event);
+            },
+            |_| Err(notify::Error::generic("No file watches are left")),
+        );
+        assert!(watcher.is_some());
+        let launch = dir.path().join("second.launch");
+        fs::write(&launch, "offer.json").unwrap();
+        events
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        drain(dir.path(), &Inbox::default(), None);
+        assert!(!launch.exists());
+    }
 }

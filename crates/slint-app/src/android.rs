@@ -16,6 +16,7 @@ struct Activity {
 thread_local! {
     static WINDOW:RefCell<Option<slint::Weak<App>>>=const{RefCell::new(None)};
     static ACTIVITY:RefCell<Option<Arc<Activity>>>=const{RefCell::new(None)};
+    static ENGINE:RefCell<Option<Engine>>=const{RefCell::new(None)};
 }
 impl Activity {
     fn current() -> Result<Self, Box<dyn std::error::Error>> {
@@ -177,11 +178,25 @@ pub(crate) fn open_file(
 pub(crate) fn remove(engine: &Engine, id: &str, delete: bool) -> bododownload_engine::Result<()> {
     let download = engine.download(id)?;
     if download.state != DownloadState::Completed || private_file(&download) {
-        return if delete {
-            engine.trash(id, platform::trash)
+        if delete {
+            engine.trash(id, platform::trash)?;
         } else {
-            engine.remove(id)
-        };
+            engine.remove(id)?;
+        }
+        // The app may have closed while it saved the copy in Downloads.
+        if let Some(activity) = ACTIVITY.with(|slot| slot.borrow().clone()) {
+            let _ = activity.storage(|env, obj| {
+                let id = env.new_string(id)?;
+                env.call_method(
+                    obj,
+                    "discardDownload",
+                    "(Ljava/lang/String;)V",
+                    &[(&id).into()],
+                )?;
+                Ok(())
+            });
+        }
+        return Ok(());
     }
     let activity = ACTIVITY
         .with(|slot| slot.borrow().clone())
@@ -336,6 +351,15 @@ pub fn motion() -> bool {
         .unwrap_or(false)
 }
 pub fn dispatch(cmd: &str, value: &str) {
+    // The queue also keeps the service while downloads wait to go on by themselves.
+    let waiting = cmd == "active"
+        && value == "yes"
+        && ENGINE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .is_some_and(|engine| !engine.has_running_transfers())
+        });
+    let value = if waiting { "waiting" } else { value };
     ACTIVITY.with(|cell| {
         if let Some(activity) = cell.borrow().as_ref() {
             activity.dispatch(cmd, value)
@@ -349,6 +373,7 @@ pub fn connect(
     let activity = Arc::new(Activity::current()?);
     WINDOW.with(|cell| cell.replace(Some(app.as_weak())));
     ACTIVITY.with(|cell| cell.replace(Some(activity.clone())));
+    ENGINE.with(|cell| cell.replace(Some(engine.clone())));
     activity.dispatch("attach", "");
     let mut events = engine.transfer_events();
     Ok(tokio::spawn(async move {
@@ -358,7 +383,7 @@ pub fn connect(
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => break,
             };
-            if !engine.has_running_transfers() {
+            if !engine.has_continuing_work() {
                 activity.dispatch("active", "no");
             }
             let cmd = match event.state {
@@ -378,6 +403,20 @@ pub fn connect(
     }))
 }
 pub fn disconnect() {
+    // Android can close the window at any time, for example to apply a new
+    // theme. Save which downloads go on when it opens again. The system waits
+    // for this thread, so give them only a moment to stop.
+    if let Some(engine) = ENGINE.with(|cell| cell.take()) {
+        engine.suspend_dispatch();
+        if engine.checkpoint_before_exit().is_ok() {
+            for _ in 0..20 {
+                if !engine.has_running_transfers() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    }
     ACTIVITY.with(|cell| cell.replace(None));
     WINDOW.with(|cell| cell.replace(None));
 }
@@ -416,10 +455,14 @@ pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event
             };
             let s = app.global::<Session>();
             match cmd.as_str() {
-                "share" if links::review::parse(&text).is_ok() => {
-                    s.set_shared_link(text.into());
-                    s.invoke_open_shared();
-                }
+                "share" => match links::review::shared(&text) {
+                    Ok(urls) => {
+                        let urls: Vec<_> = urls.iter().map(|url| url.as_str()).collect();
+                        s.set_shared_link(urls.join(" ").into());
+                        s.invoke_open_shared();
+                    }
+                    Err(error) => s.invoke_act(crate::ActionId::Notify, error.into()),
+                },
                 "scanned" => crate::network::scanned(&app, text),
                 "keyboard-dismissed" => app.invoke_focus_queue(),
                 "timeout" => s.invoke_act(crate::ActionId::SystemPause, "".into()),

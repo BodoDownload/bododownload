@@ -1,4 +1,5 @@
 import { Flow, Icons, Outlines, Space, Size, IconSize, TypeScale, Tracking, Weight, Face, Radius } from "flow.slint";
+import { Interaction } from "interaction.slint";
 import { Action, Label, Glyph, InputText } from "controls.slint";
 
 // Inline settings editors share the row height and selection styling.
@@ -117,6 +118,8 @@ export component NavigationRow inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> opens-sheet;
     in property <bool> expanded;
+    // A row inside a hidden parent must say so. Keys sent to a hidden row are lost.
+    in property <bool> shown: root.visible;
     callback clicked();
     // Several rows can open the same sheet. Restore focus only to its opener.
     private property <bool> owner;
@@ -128,9 +131,12 @@ export component NavigationRow inherits Rectangle {
     changed active => {
         if (!root.active && root.owner) {
             root.owner = false;
-            header.focus();
+            root.returns += 1;
         }
     }
+    // The app restores the focus in the same pass in case this row is gone. Take it after that.
+    private property <int> returns;
+    changed returns => { if (root.shown && !Interaction.owner-leaving) { header.focus(); } }
     if divider: Rectangle {
         x: name.x; y: 0; width: parent.width - self.x - root.inset;
         height: Size.line; background: Flow.line;
@@ -143,7 +149,7 @@ export component NavigationRow inherits Rectangle {
         enabled: root.enabled;
         opacity: 1;
         clicked => {
-            if (root.opens-sheet) { root.owner = true; }
+            if (root.opens-sheet) { root.owner = true; Interaction.sheet-has-owner = true; }
             root.clicked();
         }
     }

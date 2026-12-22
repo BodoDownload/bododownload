@@ -12,6 +12,9 @@ export global Interaction {
         root.keyed = true;
         root.key-press += 1;
     }
+    // The row that opened a sheet takes focus back when it closes, unless its panel closes too.
+    in-out property <bool> sheet-has-owner;
+    in-out property <bool> owner-leaving;
     in-out property <string> tooltip;
     in-out property <length> tip-x;
     in-out property <length> tip-y;

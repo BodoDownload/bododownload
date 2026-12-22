@@ -130,6 +130,21 @@ fn saved_organized_downloads_reject_a_redirected_category_before_connecting() {
 }
 
 #[test]
+fn a_rejected_link_leaves_none_of_its_batch_in_the_queue() {
+    let f = Fixture::new();
+    fs::write(f.root.path().join("Compressed"), b"a file, not a folder").unwrap();
+    let error = f.reject(&[
+        "download",
+        "--organize",
+        &f.url("manual.pdf"),
+        &f.url("package.zip"),
+    ]);
+    assert!(error.contains("folder"), "{error}");
+    assert!(f.run(&["list"]).is_empty());
+    assert_eq!(f.requests(), 0);
+}
+
+#[test]
 fn an_expected_digest_survives_reopening_and_is_checked_before_publication() {
     let f = Fixture::new();
     let url = f.url("source.txt");
@@ -200,6 +215,43 @@ fn a_second_process_can_control_a_live_owner_without_starting_a_second_writer() 
 }
 
 #[test]
+fn pausing_a_file_that_would_start_over_needs_consent() {
+    let f = Fixture::new();
+    let owner = f.start(&["download", &f.url("partial.bin")]);
+    let _socket = f.wait_for_request();
+    let id = loop {
+        let rows = f.run(&["list"]);
+        if rows[0]["bytesWritten"].as_u64().unwrap() > 0 {
+            break rows[0]["id"].as_str().unwrap().to_owned();
+        }
+    };
+    let error = f.reject(&["pause", &id]);
+    assert!(error.contains("--discard-progress"), "{error}");
+    let row = &f.run(&["status", &id])[0];
+    assert_eq!(row["state"], "downloading");
+    assert!(row["bytesWritten"].as_u64().unwrap() > 0);
+    f.run(&["pause", &id, "--discard-progress"]);
+    assert_eq!(owner.rows(1)[0]["state"], "paused");
+}
+
+#[test]
+fn commands_wait_for_each_other_and_ignore_a_marker_left_by_a_killed_owner() {
+    let f = Fixture::new();
+    f.run(&["list"]);
+    let marker = f.root.path().join("queue state/control/owner");
+    fs::write(&marker, "0194fdc2-fa2f-7cc0-81d3-ff1207436101").unwrap();
+    f.run(&["list"]);
+    assert!(!marker.exists());
+    let commands: Vec<_> = (0..10)
+        .map(|n| f.start(&["download", "--queue-only", &f.url(&format!("{n}.txt"))]))
+        .collect();
+    for command in commands {
+        command.rows(0);
+    }
+    assert_eq!(f.run(&["list"]).len(), 10);
+}
+
+#[test]
 fn another_terminal_can_resume_a_paused_file_and_cancel_the_foreground_transfer() {
     let f = Fixture::new();
     let pending = f.run(&[
@@ -255,6 +307,41 @@ fn ctrl_c_stops_a_running_transfer_without_canceling_the_file() {
     assert_eq!(rows[0]["state"], "paused");
     let id = rows[0]["id"].as_str().unwrap();
     assert_eq!(f.run(&["resume", id])[0]["state"], "completed");
+}
+
+#[test]
+fn a_rejected_batch_keeps_the_download_it_would_have_continued() {
+    let f = Fixture::new();
+    let url = f.url("missing.pdf");
+    fs::write(f.root.path().join("Compressed"), b"a file, not a folder").unwrap();
+    let before = f.start(&["download", "--organize", &url]).rows(1);
+    f.reject(&["download", "--organize", &url, &f.url("package.zip")]);
+    let after = f.run(&["list"]);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0]["id"], before[0]["id"]);
+    assert_eq!(after[0]["state"], "paused");
+}
+
+#[test]
+fn a_failed_or_moved_download_does_not_keep_its_name() {
+    let f = Fixture::new();
+    for requests in [1, 2] {
+        let rows = f
+            .start(&["download", &f.url("missing"), "-o", "out.txt"])
+            .rows(1);
+        assert_eq!(rows[0]["state"], "failed");
+        assert_eq!(f.requests(), requests);
+        // Running the command again retries the same download.
+        assert_eq!(f.run(&["list"]).len(), 1);
+    }
+    let url = f.url("new.txt");
+    for _ in 0..2 {
+        assert_eq!(f.run(&[&url])[0]["fileName"], "new.txt");
+        fs::remove_file(f.root.path().join("new.txt")).unwrap();
+    }
+    f.run(&["download", "--queue-only", &url, "-o", "later.txt"]);
+    let error = f.reject(&[&url, "-o", "later.txt"]);
+    assert!(error.contains("unfinished download"), "{error}");
 }
 
 #[test]

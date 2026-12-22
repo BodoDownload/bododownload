@@ -4,8 +4,8 @@ mod resume;
 pub(crate) mod tuning;
 mod writer;
 use response::{
-    check_encoding, check_full_body, network_error, parse_content_range, retryable, status_error,
-    strong_etag, wait_to_retry, ContentRange,
+    check_encoding, check_full_body, is_web_page, network_error, parse_content_range, retryable,
+    status_error, strong_etag, wait_to_retry, ContentRange,
 };
 pub(crate) use resume::{
     checkpoint_size, handoff_validator, has_reusable_stage, verify_replacement,
@@ -60,7 +60,7 @@ impl Peers {
         Self::with_gate(
             validator,
             sessions,
-            tuning::Gate::new(String::new(), crate::MAX_CONNECTIONS, 0, None),
+            tuning::Gate::new(String::new(), crate::MAX_CONNECTIONS, 0..0, None),
         )
     }
 
@@ -273,39 +273,84 @@ pub(crate) async fn run(engine: &Engine, previous: &Record, control: &Control) -
         if inspect_stage(&stage_path(previous)).await?.is_none() {
             match run_with_probe(engine, previous, control, &url, preview).await {
                 // Conditional requests still validate the entity. If the preview
-                // went stale, all writers have settled. Start again from scratch.
-                Err(Error::InvalidRange | Error::RangeIgnored | Error::UnsupportedEncoding)
-                    if !control.stop.is_cancelled() => {}
+                // went stale, all writers have settled. Probe the link again.
+                Err(
+                    Error::InvalidRange
+                    | Error::DifferentFile
+                    | Error::RangeIgnored
+                    | Error::UnsupportedEncoding,
+                ) if !control.stop.is_cancelled() => {}
                 result => return result,
             }
         }
     }
-    let probe = probe(engine, &url, &control.stop, previous.preserve_on_resume)
+    // The preview may have saved ranges by now. Another page must not replace them.
+    let mut record = engine.record(&previous.download.id)?;
+    loop {
+        let result = run_once(engine, &record, control, &url).await;
+        if !matches!(result, Err(Error::HttpStatus(401 | 403 | 404 | 410))) {
+            return result;
+        }
+        // The link can redirect to an address that expires before the file is complete. Ask
+        // the link for a new one as long as the last one was useful.
+        let current = engine.record(&previous.download.id)?;
+        let redirected = current
+            .validator
+            .as_ref()
+            .is_some_and(|validator| validator.resource != url.as_str());
+        if !redirected
+            || current.download.bytes_written < record.download.bytes_written + crate::WORTHWHILE
+        {
+            return result;
+        }
+        wait_to_retry(0, &Error::Network, &control.stop).await?;
+        record = current;
+    }
+}
+
+async fn run_once(engine: &Engine, previous: &Record, control: &Control, url: &Url) -> Result<()> {
+    let probe = probe(engine, url, &control.stop, previous.preserve_on_resume)
         .await
-        .map_err(|error| {
-            if previous.preserve_on_resume {
-                replacement_error(error)
-            } else {
-                error
-            }
+        .map_err(|error| match error {
+            error if previous.preserve_on_resume => replacement_error(error),
+            Error::UnsupportedEncoding if saved_entity(previous).is_some() => Error::DifferentFile,
+            error => error,
         })?;
-    let result = run_with_probe(engine, previous, control, &url, probe).await;
+    let result = run_with_probe(engine, previous, control, url, probe).await;
     if previous.preserve_on_resume {
         return result.map_err(replacement_error);
     }
-    if matches!(result, Err(Error::RangeIgnored)) {
+    let result = if matches!(result, Err(Error::RangeIgnored)) {
         // Every range writer has settled. Request a fresh body and reset the stage before writing it.
-        return transfer_sequential(
+        let current = engine.record(&previous.download.id)?;
+        transfer_sequential(
             engine,
             &previous.download.id,
-            &url,
+            url,
             &stage_path(previous),
             None,
+            saved_entity(&current),
             control,
         )
-        .await;
+        .await
+    } else {
+        result
+    };
+    // The saved bytes came without an encoding, so an encoded body is another page.
+    if matches!(result, Err(Error::UnsupportedEncoding))
+        && saved_entity(&engine.record(&previous.download.id)?).is_some()
+    {
+        return Err(Error::DifferentFile);
     }
     result
+}
+
+/// The file whose saved bytes a whole-body response would replace.
+fn saved_entity(record: &Record) -> Option<&Validator> {
+    record
+        .validator
+        .as_ref()
+        .filter(|_| record.download.bytes_written > 0)
 }
 
 async fn run_with_probe(
@@ -323,12 +368,26 @@ async fn run_with_probe(
             return Err(Error::ReplacementMismatch);
         }
         Probe::Sequential(response) => {
-            return transfer_sequential(engine, id, url, &stage, Some(*response), control).await;
+            let saved = saved_entity(previous);
+            return transfer_sequential(engine, id, url, &stage, Some(*response), saved, control)
+                .await;
         }
     };
+    // The probe keeps no headers. Look again before the first byte of a captured file.
+    if previous.download.bytes_written == 0 && previous.refuses_page(Some(validator.length)) {
+        let range = Some("bytes=0-0".into());
+        let first = get(engine, url, range, None, None, &control.stop).await?;
+        if first.response.status().is_success() && is_web_page(&first.response) {
+            return Err(Error::WebPage);
+        }
+    }
     let old_stage = inspect_stage(&stage).await?;
+    let same_entity = previous
+        .validator
+        .as_ref()
+        .is_some_and(|saved| saved.same_entity(&validator));
     let preserve = if previous.preserve_on_resume {
-        if previous.validator.as_ref() != Some(&validator) {
+        if !same_entity {
             return Err(Error::ReplacementMismatch);
         }
         let required = durable_stage_size(previous, validator.length)?;
@@ -339,7 +398,7 @@ async fn run_with_probe(
     } else {
         // A damaged journal can have the expected byte count but overlap
         // ranges or leave gaps. Validate the layout before trusting offsets.
-        previous.validator.as_ref() == Some(&validator)
+        same_entity
             && durable_stage_size(previous, validator.length).is_ok_and(|required| {
                 old_stage.is_some_and(|size| (required..=validator.length).contains(&size))
             })
@@ -387,6 +446,7 @@ async fn transfer_sequential(
     url: &Url,
     stage: &Path,
     mut first_response: Option<Limited>,
+    saved: Option<&Validator>,
     control: &Control,
 ) -> Result<()> {
     let mut attempt = 0;
@@ -398,6 +458,16 @@ async fn transfer_sequential(
                 None => get_sequential(engine, url, &control.stop).await?,
             };
             let length = response.response.content_length();
+            // A sign-in or captive portal page also answers 200. Never trade saved bytes for it.
+            if saved.is_some_and(|saved| {
+                length != Some(saved.length)
+                    && strong_etag(&response.response).as_ref() != Some(&saved.etag)
+            }) {
+                return Err(Error::DifferentFile);
+            }
+            if engine.record(id)?.refuses_page(length) && is_web_page(&response.response) {
+                return Err(Error::WebPage);
+            }
             let stage_exists = inspect_stage(stage).await?.is_some();
             // A full-body retry has no validated offsets. Record fresh progress before replacing it.
             let digests = Digests::from_headers(response.response.headers(), true)?;
@@ -562,6 +632,13 @@ async fn probe_once(
         }
         StatusCode::PARTIAL_CONTENT => {
             check_encoding(&response.response)?;
+            if !require_ranges && probe_total_bytes(&response.response)?.is_none() {
+                // Ranges need a known size. Request the whole body, as a browser does.
+                drop(response);
+                return get_sequential(engine, url, stop)
+                    .await
+                    .map(|response| Probe::Sequential(Box::new(response)));
+            }
             let range = parse_content_range(&response.response).ok_or(Error::InvalidRange)?;
             if range.start != 0 || range.end != 1 {
                 return Err(Error::InvalidRange);
@@ -697,7 +774,7 @@ async fn transfer_ranges(
             engine,
             &validator.resource,
             limit,
-            remaining,
+            record.download.bytes_written..validator.length,
             automatic && !restricted,
         )?;
         Ok::<_, Error>(Arc::new(Peers::with_gate(
@@ -793,6 +870,12 @@ async fn sync_ranges(
     .await
 }
 
+/// Split tails as soon as no range waits for a connection. Any later, and what is left of a slow
+/// range can be too short to split.
+fn tails_can_split(unfinished: usize, most: usize, width: usize) -> bool {
+    unfinished <= most.min(width)
+}
+
 async fn transfer_wave(
     engine: &Engine,
     record: &Record,
@@ -807,7 +890,7 @@ async fn transfer_wave(
     let skew_check = started + Duration::from_millis(400);
     let mut next_checkpoint = started + CHECKPOINT_INTERVAL;
     let mut next_sample = started + tuning::WINDOW;
-    let mut measure = true;
+    peers.gate.start_window(record.download.bytes_written);
     let mut workers = JoinSet::new();
     let mut request_stops = Vec::new();
     let wave_stop = stop.child_token();
@@ -869,8 +952,9 @@ async fn transfer_wave(
     let mut redistribute = false;
     let mut failure = None;
     while !workers.is_empty() {
-        let idle_workers =
-            workers.len() <= tail_check_workers && failure.is_none() && !wave_stop.is_cancelled();
+        let idle_workers = tails_can_split(workers.len(), tail_check_workers, peers.gate.width())
+            && failure.is_none()
+            && !wave_stop.is_cancelled();
         let result = tokio::select! {
             biased;
             result = workers.join_next() => result,
@@ -901,6 +985,10 @@ async fn transfer_wave(
                 } else if let Some(slow) = engine.outlying_range(&record.download.id)? {
                     if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
                         check_last = false;
+                        if width > 1 {
+                            // The new request must not return to the same slow connection.
+                            peers.retired.store(slow % width, Ordering::Relaxed);
+                        }
                         request.cancel();
                     }
                 }
@@ -927,14 +1015,12 @@ async fn transfer_wave(
                 }
                 continue;
             }
-            _ = tokio::time::sleep_until(next_sample), if measure && !wave_stop.is_cancelled() => {
+            _ = tokio::time::sleep_until(next_sample), if !wave_stop.is_cancelled() => {
                 let queue = engine.queue();
                 let run = &queue.running[&record.download.id];
-                let (again, retire) = peers.gate.sample(engine,
-                    run.received.saturating_sub(record.download.bytes_written),
+                let retire = peers.gate.sample(engine, run.received,
                     peers.validator.length.saturating_sub(run.received), peers.receiving(),
                     queue.settings.speed_limit_bytes_per_second.is_some());
-                measure = again;
                 // Only shed excess requests after a full, unthrottled trial.
                 // Their workers rejoin the gate at the last written offset.
                 if retire > 0 {
@@ -1019,6 +1105,7 @@ async fn transfer_range(
         freed.as_mut().enable();
         let ended = peers.ended();
         let written = progress.written;
+        let gained = engine.gained(progress.id);
         let result = receive_range(engine, &url, segment, stop, &file, progress, peers).await;
         if let Err(error) = &result {
             peers.fallback(error);
@@ -1028,18 +1115,37 @@ async fn transfer_range(
         // download settles at whatever the server allows. Some servers refuse with 429 or 503;
         // others leave the extra connection unanswered or drop it before sending a byte.
         let refused = match &result {
-            Err(error @ Error::RetryStatus(429 | 503, _)) => retryable(error),
-            Err(Error::Timeout | Error::Network) => progress.written == written,
+            Err(Error::RetryStatus(429 | 503, _)) => connection_capped(peers, ended, stop).await?,
+            Err(Error::Timeout | Error::Network) if !progress.accepted => {
+                connection_capped(peers, ended, stop).await?
+            }
+            // An accepted request that ends without a byte only looks like a cap while the
+            // other ranges move. Otherwise the server is in trouble, and the budget applies.
+            Err(Error::Timeout | Error::Network) if progress.written == written => {
+                engine.gained(progress.id) > gained
+            }
             _ => false,
         };
         if let Err(error) = &result {
-            if refused && connection_capped(peers, ended, stop).await? {
-                peers.gate.refused(engine, peers.receiving());
+            if refused {
+                peers.gate.refused(peers.receiving());
                 drop(slot);
-                if matches!(error, Error::RetryStatus(_, Some(_))) {
+                if let Error::RetryStatus(_, Some(delay)) = error {
                     // A free slot cannot shorten the server's explicit delay.
                     // Waiting for a slot still doesn't consume the retry budget.
-                    wait_to_retry(0, error, stop).await?;
+                    if retryable(error) {
+                        wait_to_retry(0, error, stop).await?;
+                    } else {
+                        // Too long to hold up the file once every other range has finished.
+                        let until = tokio::time::Instant::now() + *delay;
+                        while peers.receiving() > 0 && tokio::time::Instant::now() < until {
+                            tokio::select! {
+                                biased;
+                                _ = stop.cancelled() => return Err(Error::Stopped),
+                                _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                            }
+                        }
+                    }
                 } else if peers.receiving() > 0 {
                     tokio::select! {
                         biased;
@@ -1055,7 +1161,15 @@ async fn transfer_range(
         match result {
             // Another download got this connection; queue again from the last written byte.
             Err(Error::Yielded) => {}
-            Err(error) if retryable(&error) && attempt < RETRIES => {
+            Err(error) if retryable(&error) => {
+                // Some servers close every connection after a fixed size or time. Only count
+                // the requests that delivered little or nothing.
+                if progress.written - written >= crate::WORTHWHILE {
+                    attempt = 0;
+                }
+                if attempt == RETRIES {
+                    return Err(error);
+                }
                 wait_to_retry(attempt, &error, stop).await?;
                 attempt += 1;
             }
@@ -1095,7 +1209,9 @@ async fn receive_range(
         peers,
         segment: progress.segment.expect("range has a segment"),
     });
+    progress.accepted = false;
     let mut response = get_range(engine, url, &peers.validator, start, end, worker, stop).await?;
+    progress.accepted = true;
     let _receiving = Receiving::new(peers);
     progress
         .copy(
@@ -1130,10 +1246,10 @@ async fn get_range(
     match response.response.status() {
         StatusCode::PARTIAL_CONTENT => {}
         StatusCode::OK => {
-            check_full_body(&response.response)?;
             if response.response.url().as_str() != validator.resource {
-                return Err(Error::InvalidRange);
+                return Err(Error::DifferentFile);
             }
+            check_full_body(&response.response)?;
             if response.response.headers().contains_key(ETAG) {
                 if strong_etag(&response.response).as_deref() != Some(&validator.etag) {
                     return Err(Error::InvalidRange);
@@ -1141,6 +1257,12 @@ async fn get_range(
                 // The server ignored If-Range but confirmed the same entity.
                 // Preserve its claim for the subsequent whole-body request.
                 remember_digests(engine, worker, &response.response, true)?;
+            } else if response
+                .response
+                .content_length()
+                .is_some_and(|length| length != validator.length)
+            {
+                return Err(Error::DifferentFile);
             }
             return Err(Error::RangeIgnored);
         }

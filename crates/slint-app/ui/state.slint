@@ -47,7 +47,9 @@ export global Session {
     callback check-link(bool);
     // True when shutdown was accepted and checkpointing can proceed.
     callback request-quit() -> bool;
+    // Commit confirmed removals. False while some of them are still in progress.
     callback finish-removal() -> bool;
+    in-out property <bool> removal-failed;
     callback browser(BrowserAction);
     in-out property <bool> compact;
     in-out property <bool> more-options;
@@ -76,7 +78,7 @@ export global Session {
     in-out property <string> shared-link;
     pure callback several-links(string) -> bool;
     public function open-shared() {
-        if (!root.opened && root.setting == Setting.none && !root.busy && root.shared-link != "") {
+        if (!root.opened && root.setting == Setting.none && !root.busy && !root.release-modal && root.shared-link != "") {
             root.link = root.shared-link;
             root.shared-link = "";
             if (root.several-links(root.link)) { root.tab(false); root.quick-add(); }
@@ -93,13 +95,14 @@ export global Session {
     in-out property <[Peer]> targets;
     in-out property <[Sent]> sent;
     in-out property <bool> track-sent;
+    // The saved choice. Receiving can still wait for a network or its folder.
     in-out property <bool> receiving;
+    in-out property <string> receive-problem;
     in-out property <string> receive-folder;
     in-out property <bool> polling;
     in-out property <bool> network-busy;
     in-out property <bool> show-code;
     in-out property <bool> both-ways;
-    in-out property <bool> allow-copy;
     in-out property <string> invite;
     in-out property <image> qr;
     in-out property <int> expires;
@@ -107,6 +110,9 @@ export global Session {
     in-out property <string> target;
     in-out property <string> target-name;
     in-out property <string> request-id;
+    // The download being copied to a paired device. Only that download is locked.
+    in-out property <string> sending;
+    callback stop-sending();
     callback network(NetworkAction,string);
     callback new-id() -> string;
     callback copy(string);
@@ -168,7 +174,8 @@ export global Session {
     in-out property <string> filename;
     in-out property <string> checksum;
     in-out property <int> restart-count;
-    in-out property <bool> moving;
+    // The download whose partial file is moving to another folder.
+    in-out property <string> moving;
     in-out property <bool> can-relocate;
     in-out property <bool> can-handoff;
     in-out property <string> integrity;
@@ -231,6 +238,8 @@ export global Session {
     in-out property <bool> opened;
     in-out property <bool> delete-files;
     in-out property <int> deleting;
+    // Removing these running downloads discards their progress, even with Undo.
+    in-out property <int> undo-restarts;
 
     // Keep the anchor in list coordinates while the viewport scrolls.
     in-out property <length> row-origin;
@@ -345,6 +354,7 @@ export global Session {
         root.act(ActionId.tab, "");
     }
     public function options() {
+        if (root.release-modal) { return; }
         root.target = "";
         root.target-name = "";
         root.request-id = root.new-id();
@@ -358,6 +368,8 @@ export global Session {
         root.check-link(false);
     }
     public function quick-add() {
+        // The paste field can still hold the focus behind a form or prompt.
+        if (root.opened || root.release-modal) { return; }
         root.pending-action(PendingAction.add,"");
     }
     public function order(field: string) {

@@ -7,15 +7,19 @@ import { FileConnections } from "settings-controls.slint";
 // The editable folder is the base until the user chooses an exact path.
 export component DestinationField inherits Field {
     value <=> Session.destination;
-    hint: "Download folder";
+    hint: "Download folder"; label: Session.destination-label;
     edited => { Session.exact-folder = true; }
 }
 
 export component DestinationRow inherits FormRow {
     in property <bool> enabled: true;
     callback browse;
+    callback submitted;
     title: Session.destination-label;
-    DestinationField { min-width: 0px; horizontal-stretch: 1; }
+    DestinationField {
+        min-width: 0px; horizontal-stretch: 1;
+        submitted => { root.submitted(); }
+    }
     Action {
         width: 100px; height: Size.touch; enabled: root.enabled;
         icon: Icons.folder; base: Flow.fill; caption: "Browse";
@@ -61,7 +65,7 @@ export component DownloadOptions inherits VerticalLayout {
         Field {
             min-width: 0px; horizontal-stretch: 1;
             value <=> Session.filename;
-            hint: Session.preview-name == "" ? "File name" : Session.preview-name;
+            hint: Session.preview-name == "" ? "File name" : Session.preview-name; label: "File name";
             submitted => { root.submitted(); }
         }
     }
@@ -69,7 +73,7 @@ export component DownloadOptions inherits VerticalLayout {
         title: "SHA-256 (optional)";
         Field {
             min-width: 0px; horizontal-stretch: 1; value <=> Session.checksum;
-            hint: "Paste 64 hexadecimal digits";
+            hint: "Paste 64 hexadecimal digits"; label: "SHA-256";
             submitted => { root.submitted(); }
         }
     }

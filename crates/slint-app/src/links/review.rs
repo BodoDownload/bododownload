@@ -30,6 +30,13 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Url>, &'static str> {
     Ok(links)
 }
 
+/// Other apps can share a title or a message with the links. One bad link must not drop the rest.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn shared(text: &str) -> Result<Vec<Url>, &'static str> {
+    let links: Vec<_> = text.split_whitespace().filter(|word| valid(word)).collect();
+    parse(&links.join(" "))
+}
+
 fn candidate(url: &Url, existing: Option<&Download>, pending: bool) -> Candidate {
     let host = url.host_str().unwrap_or("Download");
     let name = url
@@ -59,6 +66,12 @@ fn action(existing: Option<&Download>) -> (&'static str, crate::ActionId) {
         Some(_) => ("Show existing download", crate::ActionId::Details),
         None => ("Show downloads", crate::ActionId::Tab),
     }
+}
+
+/// A download that was just removed comes back first, or the action would skip it.
+fn open_existing(s: &Session, cmd: crate::ActionId, id: &str) {
+    s.invoke_act(crate::ActionId::Undo, id.into());
+    s.invoke_act(cmd, id.into());
 }
 
 /// Return the single normalized URL only when it can be added immediately.
@@ -147,7 +160,7 @@ pub(crate) fn prepare(app: &App, engine: &Engine, form: bool) -> Option<Url> {
             s.set_link("".into());
             s.invoke_tab(false);
             if let Some(d) = existing.as_ref() {
-                s.invoke_act(cmd, d.id.as_str().into());
+                open_existing(&s, cmd, &d.id);
             }
         } else if event == crate::ReviewAction::Again && single {
             s.invoke_cancel_setting();
@@ -212,10 +225,10 @@ pub(crate) fn browser(main: &App, card: &App, engine: &Engine) -> bool {
         if event == crate::ReviewAction::Again {
             s.invoke_browser(crate::BrowserAction::Copy);
         } else if event == crate::ReviewAction::Existing {
+            // The last offer ends an app that has no visible window.
+            crate::lifecycle::show(&app);
             s.invoke_browser(crate::BrowserAction::Cancel);
-            let _ = app.show();
-            app.global::<Session>()
-                .invoke_act(cmd, d.id.as_str().into());
+            open_existing(&app.global::<Session>(), cmd, &d.id);
         }
     });
     s.set_setting(Setting::Duplicate);
@@ -225,6 +238,66 @@ pub(crate) fn browser(main: &App, card: &App, engine: &Engine) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_text_keeps_every_link_that_works() {
+        let text =
+            "Show https://example.org/Show%20[1080p].mkv\nhttps://foo_bar.example.com/a.zip \
+                    https://user@example.org/x";
+        let links: Vec<_> = shared(text).unwrap().iter().map(Url::to_string).collect();
+        assert_eq!(
+            links,
+            [
+                "https://example.org/Show%20[1080p].mkv",
+                "https://foo_bar.example.com/a.zip"
+            ]
+        );
+        assert!(shared("Only a title").is_err());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn existing_browser_download_shows_the_app_before_the_offer_closes() {
+        i_slint_backend_testing::init_no_event_loop();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::open(root.path().join("state")).unwrap();
+        engine.set_queue_held(true).unwrap();
+        let url = "https://example.invalid/a.zip";
+        let download = runtime
+            .block_on(engine.add(bododownload_engine::AddRequest {
+                url: url.into(),
+                directory: root.path().to_string_lossy().into_owned(),
+                file_name: None,
+                connections: None,
+            }))
+            .unwrap();
+        let (main, card) = (App::new().unwrap(), App::new().unwrap());
+        let events = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = events.clone();
+        let weak = main.as_weak();
+        let s = card.global::<Session>();
+        s.on_browser(move |_| {
+            let visible = weak.unwrap().window().is_visible();
+            log.borrow_mut()
+                .push(format!("closed, app shown: {visible}"));
+        });
+        let log = events.clone();
+        main.global::<Session>()
+            .on_act(move |cmd, id| log.borrow_mut().push(format!("{cmd:?} {id}")));
+        s.set_offer_url(url.into());
+        assert!(browser(&main, &card, &engine));
+        s.invoke_review(crate::ReviewAction::Existing, 0);
+        let id = download.id;
+        assert_eq!(
+            *events.borrow(),
+            [
+                "closed, app shown: true".to_string(),
+                format!("Undo {id}"),
+                format!("Details {id}")
+            ]
+        );
+    }
     #[test]
     fn batch_normalizes_identity_keeps_signed_queries_and_masks_secrets() {
         let urls=parse("https://EXAMPLE.com:443/a.zip?token=key#one\nhttps://example.com/a.zip?token=key#two\r\n   https://example.com/a.zip?token=other").unwrap();

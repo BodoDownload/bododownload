@@ -38,7 +38,8 @@ export function registerLinkMenu(chrome) {
       return;
     }
     const reply = await offerHost(chrome, file);
-    if (reply === 'unavailable') await flagProblem(chrome, tab);
+    // Chrome has no download of its own to continue with.
+    if (reply === 'unavailable' || reply === 'declined') await flagProblem(chrome, tab);
   });
 }
 

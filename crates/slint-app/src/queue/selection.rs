@@ -34,20 +34,29 @@ impl Controller {
             .iter()
             .position(|r| r.id == id)
             .ok_or("Download unavailable")?;
-        let start = self
+        let anchor = self
             .anchor
             .as_deref()
-            .and_then(|anchor| rows.iter().position(|r| r.id == anchor))
-            .unwrap_or(end);
+            .and_then(|anchor| rows.iter().position(|r| r.id == anchor));
+        let start = anchor.unwrap_or(end);
         self.view.selected.extend(
             rows[start.min(end)..=start.max(end)]
                 .iter()
                 .map(|r| r.id.to_string()),
         );
-        if self.anchor.is_none() {
+        // A removed or filtered row cannot start the next range either.
+        if anchor.is_none() {
             self.anchor = Some(id.to_owned());
         }
         Ok(())
+    }
+}
+
+/// A click does not move the focus. Without this, Space and Delete would go to the paste field
+/// and not to the selected downloads. The file in Details can also be selected.
+pub(super) fn focus_list(app: &App) {
+    if !crate::platform::MOBILE && !app.global::<Session>().get_opened() {
+        app.invoke_focus_queue();
     }
 }
 
@@ -59,6 +68,9 @@ pub(super) fn connect(app: &App, controller: Rc<RefCell<Controller>>) {
         let Some(app) = weak.upgrade() else { return };
         let mut ctrl = state.borrow_mut();
         ctrl.toggle_group(group);
+        if !app.global::<Flow>().get_keyboard() {
+            focus_list(&app);
+        }
         ctrl.sync(&app, Some(ActionId::Refresh));
     });
     let weak = app.as_weak();
@@ -67,6 +79,7 @@ pub(super) fn connect(app: &App, controller: Rc<RefCell<Controller>>) {
         let mut ctrl = controller.borrow_mut();
         let next = match event {
             SelectionPhase::Begin => {
+                focus_list(&app);
                 ctrl.drag_base = Some(ctrl.view.selected.clone());
                 return;
             }

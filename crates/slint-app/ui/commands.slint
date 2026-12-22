@@ -18,6 +18,7 @@ export component Commands inherits SheetLayer {
     changed showing => {
         if (root.showing) { root.displayed-title = root.title; root.current = 0; keys.focus(); }
     }
+    forward-focus: keys;
     popover: !Flow.phone; scrim: Flow.phone ? Paint.scrim : transparent;
     sheet-height: menu.height; dragging: grab.pressed;
     function choose(i: int) {

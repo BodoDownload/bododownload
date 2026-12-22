@@ -4,11 +4,20 @@ use crate::{DownloadState, Engine, Error, Result};
 use std::path::Path;
 
 impl Engine {
-    /// Remove an idle download from the queue and keep its files in place.
+    /// Remove an idle download from the queue and keep its finished file in place.
     pub fn remove(&self, id: &str) -> Result<()> {
         let mut queue = self.queue();
         let index = removable_index(&queue, id)?;
-        queue.remove(&self.inner.store, index)
+        let record = queue.records()[index].clone();
+        queue.remove(&self.inner.store, index)?;
+        // Nothing can find or resume an unfinished file without its record. Keep one that
+        // has all its bytes unless it is in private storage, where nobody could reach it.
+        if record.download.state != DownloadState::Completed
+            && (record.stage_directory.is_some() || !record.ready_to_publish)
+        {
+            let _ = crate::store::remove_stage(&record);
+        }
+        Ok(())
     }
 
     /// Move the managed file to the native Trash before removing the idle download.
@@ -111,6 +120,7 @@ mod tests {
             requested_connections: 1,
             connection_override: None,
             expected_length: None,
+            captured: false,
             expected_sha256: None,
             remote: None,
             validator: None,
@@ -151,6 +161,30 @@ mod tests {
         let engine = Engine::open(state).unwrap();
         assert_eq!(engine.list().len(), 1);
         assert_eq!(engine.list()[0].id, other.download.id);
+    }
+
+    #[test]
+    fn removal_deletes_a_partial_that_nothing_could_resume() {
+        let scratch = tempfile::tempdir().unwrap();
+        let state = scratch.path().join("state");
+        let mut partial = record(scratch.path(), DownloadState::Paused, "partial.bin");
+        partial.validator = Some(crate::model::Validator {
+            resource: partial.download.url.clone(),
+            etag: "\"v1\"".into(),
+            length: 12,
+        });
+        // Every byte arrived, but the file could not get its final name yet.
+        let mut whole = record(scratch.path(), DownloadState::Failed, "whole.bin");
+        whole.ready_to_publish = true;
+        for item in [&partial, &whole] {
+            fs::write(stage_path(item), b"saved bytes").unwrap();
+        }
+        let engine = open(&state, &[partial.clone(), whole.clone()]);
+        engine.remove(&partial.download.id).unwrap();
+        engine.remove(&whole.download.id).unwrap();
+        assert!(engine.list().is_empty());
+        assert!(!stage_path(&partial).exists());
+        assert_eq!(fs::read(stage_path(&whole)).unwrap(), b"saved bytes");
     }
 
     #[test]

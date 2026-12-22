@@ -9,6 +9,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+#[path = "difficult_servers/mod.rs"]
+mod difficult_servers;
 #[path = "replace_link/mod.rs"]
 mod replacement;
 
@@ -59,6 +61,8 @@ enum Timing {
         slow_range_finished: Arc<AtomicBool>,
     },
     StallRanges(Vec<(usize, usize)>),
+    /// Every range response ends after this many bytes, like a proxy that recycles connections.
+    CloseAfter(usize),
     HoldAfterPrefix(CancellationToken),
 }
 
@@ -244,6 +248,9 @@ impl Server {
             }
         }
         for (index, chunk) in self.data[start..end].chunks(64 * 1024).enumerate() {
+            if matches!(&self.timing, Timing::CloseAfter(limit) if index * 64 * 1024 >= *limit) {
+                return stream.shutdown().await;
+            }
             if let Timing::HoldAfterPrefix(release) = &self.timing {
                 if has_validator && index == 16 {
                     tokio::select! {
@@ -259,6 +266,7 @@ impl Server {
                 | Timing::BrokenSequential(_)
                 | Timing::IgnoreConditionalRanges(_)
                 | Timing::HoldAfterPrefix(_)
+                | Timing::CloseAfter(_)
                 | Timing::LateTail { .. }
                 | Timing::StallRanges(_) => Duration::ZERO,
                 Timing::EarlyRefresh {
@@ -443,6 +451,28 @@ async fn server_that_drops_extra_connections_still_completes_the_download() {
 
     assert_eq!(
         std::fs::read(destination.path().join(complete.file_name)).unwrap(),
+        *fixture.data
+    );
+}
+
+#[tokio::test]
+async fn a_server_that_keeps_closing_connections_still_completes_the_download() {
+    let fixture = fixture_with_timing(8 * MIB, true, Timing::CloseAfter(1280 * 1024)).await;
+    let dir = TempDir::new().unwrap();
+    let engine = Engine::open(dir.path().join("state")).unwrap();
+    let id = engine
+        .add(request(&fixture, dir.path(), 1))
+        .await
+        .unwrap()
+        .id;
+    let done = observe(&engine, &id, |d| {
+        matches!(d.state, DownloadState::Completed | DownloadState::Failed)
+    })
+    .await;
+    assert_eq!(done.state, DownloadState::Completed, "{:?}", done.error);
+    assert!(fixture.requests.lock().unwrap().len() > 5);
+    assert_eq!(
+        std::fs::read(dir.path().join("transfer.bin")).unwrap(),
         *fixture.data
     );
 }
@@ -1618,14 +1648,59 @@ async fn organized_downloads_keep_custom_destinations_and_existing_files() {
 }
 
 #[tokio::test]
+async fn a_category_folder_deleted_while_waiting_is_created_again() {
+    let server = fixture(65536, false, Duration::ZERO).await;
+    let queue = TempDir::new().unwrap();
+    let files = TempDir::new().unwrap();
+    let engine =
+        Engine::open_organized(queue.path().to_owned(), files.path(), false, None).unwrap();
+    engine.set_queue_held(true).unwrap();
+    let mut req = request(&server, files.path(), 1);
+    req.file_name = Some("guide.pdf".into());
+    let id = engine.add(req).await.unwrap().id;
+    std::fs::remove_dir(files.path().join("Documents")).unwrap();
+    engine.set_queue_held(false).unwrap();
+    observe(&engine, &id, |d| d.state == DownloadState::Completed).await;
+    assert_eq!(
+        std::fs::read(files.path().join("Documents/guide.pdf")).unwrap(),
+        *server.data
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_finished_file_gets_the_access_of_any_new_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode();
+    let dir = TempDir::new().unwrap();
+    let new = dir.path().join("new");
+    std::fs::write(&new, b"").unwrap();
+    for ranges in [false, true] {
+        let server = fixture(3 * MIB, ranges, Duration::from_millis(5)).await;
+        let state = TempDir::new().unwrap();
+        let engine = Engine::open(state.path().to_owned()).unwrap();
+        let mut req = request(&server, dir.path(), 2);
+        req.file_name = Some(format!("{ranges}.bin"));
+        let id = engine.add(req).await.unwrap().id;
+        observe(&engine, &id, |d| d.bytes_written > 0).await;
+        let stage = dir.path().join(format!(".bododownload-{id}.part"));
+        assert_eq!(mode(&stage) & 0o777, 0o600);
+        observe(&engine, &id, |d| d.state == DownloadState::Completed).await;
+        assert_eq!(mode(&engine.completed_file(&id).unwrap()), mode(&new));
+    }
+}
+
+#[tokio::test]
 async fn retry_publication_reuses_verified_private_stage_and_remembers_public_name() {
     let server = fixture(65536, false, Duration::ZERO).await;
     let queue = TempDir::new().unwrap();
     let files = TempDir::new().unwrap();
     let stages = queue.path().canonicalize().unwrap().join("downloads");
+    let name = format!("{} (1).png", "p".repeat(216));
     struct Provider {
         stages: std::path::PathBuf,
         bytes: Arc<Vec<u8>>,
+        name: String,
         fail: AtomicBool,
     }
     impl bododownload_engine::Publisher for Provider {
@@ -1637,7 +1712,8 @@ async fn retry_publication_reuses_verified_private_stage_and_remembers_public_na
                 return Err(std::io::Error::other("Storage unavailable"));
             }
             std::fs::copy(path, self.stages.parent().unwrap().join(&item.id))?;
-            Ok("photo (1).png".to_owned())
+            // The system numbers a name that already uses all of the app's length limit.
+            Ok(self.name.clone())
         }
 
         fn open(&self, id: &str) -> std::io::Result<std::fs::File> {
@@ -1647,6 +1723,7 @@ async fn retry_publication_reuses_verified_private_stage_and_remembers_public_na
     let publish = Arc::new(Provider {
         stages,
         bytes: server.data.clone(),
+        name: name.clone(),
         fail: AtomicBool::new(true),
     });
     let engine =
@@ -1659,7 +1736,7 @@ async fn retry_publication_reuses_verified_private_stage_and_remembers_public_na
     let requests = server.requests.lock().unwrap().len();
     engine.resume(&id).unwrap();
     let done = observe(&engine, &id, |d| d.state == DownloadState::Completed).await;
-    assert_eq!(done.file_name, "photo (1).png");
+    assert_eq!(done.file_name, name);
     assert_eq!(server.requests.lock().unwrap().len(), requests);
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut engine.open_completed(&id).unwrap(), &mut bytes).unwrap();
@@ -1772,7 +1849,14 @@ async fn relocation_preserves_validated_prefixes_and_manual_checksum_across_rest
     assert_eq!(std::fs::read(&output).unwrap(), b"unrelated file");
     assert!(source.path().join(&stage).exists());
     std::fs::remove_file(&output).unwrap();
+    // A move that was killed left its copy behind.
+    std::fs::write(
+        dest.path().join(format!(".bododownload-{id}.moving")),
+        b"old",
+    )
+    .unwrap();
     engine.relocate(&id, dest.path().into()).await.unwrap();
+    assert_eq!(std::fs::read_dir(dest.path()).unwrap().count(), 1);
     assert!(!source.path().join(&stage).exists());
     assert!(dest.path().join(&stage).exists());
     assert!(!output.exists());
@@ -1794,6 +1878,39 @@ async fn relocation_preserves_validated_prefixes_and_manual_checksum_across_rest
             segment.end as usize
         )));
     }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relocation_succeeds_when_the_old_partial_cannot_be_deleted() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = fixture(12 * MIB, true, Duration::from_millis(10)).await;
+    let queue = TempDir::new().unwrap();
+    let source = TempDir::new().unwrap();
+    let dest = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let id = engine
+        .add(request(&fixture, source.path(), 3))
+        .await
+        .unwrap()
+        .id;
+    observe(&engine, &id, |d| d.bytes_written > MIB as u64).await;
+    engine.pause_checked(&id, false).unwrap();
+    let paused = observe(&engine, &id, |d| d.state == DownloadState::Paused).await;
+    let mode = |mode| {
+        std::fs::set_permissions(source.path(), std::fs::Permissions::from_mode(mode)).unwrap()
+    };
+    mode(0o500);
+    let moved = engine.relocate(&id, dest.path().into()).await;
+    mode(0o700);
+    moved.unwrap();
+    assert_eq!(engine.download(&id).unwrap().segments, paused.segments);
+    engine.resume(&id).unwrap();
+    observe(&engine, &id, |d| d.state == DownloadState::Completed).await;
+    assert_eq!(
+        std::fs::read(dest.path().join("transfer.bin")).unwrap(),
+        *fixture.data
+    );
 }
 
 #[tokio::test]

@@ -217,11 +217,12 @@ async fn publish_copy(
     output.flush().await?;
     output.sync_all().await?;
     drop(output);
-    staging.persist_noclobber(destination).map_err(|error| {
-        if error.error.kind() == io::ErrorKind::AlreadyExists {
+    bododownload_engine::share_finished(&staging);
+    bododownload_engine::publish_new(&staging, destination).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
             LanError::Engine(EngineError::NameCollision)
         } else {
-            LanError::Io(error.error)
+            LanError::Io(error)
         }
     })?;
     Ok(())

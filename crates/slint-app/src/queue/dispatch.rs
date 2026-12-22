@@ -3,14 +3,14 @@ use super::{actions, model, presentation, selection, Controller, PauseRequest, R
 use crate::{platform, projection, ActionId, App, Flow, PanelId, Session};
 use bododownload_engine::{Engine, Error, QueueEdge, QueueMove};
 use slint::{ComponentHandle, Model};
+use std::collections::HashSet;
 
 impl Controller {
     pub(super) fn dispatch(&mut self, app: &App, cmd: ActionId, id: &str) -> Result<()> {
         let s = app.global::<Session>();
         // An outgoing delegate or open menu can outlive the row. Do not
-        // act on a hidden transfer during the undo interval.
-        if !self.pending.ids.is_empty() && self.pending.ids.contains(id) && cmd != ActionId::Notify
-        {
+        // act on a hidden transfer during the undo interval or its removal.
+        if self.is_hidden(id) && !matches!(cmd, ActionId::Notify | ActionId::Undo) {
             return Ok(());
         }
         if matches!(
@@ -41,9 +41,17 @@ impl Controller {
             ActionId::Toggle => {
                 self.anchor = Some(id.to_owned());
                 selection::toggle(&mut self.view.selected, vec![id.to_string()]);
+                selection::focus_list(app);
             }
-            ActionId::Range => self.select_range(id)?,
+            ActionId::Range => {
+                self.select_range(id)?;
+                selection::focus_list(app);
+            }
             ActionId::SelectAll => {
+                // Keep the focus on a button that was pressed with the keyboard.
+                if !app.global::<Flow>().get_keyboard() {
+                    selection::focus_list(app);
+                }
                 self.view.selected = self.rows.iter().map(|row| row.id.to_string()).collect();
             }
             ActionId::Menu => {
@@ -141,7 +149,7 @@ impl Controller {
                     ActionId::PauseAll,
                     &self.engine.list(),
                     &self.view.selected,
-                    &self.pending.ids,
+                    &self.locked(&s),
                 ) {
                     match self.engine.pause(target) {
                         Ok(_) | Err(Error::InvalidState(_)) => (),
@@ -149,14 +157,10 @@ impl Controller {
                     }
                 }
             }
-            ActionId::Relocate => {
+            ActionId::Relocate =>
+            {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                if s.get_opened()
-                    && s.get_panel() == PanelId::Details
-                    && s.get_detail().id == id
-                    && !s.get_moving()
-                    && actions::can_relocate(self.engine.transfer_activity(id)?)
-                {
+                if super::files::can_relocate(&s, &self.engine, id) {
                     self.relocate(app, id)?;
                 }
             }
@@ -186,14 +190,24 @@ impl Controller {
             | ActionId::ResumeSelected
             | ActionId::ToggleBulk => {
                 let items = self.engine.list();
+                let locked = self.locked(&s);
                 let mut pausing = vec![];
-                for (action, target) in
-                    actions::targets(cmd, &items, &self.view.selected, &self.pending.ids)
+                let mut resumed = false;
+                let mut failed = HashSet::new();
+                let mut failure = None;
+                for (action, target) in actions::targets(cmd, &items, &self.view.selected, &locked)
                 {
                     if action == ActionId::Pause {
                         pausing.push(target.to_owned());
-                    } else {
-                        execute(&self.engine, action, target)?;
+                        continue;
+                    }
+                    match self.engine.resume(target) {
+                        Ok(_) => resumed = true,
+                        Err(Error::InvalidState(_)) => (),
+                        Err(error) => {
+                            failed.insert(target.to_owned());
+                            failure = Some(error);
+                        }
                     }
                 }
                 if !pausing.is_empty() {
@@ -205,22 +219,22 @@ impl Controller {
                             ..Default::default()
                         },
                     )?;
-                } else {
-                    self.view.selected.clear();
+                } else if resumed {
+                    // Keep the others selected for another try.
+                    self.view.selected.retain(|id| failed.contains(id));
+                }
+                if let Some(error) = failure {
+                    return Err(error.into());
                 }
             }
-            ActionId::Delete => {
-                if !s.get_moving() {
-                    self.request_removal(app, Some(id))?;
-                }
-            }
+            ActionId::Delete => self.request_removal(app, Some(id))?,
             ActionId::DeleteSelected => self.request_removal(app, None)?,
             ActionId::Confirm => {
                 self.preferences.save(app)?;
                 self.remove_later(app)?;
             }
-            ActionId::Commit => self.commit_removal(app)?,
-            ActionId::Undo => self.undo_removal(app),
+            ActionId::Commit => self.commit_removal(app),
+            ActionId::Undo => self.undo_removal(app, id),
             ActionId::Open | ActionId::Reveal => self.open_file(app, cmd, id)?,
             ActionId::DragFile => {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -229,7 +243,7 @@ impl Controller {
                         id,
                         self.rows.iter(),
                         &self.view.selected,
-                        &self.pending.ids,
+                        &self.locked(&s),
                     );
                     if !ids.is_empty() && s.get_file_drag_id() == id {
                         self.file_drag.begin(app, self.engine.clone(), id, ids)?;
@@ -238,7 +252,7 @@ impl Controller {
             }
             ActionId::Browse => {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                super::files::browse(&s)?;
+                super::files::browse(app)?;
             }
             ActionId::Notify => self.notify(app, id),
             ActionId::None => (),
@@ -249,7 +263,7 @@ impl Controller {
     fn request_pause(&mut self, app: &App, mut request: PauseRequest) -> Result<()> {
         let s = app.global::<Session>();
         request.targets.retain(|id| {
-            !self.pending.ids.contains(id)
+            !self.is_hidden(id)
                 && self
                     .engine
                     .download(id)
@@ -257,7 +271,7 @@ impl Controller {
         });
         // A queued item can have received its first bytes while the dialog was open.
         // Consent only covers the transfers counted by that dialog.
-        let mut risk: std::collections::HashSet<_> = request
+        let mut risk: HashSet<_> = request
             .targets
             .iter()
             .filter(|id| {

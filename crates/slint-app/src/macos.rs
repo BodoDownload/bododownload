@@ -17,6 +17,7 @@ unsafe extern "C" {
     fn bodo_tray_row(title: *const c_char, id: *const c_char, enabled: bool);
     fn bodo_app_front();
     fn bodo_notify(title: *const c_char, body: *const c_char);
+    fn bodo_quit_refused();
 }
 
 pub fn notify(title: &str, body: &str) {
@@ -38,6 +39,11 @@ pub fn connect(app: &App, engine: Engine) {
             bodo_tray_install(icon.as_ptr(), icon.len());
         }
     });
+}
+
+/// Tell the Dock or a logout that the app stays open. Does nothing if neither asked.
+pub fn quit_refused() {
+    unsafe { bodo_quit_refused() };
 }
 
 pub fn show(app: &App) {
@@ -84,6 +90,13 @@ unsafe extern "C" fn bodo_action(command: *const c_char, argument: *const c_char
             }
             "quit" => {
                 s.invoke_request_quit();
+            }
+            // The Dock, or macOS when the user logs out. Show what still needs an answer.
+            "system-quit" => {
+                if !s.invoke_request_quit() {
+                    quit_refused();
+                    show(&app);
+                }
             }
             "pause" => s.invoke_act(crate::ActionId::Pause, arg.into()),
             "pause-all" => s.invoke_act(crate::ActionId::PauseAll, arg.into()),

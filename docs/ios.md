@@ -4,9 +4,9 @@ The iOS and iPadOS apps use the shared Slint interface and Rust queue. New local
 
 ## Background transfers
 
-BodoDownload uses one background URLSession per app and one system stream per eligible file. The link preview marks system transfers as **Restarts if paused**. After bytes arrive, the app asks before a manual pause cancels the system request. Resuming that download starts a fresh request. Previously saved byte ranges, replacement links, incoming paired downloads, plain HTTP and downloads with a speed limit, schedule, charging or Wi-Fi restriction use the Rust HTTP worker. Keep the app open for those transfers. Changing these restrictions during a system transfer returns the file to the queue.
+BodoDownload uses one background URLSession per app and one system stream per eligible file. The link preview marks system transfers as **Restarts if paused**. After bytes arrive, the app asks before a manual pause cancels the system request. Resuming that download starts a fresh request. Previously saved byte ranges, replacement links, links with characters that iOS would rewrite, incoming paired downloads, plain HTTP and downloads with a speed limit, schedule, charging or Wi-Fi restriction use the Rust HTTP worker. Keep the app open for those transfers. Changing these restrictions during a system transfer returns the file to the queue.
 
-While the app is active, a transfer that stops making progress for 25 seconds enters the engine’s normal network recovery flow. Switching away suspends this deadline. Returning to the app starts a fresh interval.
+While the app is active, a transfer that stops making progress for 25 seconds enters the engine’s normal network recovery flow. A shorter loss of the network keeps the system request and what it has received. Switching away suspends this deadline. Returning to the app starts a fresh interval.
 
 On launch the app reconnects to tasks by queue ID and original URL. It cancels unrelated tasks and honors a saved pause. If an interrupted delivery left a missing body or broken receipt, the app discards the incomplete delivery and requests the file again. The session moves completed bodies and response metadata into private storage before returning control to iOS. The engine checks the response, expected size and supported server checksums before publishing to Files.
 

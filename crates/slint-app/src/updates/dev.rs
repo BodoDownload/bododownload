@@ -27,14 +27,26 @@ const ATTEMPT: &str = "dev-update-attempt";
 
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn finish(state: &std::path::Path) -> std::io::Result<()> {
-    use std::io::Write;
-    if let Some(pending) = INSTALL.take() {
-        let mut file = tempfile::NamedTempFile::new_in(state)?;
-        write!(file, "{}", pending.build)?;
-        file.persist(state.join(ATTEMPT))?;
-        super::desktop_dev::install(pending.staged.verified_path()?, pending.restart)?;
+    let Some(pending) = INSTALL.take() else {
+        return Ok(());
+    };
+    let result = attempt(state, &pending);
+    // Restart now has to bring back the old build when the new one cannot be
+    // installed. An ordinary Quit stays closed.
+    #[cfg(any(desktop_updater, test))]
+    if result.is_err() && pending.restart {
+        crate::RESTART.set(true);
     }
-    Ok(())
+    result
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn attempt(state: &std::path::Path, pending: &Pending) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = tempfile::NamedTempFile::new_in(state)?;
+    write!(file, "{}", pending.build)?;
+    file.persist(state.join(ATTEMPT))?;
+    super::desktop_dev::install(pending.staged.verified_path()?, pending.restart)
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -153,7 +165,7 @@ pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
                     } else {
                         Ok(None)
                     };
-                    super::checked(&app, queue, result, request);
+                    super::checked(&app, queue, result, false, request);
                     if retry_install {
                         app.global::<Session>()
                             .set_update_title("Update failed".into());
@@ -327,6 +339,24 @@ mod tests {
             std::fs::write(&path, marker).unwrap();
             assert_eq!(install_failed(dir.path(), 123), failed);
             assert!(!path.exists());
+        }
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn a_failed_install_reopens_the_app_only_after_restart_now() {
+        let dir = tempfile::tempdir().unwrap();
+        for restart in [false, true] {
+            INSTALL.set(Some(Pending {
+                staged: Staged {
+                    path: dir.path().join("missing"),
+                    digest: [0; 32],
+                },
+                build: 123,
+                restart,
+            }));
+            assert!(finish(dir.path()).is_err());
+            assert_eq!(crate::RESTART.take(), restart);
         }
     }
 

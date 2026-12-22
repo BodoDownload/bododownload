@@ -36,7 +36,7 @@ pub fn update_directory() -> Option<std::path::PathBuf> {
 mod staging {
     use super::*;
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    use bododownload_update_policy::{fetch, persist, Artifact, Feed, PACKAGE_LIMIT};
+    use bododownload_update_policy::{fetch, is_pending, persist, Artifact, Feed, PACKAGE_LIMIT};
     use minisign_verify::{PublicKey, Signature};
     use std::fs;
 
@@ -52,6 +52,9 @@ mod staging {
             || fs::read_to_string(dir.join("attempted")).is_ok_and(|v| v == version.to_string())
         {
             return Ok(false);
+        }
+        if is_pending(&dir, key, version, artifact) {
+            return Ok(true);
         }
         let public = PublicKey::decode(&String::from_utf8(STANDARD.decode(key.trim())?)?)?;
         let signature = Signature::decode(&String::from_utf8(
@@ -170,20 +173,29 @@ pub fn connect(app: &App, engine: Engine, _state: &std::path::Path) {
     // One worker serializes automatic and explicit checks. A manual request
     // wakes the existing timer instead of racing a second staging operation.
     tokio::spawn(async move {
+        // Keep checking after staging. A newer release can replace the staged
+        // package, and a new minimum version must still reach a long session.
+        let mut staged = false;
         loop {
             let result = check(store.clone(), can_install).await;
-            let staged = matches!(&result, Ok(Some(offer)) if offer.action == Action::Restart);
+            staged |= matches!(&result, Ok(Some(offer)) if offer.action == Action::Restart);
             let engine = engine.clone();
             let request = manual.clone();
             if weak
-                .upgrade_in_event_loop(move |app| checked(&app, engine, result, request))
+                .upgrade_in_event_loop(move |app| checked(&app, engine, result, staged, request))
                 .is_err()
-                || staged
             {
                 break;
             }
             let _ = tokio::time::timeout(Duration::from_secs(6 * 3600), manual.notified()).await;
-            if weak.upgrade_in_event_loop(|app| checking(&app)).is_err() {
+            if weak
+                .upgrade_in_event_loop(move |app| {
+                    if !staged {
+                        checking(&app);
+                    }
+                })
+                .is_err()
+            {
                 break;
             }
         }
@@ -197,14 +209,25 @@ fn checking(app: &App) {
     s.set_update_status("Checking…".into());
 }
 
-fn checked(app: &App, engine: Engine, result: Result<Option<Offer>>, manual: Arc<Notify>) {
+fn checked(
+    app: &App,
+    engine: Engine,
+    result: Result<Option<Offer>>,
+    staged: bool,
+    manual: Arc<Notify>,
+) {
     let s = app.global::<Session>();
     let mut link = None;
-    let mut staged = false;
+    let mut restart = false;
+    // A corrected feed lifts the requirement. A failed check says nothing
+    // about it, so an open prompt stays.
+    if matches!(&result, Ok(offer) if !offer.as_ref().is_some_and(|offer| offer.required)) {
+        s.set_release_required(false);
+    }
     let status = match result {
         Ok(Some(offer)) => {
-            staged = offer.action == Action::Restart;
-            if !staged {
+            restart = offer.action == Action::Restart;
+            if !restart {
                 link = Some(offer.url.clone());
             }
             let status = match offer.action {
@@ -225,8 +248,12 @@ fn checked(app: &App, engine: Engine, result: Result<Option<Offer>>, manual: Arc
             "Try again"
         }
     };
+    // The package staged by an earlier check still installs at the next launch.
+    if staged && !restart {
+        return;
+    }
     s.set_update_status(status.into());
-    s.set_update_locked(staged);
+    s.set_update_locked(restart);
     let weak = app.as_weak();
     s.on_check_updates(move || {
         let Some(app) = weak.upgrade() else { return };
@@ -268,13 +295,18 @@ fn required_prompt(app: &App, engine: Engine, offer: Offer) {
         let Some(app) = weak.upgrade() else { return };
         let s = app.global::<Session>();
         if offer.action == Action::Restart {
-            if engine.has_running_transfers() || s.get_busy() || s.get_accepting() {
+            if engine.has_running_transfers()
+                || s.get_busy()
+                || s.get_accepting()
+                || !s.get_sending().is_empty()
+                || !s.get_moving().is_empty()
+            {
                 return;
             }
-            #[cfg(desktop_updater)]
-            if std::env::current_exe().is_ok() {
+            // A refused quit must not turn a later ordinary Quit into a restart.
+            #[cfg(any(desktop_updater, test))]
+            if std::env::current_exe().is_ok() && s.invoke_request_quit() {
                 crate::RESTART.set(true);
-                s.invoke_request_quit();
             }
         } else if open(&offer.url).is_err() {
             s.set_release_error("Couldn’t open the update. Please try again.".into());
@@ -303,7 +335,7 @@ mod tests {
         let app = App::new().unwrap();
         let s = app.global::<Session>();
         let manual = Arc::new(Notify::new());
-        let show = |result| checked(&app, engine.clone(), result, manual.clone());
+        let show = |result| checked(&app, engine.clone(), result, false, manual.clone());
         show(Err("offline".into()));
         assert_eq!(s.get_update_status(), "Try again");
         s.invoke_check_updates();
@@ -327,5 +359,65 @@ mod tests {
         assert_eq!(s.get_release_action(), "Restart now");
         assert!(s.get_release_required());
         assert_eq!(s.get_release_version(), "2.0.0");
+    }
+
+    #[test]
+    fn only_a_successful_check_can_lift_a_required_update() {
+        i_slint_backend_testing::init_no_event_loop();
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path().join("queue")).unwrap();
+        let app = App::new().unwrap();
+        let s = app.global::<Session>();
+        let manual = Arc::new(Notify::new());
+        let show = |result| checked(&app, engine.clone(), result, false, manual.clone());
+        for lifted in [offer(Action::Download, false), Ok(None)] {
+            show(offer(Action::Download, true));
+            assert!(s.get_release_modal());
+            show(Err("offline".into()));
+            assert!(s.get_release_modal());
+            show(lifted);
+            assert!(!s.get_release_modal());
+        }
+    }
+
+    #[test]
+    fn a_staged_update_stays_ready_while_checks_continue() {
+        i_slint_backend_testing::init_no_event_loop();
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path().join("queue")).unwrap();
+        let app = App::new().unwrap();
+        let s = app.global::<Session>();
+        let manual = Arc::new(Notify::new());
+        let show = |result| checked(&app, engine.clone(), result, true, manual.clone());
+        for result in [
+            offer(Action::Restart, false),
+            offer(Action::Download, false),
+            Err("offline".into()),
+            Ok(None),
+        ] {
+            show(result);
+            assert_eq!(s.get_update_status(), "Ready on launch");
+            assert!(s.get_update_locked());
+            assert!(!s.get_release_modal());
+        }
+        show(offer(Action::Restart, true));
+        assert!(s.get_release_modal());
+        assert_eq!(s.get_update_status(), "Ready on launch");
+    }
+
+    #[test]
+    fn a_refused_quit_does_not_restart_later() {
+        i_slint_backend_testing::init_no_event_loop();
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path().join("queue")).unwrap();
+        let app = App::new().unwrap();
+        let s = app.global::<Session>();
+        let manual = Arc::new(Notify::new());
+        checked(&app, engine, offer(Action::Restart, true), true, manual);
+        for accepted in [false, true] {
+            s.on_request_quit(move || accepted);
+            s.invoke_accept_release();
+            assert_eq!(crate::RESTART.take(), accepted);
+        }
     }
 }

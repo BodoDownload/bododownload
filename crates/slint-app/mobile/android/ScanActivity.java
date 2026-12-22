@@ -33,6 +33,13 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // Android can restore only this screen after it ended the process. The
+        // window behind it loads the native library and receives the code.
+        if (!DownloadActivity.attached) {
+            setResult(RESULT_CANCELED);
+            finish();
+            return;
+        }
         thread.start();
         worker = new Handler(thread.getLooper());
         FrameLayout root = new FrameLayout(this);
@@ -112,7 +119,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         worker.post(this::closeCamera);
     }
     @Override protected void onDestroy() {
-        worker.post(this::closeCamera);
+        if (worker != null) worker.post(this::closeCamera);
         thread.quitSafely();
         super.onDestroy();
     }

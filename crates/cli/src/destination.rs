@@ -48,6 +48,7 @@ impl Destination {
             .to_str()
             .context("The destination must be a Unicode path.")?;
         let mut ids = Vec::with_capacity(input.urls.len());
+        let mut continued = Vec::new();
         for url in &input.urls {
             let request = AddRequest {
                 url: url.clone(),
@@ -55,12 +56,27 @@ impl Destination {
                 file_name: self.name.clone(),
                 connections: input.connections,
             };
-            match engine.add_file(request, input.sha256).await {
+            let added = if let Some(item) = engine.unfinished(&request, input.sha256) {
+                continued.push(item.id.clone());
+                let limit = input.connections.map_or(Ok(()), |count| {
+                    engine.set_connection_override(&item.id, Some(count))
+                });
+                limit.and_then(|()| engine.resume(&item.id))
+            } else {
+                engine.add_file(request, input.sha256).await
+            };
+            match added {
                 Ok(item) => ids.push(item.id),
                 Err(error) => {
-                    // No dispatch until the whole invocation has been admitted.
-                    for id in &ids {
-                        engine.remove(id)?;
+                    // No dispatch until the whole invocation has been admitted. Keep the
+                    // progress of downloads that were in the queue before it.
+                    for id in &continued {
+                        let _ = engine.pause(id);
+                    }
+                    for id in ids.iter().filter(|id| !continued.contains(id)) {
+                        if engine.cancel(id).is_ok() {
+                            let _ = engine.remove(id);
+                        }
                     }
                     return Err(error.into());
                 }

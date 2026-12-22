@@ -10,6 +10,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,7 +24,11 @@ pub(crate) const ALLOWED_ORIGINS: [&str; 2] = [
 const MANIFEST_NAME: &str = "offer.json";
 const RESULT_NAME: &str = "result";
 const HOST_LOCK: &str = "host.lock";
+const APP_LOCK: &str = "app.lock";
 const OFFER_PREFIX: &str = "offer-";
+/// How long the app can take to pick up an offer after its launch succeeded. It may still be
+/// starting, or be busy with a folder dialog.
+const RECEIVE_LIMIT: Duration = Duration::from_secs(30);
 type BrowserInput = Receiver<io::Result<Option<Vec<u8>>>>;
 
 #[derive(Serialize, Deserialize)]
@@ -48,8 +53,12 @@ pub(crate) struct Offer {
     /// None: the offer stays open until the person decides or the browser goes away.
     pub(crate) expires_at_ms: Option<u64>,
     result_path: PathBuf,
+    /// The decision, shared by every copy. Unavailable when it could not be written.
+    outcome: Arc<OnceLock<Delivery>>,
+    /// Held until the last copy is gone, which tells the host that the app still has the offer.
+    _app_lock: Option<Arc<File>>,
     #[cfg(test)]
-    fixture_host: Option<std::sync::Arc<File>>,
+    fixture_host: Option<Arc<File>>,
 }
 
 // The OS releases this lock even if Chrome kills its native host without giving
@@ -60,14 +69,14 @@ fn lock_host(directory: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-fn host_alive(path: &Path) -> bool {
+fn lock_held(path: &Path) -> bool {
     if !path
         .symlink_metadata()
         .is_ok_and(|m| m.file_type().is_file())
     {
         return false;
     }
-    // Shared probes never block one another, only the host's exclusive lock.
+    // Shared probes never block one another, only the owner's exclusive lock.
     File::open(path)
         .is_ok_and(|file| matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)))
 }
@@ -88,7 +97,9 @@ impl Offer {
             captured: true,
             expires_at_ms: Some(clock_ms() + 60_000),
             result_path: directory.join(RESULT_NAME),
-            fixture_host: Some(std::sync::Arc::new(lock_host(directory).unwrap())),
+            outcome: Arc::default(),
+            _app_lock: None,
+            fixture_host: Some(Arc::new(lock_host(directory).unwrap())),
         }
     }
 
@@ -98,8 +109,26 @@ impl Offer {
         })
     }
 
+    pub(crate) fn outcome(&self) -> Option<Delivery> {
+        self.outcome.get().copied()
+    }
+
+    /// Show the host that the app has this offer. If the app stops without a decision, the
+    /// system releases the lock and the host returns the file to the browser.
+    pub(crate) fn hold(&mut self) {
+        // Lock the file before the host can see it. An unlocked one would look abandoned.
+        let lock = || -> io::Result<File> {
+            let directory = self.result_path.parent().ok_or(io::ErrorKind::NotFound)?;
+            let file = tempfile::NamedTempFile::new_in(directory)?;
+            file.as_file().try_lock()?;
+            Ok(file.persist_noclobber(directory.join(APP_LOCK))?)
+        };
+        self._app_lock = lock().ok().map(Arc::new);
+    }
+
     pub(crate) fn is_live(&self) -> bool {
-        !self.remaining().is_zero()
+        self.outcome.get().is_none()
+            && !self.remaining().is_zero()
             && self
                 .result_path
                 .with_file_name(MANIFEST_NAME)
@@ -107,13 +136,27 @@ impl Offer {
                 .is_ok_and(|metadata| metadata.file_type().is_file())
             && fs::symlink_metadata(&self.result_path)
                 .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-            && host_alive(&self.result_path.with_file_name(HOST_LOCK))
+            && lock_held(&self.result_path.with_file_name(HOST_LOCK))
     }
 
     pub(crate) fn finish(&self, status: Delivery) -> io::Result<()> {
         if !self.is_live() {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "offer is closed"));
         }
+        let written = self.write_result(status);
+        let _ = self.outcome.set(match written {
+            Ok(()) => status,
+            Err(_) => Delivery::Unavailable,
+        });
+        if written.is_err() {
+            // Removing the manifest works on a full disk too. Without it, the host returns the
+            // file to the browser.
+            let _ = fs::remove_file(self.result_path.with_file_name(MANIFEST_NAME));
+        }
+        written
+    }
+
+    fn write_result(&self, status: Delivery) -> io::Result<()> {
         let directory = self
             .result_path
             .parent()
@@ -206,6 +249,8 @@ fn read_offer(path: &Path, root: &Path) -> Option<Offer> {
         captured: manifest.captured,
         expires_at_ms: manifest.expires_at_ms,
         result_path: directory.join(RESULT_NAME),
+        outcome: Arc::default(),
+        _app_lock: None,
         #[cfg(test)]
         fixture_host: None,
     };
@@ -274,16 +319,52 @@ fn launch_offer(offer: OfferRequest, input: &BrowserInput) -> io::Result<Deliver
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    let result_path = directory.path().join(RESULT_NAME);
+    wait_for_decision(
+        directory.path(),
+        input,
+        || {
+            left().min(expires_at_ms.map_or(Duration::MAX, |expires| {
+                Duration::from_millis(expires.saturating_sub(clock_ms()))
+            }))
+        },
+        || Some(child.try_wait().ok()??.success()),
+        RECEIVE_LIMIT,
+    )
+}
+
+/// Wait for a decision, or for a sign that the app can no longer make one. `exited` reports
+/// whether the launched process succeeded once it has ended.
+fn wait_for_decision(
+    directory: &Path,
+    input: &BrowserInput,
+    remaining: impl Fn() -> Duration,
+    mut exited: impl FnMut() -> Option<bool>,
+    receive_limit: Duration,
+) -> io::Result<Delivery> {
+    let mut received = false;
+    let mut launched = None;
     loop {
-        let remaining = left().min(expires_at_ms.map_or(Duration::MAX, |expires| {
-            Duration::from_millis(expires.saturating_sub(clock_ms()))
-        }));
-        if let Some(status) = poll_result(&result_path, remaining.is_zero())? {
+        // Look at the app before its result. One that decides and then lets go of the offer
+        // must not look like one that crashed.
+        let held = lock_held(&directory.join(APP_LOCK));
+        received |= held;
+        let gone = match exited() {
+            _ if held => false,
+            _ if received => true,
+            Some(false) => true,
+            // A warm launch exits after forwarding its arguments to the running instance.
+            Some(true) => launched.get_or_insert_with(Instant::now).elapsed() >= receive_limit,
+            None => false,
+        };
+        // An app that cannot write its decision removes the manifest instead.
+        let gone = gone || !directory.join(MANIFEST_NAME).exists();
+        let remaining = remaining();
+        if let Some(status) = poll_result(&directory.join(RESULT_NAME), remaining.is_zero())? {
             return Ok(status);
         }
-        // A warm launch exits after forwarding its arguments to the running instance.
-        let _ = child.try_wait();
+        if gone {
+            return Ok(Delivery::Unavailable);
+        }
         if !matches!(
             input.recv_timeout(remaining.min(Duration::from_millis(100))),
             Err(RecvTimeoutError::Timeout)
@@ -400,7 +481,7 @@ fn remove_expired(root: &Path) {
                 .and_then(|metadata| metadata.modified())
                 .and_then(|time| time.elapsed().map_err(io::Error::other))
                 .is_ok_and(|age| age > OFFER_LIFETIME)
-            && !host_alive(&path.join(HOST_LOCK))
+            && !lock_held(&path.join(HOST_LOCK))
         {
             let _ = fs::remove_dir_all(path);
         }
@@ -494,6 +575,79 @@ mod tests {
         assert_eq!(poll_result(&path, true).unwrap(), Some(Delivery::Declined));
         fs::write(&path, "accepted").unwrap();
         assert_eq!(poll_result(&path, true).unwrap(), Some(Delivery::Accepted));
+    }
+
+    // Follow an offer from the host's side while the test plays the launched app.
+    fn decision(
+        directory: &Path,
+        exited: impl FnMut() -> Option<bool>,
+        receive_limit: Duration,
+    ) -> Delivery {
+        let (_browser, input) = mpsc::channel();
+        wait_for_decision(directory, &input, || Duration::MAX, exited, receive_limit).unwrap()
+    }
+
+    #[test]
+    fn an_app_that_never_picks_up_an_offer_leaves_it_in_the_browser() {
+        let directory = tempfile::tempdir().unwrap();
+        let _offer = Offer::fixture(directory.path());
+        assert_eq!(
+            decision(directory.path(), || Some(false), RECEIVE_LIMIT),
+            Delivery::Unavailable
+        );
+        assert_eq!(
+            decision(directory.path(), || Some(true), Duration::ZERO),
+            Delivery::Unavailable
+        );
+    }
+
+    #[test]
+    fn an_app_that_stops_without_a_decision_returns_the_offer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut offer = Offer::fixture(directory.path());
+        offer.hold();
+        let mut offer = Some(offer);
+        let mut polls = 0;
+        let status = decision(
+            directory.path(),
+            || {
+                polls += 1;
+                if polls == 3 {
+                    drop(offer.take());
+                }
+                Some(true)
+            },
+            // The limit ends once the app has the offer. The person can take any time.
+            Duration::ZERO,
+        );
+        assert_eq!(status, Delivery::Unavailable);
+        assert_eq!(polls, 4);
+    }
+
+    #[test]
+    fn a_decision_wins_over_an_app_that_has_already_stopped() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut offer = Offer::fixture(directory.path());
+        offer.hold();
+        offer.finish(Delivery::Accepted).unwrap();
+        assert!(!offer.is_live());
+        drop(offer);
+        assert_eq!(
+            decision(directory.path(), || Some(false), Duration::ZERO),
+            Delivery::Accepted
+        );
+    }
+
+    #[test]
+    fn an_offer_without_its_manifest_goes_back_to_the_browser() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut offer = Offer::fixture(directory.path());
+        offer.hold();
+        fs::remove_file(directory.path().join(MANIFEST_NAME)).unwrap();
+        assert_eq!(
+            decision(directory.path(), || None, RECEIVE_LIMIT),
+            Delivery::Unavailable
+        );
     }
 
     #[test]

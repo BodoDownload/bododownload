@@ -68,22 +68,18 @@ pub fn create(main: &App, engine: Engine, inbox: Arc<Inbox>) -> Result<App, slin
             }
             crate::BrowserAction::Browse => {
                 s.set_busy(true);
-                if let Some(dir) = rfd::FileDialog::new()
-                    .set_directory(s.get_destination().as_str())
-                    .pick_folder()
-                {
-                    #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
-                    if let Err(error) = crate::FOLDERS
-                        .with(|slot| slot.get().unwrap().remember(dir.to_string_lossy().as_ref()))
-                    {
-                        s.set_busy(false);
-                        s.invoke_announce(error.into(), false);
-                        return;
+                crate::platform::pick_folder(&card, &s.get_destination(), |card, dir| {
+                    let s = card.global::<Session>();
+                    s.set_busy(false);
+                    match dir {
+                        Ok(Some(dir)) => {
+                            s.set_destination(dir.to_string_lossy().into_owned().into());
+                            s.set_exact_folder(true);
+                        }
+                        Ok(None) => (),
+                        Err(error) => s.invoke_announce(error.into(), false),
                     }
-                    s.set_destination(dir.to_string_lossy().into_owned().into());
-                    s.set_exact_folder(true);
-                }
-                s.set_busy(false);
+                });
             }
             _ => (),
         }
@@ -169,8 +165,10 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
         #[cfg(target_os = "macos")]
         crate::macos::show(card);
         #[cfg(not(target_os = "macos"))]
-        if card.show().is_err() {
-            inbox.close_window();
+        if card.show().is_ok() {
+            crate::platform::present(card);
+        } else {
+            inbox.decline_all(false);
         }
     } else {
         owner.set_browser_pending(false);
@@ -230,20 +228,25 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
             }
             if !offer.is_live() {
                 let _ = offer.finish(Delivery::Declined);
-                Ok(false)
+                Ok(None)
             } else {
                 let admission = if let Some(digest) = digest {
                     engine
                         .import_verified(req, offer.total_bytes, exact, allow_copy, digest)
+                        .await
+                } else if offer.captured {
+                    engine
+                        .import_captured(req, offer.total_bytes, exact, allow_copy)
                         .await
                 } else {
                     crate::links::import(&engine, req, exact, offer.total_bytes, None, allow_copy)
                         .await
                 };
                 match admission {
-                    Ok(item) => Ok(acknowledge_transfer(&engine, &item.id, &offer)
-                        .await
-                        .is_some()),
+                    Ok(item) => {
+                        acknowledge_transfer(&engine, &item.id, &offer).await;
+                        Ok(offer.outcome())
+                    }
                     Err(e) => {
                         inbox.restore(&offer);
                         Err(e)
@@ -251,7 +254,7 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
                 }
             }
         } else {
-            Ok(false)
+            Ok(None)
         };
         let _ = weak.upgrade_in_event_loop(move |card| {
             let Some(main) = owner.upgrade() else { return };
@@ -260,14 +263,16 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
             let app = main.global::<Session>();
             app.set_accepting(false);
             match result {
-                Ok(taken) => {
+                Ok(outcome) => {
+                    let taken = outcome == Some(Delivery::Accepted);
                     s.set_offer_id("".into());
                     if taken && !main.window().is_visible() {
                         let _ = main.show();
                         main.window().set_minimized(true);
                     }
                     app.invoke_act(crate::ActionId::Refresh, "".into());
-                    if !taken {
+                    // A job cancelled in the main window is cancelled in the browser too.
+                    if !taken && outcome != Some(Delivery::Cancelled) {
                         app.invoke_act(
                             crate::ActionId::Notify,
                             "The browser will continue the download.".into(),

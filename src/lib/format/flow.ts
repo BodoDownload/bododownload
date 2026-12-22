@@ -68,9 +68,8 @@ export function bigTime(seconds: number): { value: string; unit: string } {
   if (!Number.isFinite(seconds) || seconds <= 0) return { value: '', unit: '' };
   if (seconds < 60) return { value: '<1', unit: 'min' };
   if (seconds < 3600) return { value: String(Math.ceil(seconds / 60)), unit: 'min' };
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.round((seconds % 3600) / 60);
-  return { value: hours + ':' + String(minutes).padStart(2, '0'), unit: 'h' };
+  const minutes = Math.round(seconds / 60);
+  return { value: Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0'), unit: 'h' };
 }
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });

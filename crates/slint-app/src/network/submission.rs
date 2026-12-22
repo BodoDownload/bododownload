@@ -87,7 +87,8 @@ impl Network {
             None => draft.resolve(&client).await?,
         };
         let request = RemoteRequest {
-            request_id: draft.key.clone(),
+            // An edited draft is a new request. The receiver may already have the first.
+            request_id: format!("{}-{:016x}", draft.key, draft.fingerprint()),
             url: draft.link.clone(),
             file_name: submission.file_name.clone(),
             size_bytes: submission.size_bytes,
@@ -104,9 +105,20 @@ impl Network {
     }
 
     pub(super) async fn handoff(&self, peer: &str, id: &str) -> Result<()> {
-        self.connected(peer).await?;
-        let device = self.registry.paired(peer)?;
-        let last = device.send_handoff(&self.engine, id).await?;
-        self.track(peer, device.device_name, last).await
+        let mut stop = self.stop_sending.subscribe();
+        let copy = async {
+            self.connected(peer).await?;
+            let device = self.registry.paired(peer)?;
+            let last = device.send_handoff(&self.engine, id).await?;
+            Ok::<_, bododownload_lan::LanError>((device.device_name, last))
+        };
+        // Dropping the copy releases this download, so it can resume here.
+        let (name, last) = tokio::select! {
+            copied = copy => copied?,
+            _ = async { stop.wait_for(|stop| stop.applies_to(peer)).await.is_ok() } => {
+                return Err("Stopped sending. This download stays paused.".into());
+            }
+        };
+        self.track(peer, name, last).await
     }
 }

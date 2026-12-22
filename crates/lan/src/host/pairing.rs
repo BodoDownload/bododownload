@@ -2,7 +2,7 @@
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::extract::{rejection::JsonRejection, ConnectInfo, Request, State};
@@ -21,12 +21,19 @@ use crate::{LanError, PairRequest, PairResponse, PairedDevice, PairedPeer, Pairi
 const INVITE_LIFETIME: Duration = Duration::from_secs(120);
 const TOKEN_LENGTH: usize = 43;
 
+type Known = Box<dyn FnOnce(&PairingInvite) -> Option<PairedDevice> + Send>;
 type OnPaired = Box<dyn FnOnce(&str, Option<PairedDevice>) -> Result<(), LanError> + Send>;
+
+struct PairBack {
+    known: Known,
+    on_paired: OnPaired,
+}
 
 struct PendingInvite {
     peer_id: String,
+    accepted: Arc<OnceLock<String>>,
     expected_ip: Option<Ipv4Addr>,
-    on_paired: Option<OnPaired>,
+    pair_back: Option<PairBack>,
     digest: [u8; 32],
     expires: Instant,
     allow_copy: bool,
@@ -87,14 +94,29 @@ impl Host {
         allow_copy: bool,
         on_paired: impl FnOnce(&str, Option<PairedDevice>) -> Result<(), LanError> + Send + 'static,
     ) -> Result<PairingInvite, LanError> {
-        self.create_invite(allow_copy, Some(Box::new(on_paired)), None, None)
+        self.invite_with_known_return(allow_copy, |_| None, on_paired)
+    }
+
+    /// Like `invite_with_return`, but a device we can already send to keeps its
+    /// pairing and earlier downloads. `known` finds the saved device for its code.
+    pub fn invite_with_known_return(
+        &self,
+        allow_copy: bool,
+        known: impl FnOnce(&PairingInvite) -> Option<PairedDevice> + Send + 'static,
+        on_paired: impl FnOnce(&str, Option<PairedDevice>) -> Result<(), LanError> + Send + 'static,
+    ) -> Result<PairingInvite, LanError> {
+        let pair_back = PairBack {
+            known: Box::new(known),
+            on_paired: Box::new(on_paired),
+        };
+        self.create_invite(allow_copy, Some(pair_back), None, None)
             .map(|issued| issued.invite)
     }
 
     fn create_invite(
         &self,
         allow_copy: bool,
-        on_paired: Option<OnPaired>,
+        pair_back: Option<PairBack>,
         expected_ip: Option<Ipv4Addr>,
         local_peer: Option<&str>,
     ) -> Result<crate::IssuedInvite, LanError> {
@@ -117,16 +139,18 @@ impl Host {
             })
             .map(str::to_owned)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let accepted = Arc::new(OnceLock::new());
         state.invite = Some(PendingInvite {
-            peer_id: peer_id.clone(),
+            peer_id,
+            accepted: accepted.clone(),
             expected_ip,
-            on_paired,
+            pair_back,
             digest: token_digest(&token),
             expires: Instant::now() + INVITE_LIFETIME,
             allow_copy,
         });
         Ok(crate::IssuedInvite {
-            peer_id,
+            accepted,
             invite: PairingInvite {
                 address: self.address,
                 certificate_ip: (state.store.identity.ip != *self.address.ip())
@@ -240,8 +264,8 @@ pub(super) async fn pair(
     request: Result<Json<PairRequest>, JsonRejection>,
 ) -> Result<Json<PairResponse>, Failure> {
     let request = json_body(request)?;
-    let (mut response, on_paired) = accept_pair(&state, &request, source, authorization(&headers))?;
-    if let Some(on_paired) = on_paired {
+    let (mut response, pair_back) = accept_pair(&state, &request, source, authorization(&headers))?;
+    if let Some(PairBack { known, on_paired }) = pair_back {
         // Only call back the device that presented the code. A failed return
         // path must leave the original direction usable.
         let mut back = None;
@@ -249,7 +273,9 @@ pub(super) async fn pair(
             .return_invite
             .filter(|i| source.ip() == *i.address.ip())
         {
-            let connect = crate::pair(invite, state.device_name.clone());
+            let previous = known(&invite);
+            let name = state.device_name.clone();
+            let connect = crate::pair_with_return(invite, name, None, previous.as_ref());
             if let Ok(Ok(mut device)) = tokio::time::timeout(Duration::from_secs(8), connect).await
             {
                 device.local_peer_id = Some(response.peer_id.clone());
@@ -269,7 +295,7 @@ fn accept_pair(
     request: &PairRequest,
     source: SocketAddr,
     previous: Option<[u8; 32]>,
-) -> Result<(PairResponse, Option<OnPaired>), LanError> {
+) -> Result<(PairResponse, Option<PairBack>), LanError> {
     let device_name = device_name(&request.device_name)?;
     if request.token.len() != TOKEN_LENGTH {
         return Err(LanError::Unauthorized.into());
@@ -288,14 +314,23 @@ fn accept_pair(
         .store
         .peers
         .iter()
-        .find(|record| invite.expected_ip.is_none() && Some(record.token_digest) == previous)
+        .find(|record| Some(record.token_digest) == previous)
         .map(|record| record.peer.peer_id.clone())
         .unwrap_or_else(|| invite.peer_id.clone());
+    // The return code never asks about copies, so it must not change that access.
+    let allow_copy = invite.allow_copy
+        || invite.expected_ip.is_some()
+            && pairing
+                .store
+                .peers
+                .iter()
+                .any(|record| record.peer.peer_id == peer_id && record.peer.allow_copy);
+    let replaced = invite.peer_id.clone();
     let token = new_token()?;
     let mut updated = pairing.store.clone();
     updated
         .peers
-        .retain(|record| record.peer.peer_id != peer_id);
+        .retain(|record| ![&peer_id, &replaced].contains(&&record.peer.peer_id));
     if updated.peers.len() >= MAX_PEERS {
         return Err(LanError::Conflict.into());
     }
@@ -303,14 +338,18 @@ fn accept_pair(
         peer: PairedPeer {
             peer_id: peer_id.clone(),
             device_name: device_name.clone(),
-            allow_copy: invite.allow_copy,
+            allow_copy,
         },
         token_digest: token_digest(&token),
     });
     save_store(&state.state_path, &updated)?;
     pairing.store = updated;
     state.copies.remove(&peer_id)?;
-    let on_paired = pairing.invite.take().and_then(|invite| invite.on_paired);
+    state.copies.remove(&replaced)?;
+    let pair_back = pairing.invite.take().and_then(|invite| {
+        let _ = invite.accepted.set(peer_id.clone());
+        invite.pair_back
+    });
     Ok((
         PairResponse {
             paired_back: false,
@@ -318,7 +357,7 @@ fn accept_pair(
             token,
             device_name: state.device_name.clone(),
         },
-        on_paired,
+        pair_back,
     ))
 }
 

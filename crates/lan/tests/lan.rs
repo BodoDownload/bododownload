@@ -312,6 +312,74 @@ async fn one_code_pairs_independent_queues_and_access_can_be_revoked_in_one_dire
 }
 
 #[tokio::test]
+async fn pairing_back_from_the_other_side_keeps_the_peer_and_its_downloads() {
+    let scratch = TempDir::new().unwrap();
+    let pc = start_device(&scratch, "PC").await;
+    let phone = start_device(&scratch, "Phone").await;
+    let fixture = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let url = format!("http://{}/fixture.bin", fixture.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        axum::serve(
+            fixture,
+            Router::new().route("/fixture.bin", get(|| async { BODY })),
+        )
+        .await
+        .unwrap();
+    });
+    // The phone can already send to the PC. Now the PC scans the phone's code.
+    let original = pair(pc.invite(true).unwrap(), "Phone".into())
+        .await
+        .unwrap();
+    let sent = Client::new(&original)
+        .unwrap()
+        .submit(RemoteRequest {
+            request_id: "before-the-upgrade".into(),
+            url,
+            file_name: None,
+            size_bytes: BODY.len() as u64,
+        })
+        .await
+        .unwrap();
+    let saved = original.clone();
+    let (remember, destination) = tokio::sync::oneshot::channel();
+    let code = phone
+        .invite_with_known_return(
+            false,
+            move |invite| (invite.certificate == saved.certificate).then_some(saved),
+            move |_, device| {
+                remember
+                    .send(device.unwrap())
+                    .map_err(|_| LanError::Unavailable)
+            },
+        )
+        .unwrap();
+    let back = pc.return_invite(*code.address.ip(), None).unwrap();
+    let mobile = bododownload_lan::pair_with_return(code, "PC".into(), Some(back), None)
+        .await
+        .unwrap();
+    let computer = destination.await.unwrap();
+
+    let peers = pc.peers().unwrap();
+    assert_eq!(peers.len(), 1, "the phone must not be listed twice");
+    assert_eq!(peers[0].peer_id, original.peer_id);
+    assert!(peers[0].allow_copy, "a return code must not change access");
+    assert_eq!(computer.peer_id, original.peer_id);
+    assert_eq!(mobile.local_peer_id.as_ref(), Some(&original.peer_id));
+    let to_pc = Client::new(&computer).unwrap();
+    assert_eq!(to_pc.download(&sent.id).await.unwrap().id, sent.id);
+    let earlier = Client::new(&original).unwrap();
+    remote_error(earlier.status().await.unwrap_err(), "unauthorized");
+
+    // Removing the phone on the PC ends its only access.
+    let local_peer = mobile.local_peer_id.unwrap();
+    assert!(pc.revoke(&local_peer).unwrap());
+    remote_error(to_pc.status().await.unwrap_err(), "unauthorized");
+    server.abort();
+    phone.stop().await.unwrap();
+    pc.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn one_way_fallback_and_offline_removal_survive_restart() {
     let scratch = TempDir::new().unwrap();
     let phone = start_device(&scratch, "Phone").await;

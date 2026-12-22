@@ -90,6 +90,8 @@ pub(super) fn install_pending(app: &AppHandle) -> Result<bool> {
     };
     let update = restored(app, &feed, target, artifact)?;
     fs::write(directory.join("attempted"), &update.version)?;
+    #[cfg(windows)]
+    bododownload_update_policy::unpack_setup_in(&directory);
     // install() re-verifies the package bytes and signed version. NSIS handles
     // restarting Windows itself, macOS needs the app to relaunch explicitly.
     update.install(&package)?;

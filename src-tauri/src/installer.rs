@@ -6,7 +6,9 @@ pub(super) fn startup() -> Option<tauri::App> {
         return None;
     }
     bododownload_slint::CAN_INSTALL.set(true);
-    if !bododownload_slint::update_directory().is_some_and(|dir| dir.join("pending").is_file()) {
+    let updates = bododownload_slint::update_directory()?;
+    bododownload_update_policy::clean_leftovers(&updates);
+    if !updates.join("pending").is_file() {
         return None;
     }
     let mut context = tauri::generate_context!();

@@ -42,7 +42,7 @@ Nothing loads from the network: fonts, icons, and art ship inside the app.
 - **Selection** starts with a drag from empty space, a checkbox, ⌘/Ctrl-click or Shift-click. Esc cancels a box selection. The selection bar shows the total and switches from Select all to Deselect all. Space pauses or resumes eligible downloads and Backspace asks to delete.
 - **Cursors** use a hand on enabled actions and sortable headings, a text cursor in editors, and an arrow over empty space. A box selection uses a crosshair. During a file drag the destination indicates whether it accepts a copy.
 - **Right-click** opens the row menu beside the pointer, leaving a gap even when the menu flips upward or to the left. Available actions depend on the state of the download. The Delete shortcut shows the Mac backspace icon or Del on Windows and Linux.
-- **Remove** takes a download out of the list. Selecting **Also delete the files** changes the confirmation to **Delete file** or **Delete files**. Desktop remembers the last choice. Running downloads stop. A toast offers **Undo** for 10 seconds before anything is removed.
+- **Remove** takes a download out of the list. Selecting **Also delete the files** changes the confirmation to **Delete file** or **Delete files**. Desktop remembers the last choice. Running downloads stop. A toast offers **Undo** for 10 seconds before anything is removed, and queued downloads return to their places. The dialog warns when Undo would start a running download from the beginning.
 - **Expired links**: a failed row whose server refused the link (HTTP 401, 403, 404, or 410) says so and offers a link button. Pasting a fresh link keeps the saved bytes; the engine checks it is the same file first.
 - **Details** opens as a drawer from the right with the byte coverage map and transfer facts.
 
@@ -71,7 +71,7 @@ If the location is not writable, preserve the URL and entered filename and focus
 | Preparing | Show indeterminate progress and Cancel while checking the response. |
 | Downloading | Show written bytes, total when available, live rate, ETA only with known length and enough samples, and Pause. |
 | Retrying or waiting | Show why and the next attempt time when available. A user can pause or cancel pending work. |
-| Paused | Freeze meaningful progress, clear ETA, and show Resume. Before pausing, ask for confirmation if progress would be lost. On desktop, offer **Change folder…** for paused and failed local downloads. |
+| Paused | Freeze meaningful progress, clear ETA, and show Resume. Before pausing, ask for confirmation if progress would be lost. On desktop, offer **Change folder…** for paused and failed local downloads. While the file moves, only that download is locked. |
 | Verifying or finalizing | Display the actual phase. Keep the final file action disabled until the durable completion event. |
 | Completed | Show the final byte count. Offer Open and Show in folder. Keep Copy link separate. |
 | Failed | Show a plain-language cause and one recovery action. Examples include **Choose a different folder**, **Retry**, and **Replace expired link**. |
@@ -103,10 +103,10 @@ New downloads use the filename extension to choose Compressed, Documents, Images
 
 ## Platform behavior and accessibility
 
-- Keyboard focus follows the workflow. After an add dialog closes, focus returns to the paste field or the new row. `/` focuses the paste field. Tab moves through interactive controls. Escape closes the topmost modal or compact inspector. Navigation and state changes are usable without a pointer.
+- Keyboard focus follows the workflow. After an add dialog closes, focus returns to the queue. ⌘/Ctrl+L focuses the paste field in the installed app. The browser preview uses `/`. Tab moves through interactive controls. Escape closes the topmost modal or compact inspector. Navigation and state changes are usable without a pointer.
 - Queue and dialog controls have explicit names. Updates announce state changes and errors, not every chunk or speed sample. Validate VoiceOver, Narrator, and Orca on the chosen webviews. Text and functional controls need AA contrast and must reflow at 200% zoom.
 - Desktop can retain the visible window while transferring. A regular window is sufficient for the first release. A later background option needs a clear way to see and stop active transfers.
-- Android shows a transfer notification during active work and publishes finished files to Downloads. The phone list and details can scroll independently of the dock. The native window reserves room for Android’s status bar, navigation controls, and keyboard.
+- Android shows a transfer notification during active work and publishes finished files to Downloads. The notification stays for up to 15 minutes while queued downloads wait for a lost network. The phone list and details can scroll independently of the dock. The native window reserves room for Android’s status bar, navigation controls, and keyboard.
 - Prepare English and Persian strings before desktop beta and preserve the same action order and labels across platforms. Format rates and sizes with a consistent unit convention, timestamps in the user's locale, and plural forms for connections and transfers. Test longer labels and right-to-left reading before shipping localized builds.
 
 ## Acceptance examples

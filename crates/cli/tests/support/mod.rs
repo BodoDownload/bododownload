@@ -50,9 +50,17 @@ impl Fixture {
                     "/redirect.pdf" => {
                         "302 Found\r\nLocation: /report.pdf\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
                     }
-                    "/missing" => "404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+                    "/missing" | "/missing.pdf" => "404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
                     "/held.txt" if hold_first.is_some() => {
                         // The test owns the socket until it pauses or terminates the CLI.
+                        let _ = hold_first.take().unwrap().send(socket);
+                        continue;
+                    }
+                    "/partial.bin" if hold_first.is_some() => {
+                        // A body without a validator, cut off where it cannot be resumed.
+                        let head = "HTTP/1.1 200 OK\r\nContent-Length: 4000000\r\n\r\n";
+                        let _ = socket.write_all(head.as_bytes());
+                        let _ = socket.write_all(&vec![7; 2_000_000]);
                         let _ = hold_first.take().unwrap().send(socket);
                         continue;
                     }
@@ -116,12 +124,13 @@ impl Fixture {
         self.start(args).rows(0)
     }
 
-    pub fn reject(&self, args: &[&str]) {
+    pub fn reject(&self, args: &[&str]) -> String {
         let out = self.start(args).finish();
         assert!(
             out.status.code().is_some_and(|code| code != 0) && !out.stderr.is_empty(),
             "{out:?}"
         );
+        String::from_utf8(out.stderr).unwrap()
     }
 }
 

@@ -18,10 +18,10 @@ mod desktop;
 mod incoming;
 #[cfg(target_os = "ios")]
 mod ios;
+mod lan;
 #[cfg(not(target_os = "ios"))]
 #[path = "../../../crates/slint-app/src/desktop/notification_batch.rs"]
 mod notification_batch;
-mod lan;
 mod paths;
 #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
 #[path = "../../../crates/slint-app/src/store_folders.rs"]
@@ -44,7 +44,9 @@ async fn move_download(
     id: String,
     to: QueueMove,
 ) -> Result<Vec<Download>, String> {
-    engine.move_download(&id, to).map_err(|error| error.to_string())
+    engine
+        .move_download(&id, to)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -60,7 +62,9 @@ async fn set_max_active(
 ) -> Result<Settings, String> {
     #[cfg(not(target_os = "android"))]
     let _ = &app;
-    let settings = engine.set_max_active(count).map_err(|error| error.to_string())?;
+    let settings = engine
+        .set_max_active(count)
+        .map_err(|error| error.to_string())?;
     #[cfg(target_os = "android")]
     android::keep_transfers_active(&app);
     Ok(settings)
@@ -74,7 +78,9 @@ async fn hold_queue(
 ) -> Result<Settings, String> {
     #[cfg(not(target_os = "android"))]
     let _ = &app;
-    let settings = engine.set_queue_held(held).map_err(|error| error.to_string())?;
+    let settings = engine
+        .set_queue_held(held)
+        .map_err(|error| error.to_string())?;
     #[cfg(target_os = "android")]
     if !held {
         android::keep_transfers_active(&app);
@@ -246,7 +252,11 @@ async fn cancel_download(engine: State<'_, Engine>, id: String) -> Result<Downlo
 }
 
 #[tauri::command]
-async fn remove_download(engine: State<'_, Engine>, id: String, delete_file: bool) -> Result<(), String> {
+async fn remove_download(
+    engine: State<'_, Engine>,
+    id: String,
+    delete_file: bool,
+) -> Result<(), String> {
     let engine = engine.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         // On phones the file sits in the app's private storage, where nothing else can reach it.
@@ -257,15 +267,21 @@ async fn remove_download(engine: State<'_, Engine>, id: String, delete_file: boo
         }
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         {
-            engine.trash(&id, |path| {
-                trash::delete(path).map_err(|error| bododownload_engine::Error::Trash(error.to_string()))
-            }).map_err(|error| error.to_string())
+            engine
+                .trash(&id, |path| {
+                    trash::delete(path)
+                        .map_err(|error| bododownload_engine::Error::Trash(error.to_string()))
+                })
+                .map_err(|error| error.to_string())
         }
         // Phones have no Trash: the app's private copy is deleted outright.
         // Copies the user saved elsewhere with Save stay where they are.
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         {
-            engine.trash(&id, |path| std::fs::remove_file(path).map_err(bododownload_engine::Error::Io))
+            engine
+                .trash(&id, |path| {
+                    std::fs::remove_file(path).map_err(bododownload_engine::Error::Io)
+                })
                 .map_err(|error| error.to_string())
         }
     })
@@ -323,7 +339,9 @@ async fn show_download(
     }
     #[cfg(target_os = "ios")]
     {
-        ios::save_copy(app, completed_file(&engine, &id)?).await.map(|_| ())
+        ios::save_copy(app, completed_file(&engine, &id)?)
+            .await
+            .map(|_| ())
     }
 }
 
@@ -403,7 +421,10 @@ pub fn run() {
                 let handle = app.handle().clone();
                 let engine = engine.clone();
                 tauri::async_runtime::spawn(async move {
-                    handle.state::<lan::Devices>().resume_receiving(&handle, &engine).await;
+                    handle
+                        .state::<lan::Devices>()
+                        .resume_receiving(&handle, &engine)
+                        .await;
                 });
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -524,7 +545,9 @@ fn log_panics() {
     #[cfg(all(unix, not(target_os = "macos")))]
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")));
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
+        });
     let Some(dir) = base.map(|b| b.join("com.bododownload.client")) else {
         return;
     };

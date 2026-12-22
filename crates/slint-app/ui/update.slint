@@ -1,5 +1,5 @@
 import { Flow, Curves, Space, Size, TypeScale, Weight, Paint, Radius, Label } from "@flow";
-import { Pill, Motion } from "@flow";
+import { Pill, Motion, Interaction } from "@flow";
 import { Session } from "state.slint";
 
 export component UpdatePrompt inherits Rectangle {
@@ -7,9 +7,20 @@ export component UpdatePrompt inherits Rectangle {
     private property <string> displayed: version;
     changed version => { if (self.version != "") { self.displayed = self.version; } }
     private property <bool> restart: Session.release-action == "Restart now";
-    private property <bool> waiting: restart && (Session.active > 0 || Session.busy || Session.accepting);
+    private property <bool> waiting: restart && (Session.active > 0 || Session.busy || Session.accepting || Session.sending != "" || Session.moving != "");
     private property <float> progress: Session.release-modal ? 1 : 0;
     animate progress { duration: Motion.duration(Flow.modal); easing: Curves.ease-out; }
+    forward-focus: keys;
+    // Nothing behind this prompt may take a key. The button is disabled while downloads run,
+    // so the prompt itself holds the focus.
+    keys := FocusScope {
+        enabled: Session.release-modal;
+        key-pressed(e) => {
+            Interaction.keyboard-action();
+            if ((e.text == Key.Return || e.text == " ") && !root.waiting) { Session.accept-release(); }
+            return accept;
+        }
+    }
     if root.progress > 0: Rectangle {
         opacity: root.progress; background: Paint.modal-scrim;
         TouchArea { }
@@ -22,12 +33,15 @@ export component UpdatePrompt inherits Rectangle {
             Label { x: Space.panel; y: 58px; width: parent.width - 2 * Space.panel; height: 98px;
                 vertical-alignment: top; wrap: word-wrap; color: Flow.t.secondary;
                 text: "Update to BodoDownload " + root.displayed + " to keep using the app. " +
-                    (root.restart ? (root.waiting ? "Your downloads are still running. Once they finish, restart the app to continue." :
+                    (root.restart ? (root.waiting ? (Session.active == 0 && (Session.sending != "" || Session.moving != "") ?
+                    "A download is still being sent or moved. Once that finishes, restart the app to continue." :
+                    "Your downloads are still running. Once they finish, restart the app to continue.") :
                     "Restart the app to finish installing the update.") : Session.release-action == "Open store" ?
                     "Open the store to install it." : "Download the installer, then open it to update.") + " " + Session.release-error;
             }
             Pill { x: parent.width - self.width - Space.xl; y: 164px; width: 156px; height: Size.dialog-action;
                 caption: Session.release-action; base: Flow.t.chrome; tint: Flow.t.on-chrome; enabled: !root.waiting;
+                focused: keys.has-focus && Flow.keyboard && !root.waiting;
                 clicked => { Session.accept-release(); } }
         }
         if !Session.release-modal: TouchArea {}

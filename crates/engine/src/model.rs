@@ -108,6 +108,23 @@ pub(crate) struct Validator {
     pub(crate) length: u64,
 }
 
+impl Validator {
+    /// Many hosts redirect every request to a freshly signed address. The same site and path
+    /// with the same strong entity tag and length is the same file, whatever the query says.
+    pub(crate) fn same_entity(&self, other: &Self) -> bool {
+        self.etag == other.etag
+            && self.length == other.length
+            && (self.resource == other.resource
+                || matches!(
+                    (
+                        reqwest::Url::parse(&self.resource),
+                        reqwest::Url::parse(&other.resource),
+                    ),
+                    (Ok(a), Ok(b)) if a.origin() == b.origin() && a.path() == b.path()
+                ))
+    }
+}
+
 /// A sequential body can have a strong entity tag without allowing range
 /// requests. Its checksum may carry forward, but its offsets may never do so.
 #[derive(Debug, Clone, Serialize, Deserialize, Eq, PartialEq)]
@@ -143,6 +160,9 @@ pub(crate) struct Record {
     pub(crate) connection_override: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) expected_length: Option<u64>,
+    /// Taken over from a browser that still has its own copy of the download.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) captured: bool,
     /// User-provided digest, independent of validators and server-supplied
     /// checksums, including after a retry or a process restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -180,6 +200,22 @@ impl Record {
             && self.download.state != DownloadState::Canceled
             && self.download.url == url
     }
+
+    /// The browser's cookies stay in the browser, so a site can answer a captured link with
+    /// its sign-in page. Only a page that was offered as one, or a body with exactly the size
+    /// that the browser saw, is the file.
+    pub(crate) fn refuses_page(&self, length: Option<u64>) -> bool {
+        let page = std::path::Path::new(&self.download.file_name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ["html", "htm", "xhtml", "mht", "mhtml"]
+                    .iter()
+                    .any(|page| extension.eq_ignore_ascii_case(page))
+            });
+        self.captured && !page && (length.is_none() || length != self.expected_length)
+    }
+
     pub(crate) fn can_restart_source(&self) -> bool {
         self.remote.is_none()
             && !self.ready_to_publish
@@ -246,6 +282,9 @@ pub(crate) struct RemoteAdmission {
     pub(crate) organized: Option<bool>,
     pub(crate) file_name: Option<String>,
     pub(crate) reserve_bytes: u64,
+    /// The file a device sent. The validator can get a newly signed address later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) entity: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,13 +297,21 @@ pub(crate) struct PublicationIdentity {
 }
 
 impl PublicationIdentity {
+    /// The system can number a volume differently each time it mounts, so an external
+    /// drive that was plugged in again only matches by its files. Rely on the volume
+    /// number just for records without a creation time.
+    ///
+    /// Linux also renumbers the files on FAT and exFAT drives. Nothing there can set a
+    /// creation time, so that time and the length are enough.
     pub(crate) fn matches(self, file: Self) -> bool {
-        self.device == file.device
-            && self.inode == file.inode
-            && self.length == file.length
-            && self
-                .created
-                .is_none_or(|created| file.created == Some(created))
+        self.length == file.length
+            && match self.created {
+                Some(created) => {
+                    file.created == Some(created)
+                        && (cfg!(target_os = "linux") || self.inode == file.inode)
+                }
+                None => self.device == file.device && self.inode == file.inode,
+            }
     }
 }
 
@@ -342,6 +389,32 @@ mod tests {
     use super::*;
 
     const MIB: u64 = 1024 * 1024;
+
+    #[test]
+    fn a_drive_that_was_plugged_in_again_still_has_its_files() {
+        let saved = PublicationIdentity {
+            device: 1,
+            inode: 2,
+            length: 3,
+            created: Some(4),
+        };
+        assert!(saved.matches(PublicationIdentity { device: 9, ..saved }));
+        let renumbered = PublicationIdentity { inode: 9, ..saved };
+        assert_eq!(saved.matches(renumbered), cfg!(target_os = "linux"));
+        let replaced = PublicationIdentity {
+            created: Some(9),
+            ..saved
+        };
+        assert!(!saved.matches(replaced));
+        let untimed = PublicationIdentity {
+            created: None,
+            ..saved
+        };
+        assert!(!untimed.matches(PublicationIdentity {
+            inode: 9,
+            ..untimed
+        }));
+    }
 
     #[test]
     fn legacy_completed_download_has_no_fabricated_dates() {

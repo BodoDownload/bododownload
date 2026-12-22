@@ -38,6 +38,25 @@ fn retire_only_a_consistently_slow_group_of_streams() {
 }
 
 #[test]
+fn slow_ranges_split_while_enough_of_them_is_left() {
+    // A large file has eight ranges and starts with four connections. Two of them slow down.
+    let segments = crate::model::segments_for(256 * MIB, 8);
+    let split = |left: [u64; 8]| {
+        let written = left.map(|left| 32 * MIB - left);
+        let parts = crate::model::tail_split_counts(&segments, &written, 8, Split::IdleWorkers);
+        parts.iter().any(|&parts| parts > 1)
+    };
+    let four_left = [16, 16, 0, 0, 0, 0, 32, 32].map(|left| left * MIB);
+    assert!(tails_can_split(4, 4, 4) && split(four_left));
+    // Once the healthy ranges finish, it is too late.
+    let two_left = [11, 11, 0, 0, 0, 0, 0, 0].map(|left| left * MIB);
+    assert!(!split(two_left));
+    // Ranges that wait for a connection are not slow.
+    assert!(!tails_can_split(32, 32, 8));
+    assert!(tails_can_split(8, 32, 8));
+}
+
+#[test]
 fn only_large_unlimited_http2_ranges_use_extra_sessions() {
     assert_eq!(session_count(Version::HTTP_11, 512 * MIB, 64, false), 1);
     assert_eq!(session_count(Version::HTTP_2, 512 * MIB, 64, true), 1);

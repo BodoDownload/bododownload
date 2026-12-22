@@ -196,8 +196,10 @@ export function waitForBrowserOfferEnd(offerId: string): Promise<void> {
   return invoke('wait_for_browser_offer_end', { offerId });
 }
 
-export function acceptBrowserDownload(offerId: string, request: AddRequest): Promise<Download | null> {
-  return invoke('accept_browser_download', { offerId, request });
+export async function acceptBrowserDownload(offerId: string, request: AddRequest): Promise<Download | null> {
+  if (native) return invoke('accept_browser_download', { offerId, request });
+  // Preview only: the sample offer joins the sample queue like any other link.
+  return addDownload(request);
 }
 
 export async function declineBrowserDownload(offerId: string): Promise<void> {

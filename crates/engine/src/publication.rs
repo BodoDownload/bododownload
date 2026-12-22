@@ -6,7 +6,7 @@ use crate::store::{
     final_path, read_publication_identity, remove_stage, stage_is_published, stage_path,
     sync_directory_async,
 };
-use crate::{folders, store, valid_file_name, Control, DownloadState, Engine, Error, Result};
+use crate::{folders, store, Control, DownloadState, Engine, Error, Result};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -46,6 +46,29 @@ impl Engine {
             }
         }
         Ok(store::open_regular_file(&self.completed_file(id)?)?)
+    }
+
+    /// Recreate an automatic category folder that was deleted while a download waited.
+    /// Let the app tell the system that a finished file came from the internet, before it
+    /// gets its name. Command-line downloads stay unmarked, as with other such tools.
+    pub fn mark_finished_files(&self, mark: fn(&Path)) {
+        let _ = self.inner.mark.set(mark);
+    }
+
+    pub(super) fn restore_category(&self, record: &crate::model::Record) -> Result<()> {
+        if let Some(root) = &self.inner.store.organized {
+            let dir = Path::new(&record.download.directory);
+            if dir.parent() == Some(root) {
+                if let Some(folder) = dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .filter(|s| folders::valid_folder(s))
+                {
+                    folders::child(root, folder)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) async fn publish(&self, id: &str, control: &Control) -> Result<()> {
@@ -128,20 +151,10 @@ impl Engine {
         let output = final_path(&record);
         // Check the category again before making a file visible. Its folder
         // may have moved or been replaced while the transfer was running.
-        if let Some(root) = &self.inner.store.organized {
-            let dir = Path::new(&record.download.directory);
-            if dir.parent() == Some(root) {
-                if let Some(folder) = dir
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .filter(|s| folders::valid_folder(s))
-                {
-                    folders::child(root, folder)?;
-                }
-            }
-        }
+        self.restore_category(&record)?;
         // A relocated mobile container recreates its category above. Validate
         // the resulting path only once that directory is available.
+        let mut identity = publication_identity;
         let published_name = if let Some(provider) = self.inner.store.publisher.clone() {
             let download = record.download.clone();
             let name = tokio::task::spawn_blocking(move || {
@@ -150,7 +163,8 @@ impl Engine {
                     return Err(Error::InvalidStage);
                 }
                 let name = provider.publish(&download, &stage)?;
-                if !valid_file_name(&name) {
+                // The provider numbers names itself, and the file is already visible.
+                if name.len() > 255 || name.contains(['/', '\0']) || [".", ".."].contains(&&*name) {
                     return Err(Error::InvalidFileName);
                 }
                 Ok(name)
@@ -159,18 +173,21 @@ impl Engine {
             .map_err(|_| Error::Worker)??;
             Some(name)
         } else {
+            #[cfg(not(target_os = "android"))]
+            let mark = self.inner.mark.get().copied();
             store::check_directory(&output).await?;
             let already_published = stage_is_published(&record);
             if !already_published {
                 #[cfg(target_os = "android")]
                 {
-                    tokio::task::spawn_blocking(move || {
+                    identity = tokio::task::spawn_blocking(move || {
                         let actual =
                             read_publication_identity(&stage).map_err(invalid_missing_stage)?;
                         if !publication_identity.matches(actual) {
                             return Err(Error::InvalidStage);
                         }
-                        rename_no_replace(&stage, &output).map_err(publish_error)
+                        rename_no_replace(&stage, &output).map_err(publish_error)?;
+                        Ok(publication_identity)
                     })
                     .await
                     .map_err(|_| Error::Worker)??;
@@ -186,14 +203,28 @@ impl Engine {
                     {
                         return Err(Error::InvalidStage);
                     }
-                    tokio::fs::hard_link(&stage, &output)
-                        .await
-                        .map_err(publish_error)?;
-                    let actual =
-                        read_publication_identity(&output).map_err(invalid_missing_stage)?;
-                    if !publication_identity.matches(actual) {
-                        return Err(Error::InvalidStage);
-                    }
+                    identity = tokio::task::spawn_blocking(move || {
+                        // Check first, so that a replaced stage never becomes visible.
+                        let actual =
+                            read_publication_identity(&stage).map_err(invalid_missing_stage)?;
+                        if !publication_identity.matches(actual) {
+                            return Err(Error::InvalidStage);
+                        }
+                        store::share_finished(&stage);
+                        if let Some(mark) = mark {
+                            mark(&stage);
+                        }
+                        let moved = store::publish_new(&stage, &output).map_err(publish_error)?;
+                        let actual =
+                            read_publication_identity(&output).map_err(invalid_missing_stage)?;
+                        // FAT can number a file by its folder entry, which a move changes.
+                        if !moved && !publication_identity.matches(actual) {
+                            return Err(Error::InvalidStage);
+                        }
+                        Ok(actual)
+                    })
+                    .await
+                    .map_err(|_| Error::Worker)??;
                 }
             }
             sync_directory_async(PathBuf::from(&record.download.directory)).await?;
@@ -206,6 +237,7 @@ impl Engine {
                 if let Some(name) = published_name {
                     record.download.file_name = name;
                 }
+                record.publication_identity = Some(identity);
                 record.resume_on_open = false;
                 record.sequential_source = None;
                 record.download.mark_completed();

@@ -65,18 +65,26 @@ fn create_window(
     let downloads = if platform::MOBILE {
         downloads
     } else {
-        let root = downloads.join("BodoDownload");
-        std::fs::create_dir_all(&root)?;
-        if root.canonicalize()? != root {
-            return Err("The download folder is a link.".into());
-        }
-        root
+        // The folder can already exist with another capitalization.
+        bododownload_engine::own_folder(&downloads, "BodoDownload").map_err(
+            |error| match error {
+                bododownload_engine::Error::InvalidDirectory => {
+                    format!(
+                        "{} is a link or a file.",
+                        downloads.join("BodoDownload").display()
+                    )
+                }
+                error => error.to_string(),
+            },
+        )?
     };
     #[cfg(target_os = "android")]
     let publisher = Some(android::publisher()?);
     #[cfg(not(target_os = "android"))]
     let publisher = None;
     let engine = Engine::open_organized(state.clone(), &downloads, platform::MOBILE, publisher)?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    engine.mark_finished_files(platform::mark_download);
     #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
     FOLDERS.with(|slot| {
         let _ = slot.set(folders.for_queue(&engine));
@@ -137,7 +145,7 @@ pub extern "C" fn start_app() {
 
 thread_local! {
     pub static CAN_INSTALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    #[cfg(desktop_updater)]
+    #[cfg(any(desktop_updater, test))]
     pub static RESTART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 #[cfg(all(desktop_updater, feature = "production"))]
@@ -145,6 +153,26 @@ pub use updates::update_directory;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     run_with_startup(|| {})
+}
+
+/// Desktop launchers hide stderr. Explain why the app did not open.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn show_startup_error(error: &(dyn std::error::Error + 'static)) {
+    // Setup holds instance.lock while it replaces the app. A dialog would keep
+    // the executable in use and stop that update (ERROR_SHARING_VIOLATION).
+    let updating = cfg!(windows)
+        && error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.raw_os_error() == Some(32));
+    // The browser handles an offer that could not be shown.
+    if updating || desktop::offer_only() {
+        return;
+    }
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("BodoDownload could not start")
+        .set_description(error.to_string())
+        .show();
 }
 
 pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error::Error>> {

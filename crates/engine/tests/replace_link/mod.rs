@@ -488,6 +488,54 @@ async fn replacement_resume_retains_progress_when_range_fails_even_after_restart
 }
 
 #[tokio::test]
+async fn checking_a_fresh_link_waits_for_the_download_conditions() {
+    let origin = Origin::start().await;
+    let directory = TempDir::new().unwrap();
+    let (engine, failed) = expired_download(&origin, directory.path(), "/file?signature=old").await;
+    let link = origin.url("/mirror/file");
+    engine
+        .set_transfer_policy(bododownload_engine::TransferPolicy {
+            wifi_only: true,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(matches!(
+        engine.replace_link(&failed.id, &link).await,
+        Err(Error::Waiting("Waiting for Wi-Fi"))
+    ));
+    assert!(origin.take_requests().is_empty());
+    let after = engine.download(&failed.id).unwrap();
+    assert_progress_unchanged(&after, &failed);
+    assert_eq!(after.url, failed.url);
+    engine
+        .set_conditions(bododownload_engine::Conditions {
+            wifi: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    engine.replace_link(&failed.id, &link).await.unwrap();
+    assert_complete(&engine, &failed.id, &origin, directory.path()).await;
+}
+
+#[tokio::test]
+async fn retry_starts_over_when_the_partial_file_of_a_replaced_link_is_gone() {
+    let origin = Origin::start().await;
+    let directory = TempDir::new().unwrap();
+    let (engine, failed) = expired_download(&origin, directory.path(), "/file?signature=old").await;
+    engine.set_queue_held(true).unwrap();
+    engine
+        .replace_link(&failed.id, &origin.url("/mirror/file"))
+        .await
+        .unwrap();
+    let stage = format!(".bododownload-{}.part", failed.id);
+    std::fs::remove_file(directory.path().join(stage)).unwrap();
+    engine.set_queue_held(false).unwrap();
+    observe(&engine, &failed.id, |d| d.state == DownloadState::Failed).await;
+    engine.resume(&failed.id).unwrap();
+    assert_complete(&engine, &failed.id, &origin, directory.path()).await;
+}
+
+#[tokio::test]
 async fn replacement_rejects_changed_or_weak_validator_at_same_final_url() {
     let origin = Origin::start().await;
     let directory = TempDir::new().unwrap();

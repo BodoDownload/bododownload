@@ -6,7 +6,7 @@ use bododownload_lan::{Host, PairingInvite};
 use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer};
 use std::net::SocketAddrV4;
 
-use super::{Network, Result};
+use super::{Network, Result, Stop};
 
 pub(super) fn name() -> String {
     #[cfg(target_os = "android")]
@@ -95,12 +95,15 @@ impl Network {
         self.resume_tracking(&paired.id).await
     }
 
-    pub(super) async fn invite(&self, allow_copy: bool) -> Result<String> {
+    /// The app never asks for copies, so its codes do not grant access to them.
+    pub(super) async fn invite(&self) -> Result<String> {
         let guard = self.ensure_receiver().await?;
         let host = guard.as_ref().ok_or("Turn on receiving first.")?;
         let registry = self.registry.clone();
+        let saved = self.registry.clone();
         let ui = self.ui.clone();
-        let invite = host.invite_with_return(allow_copy, move |_, device| {
+        let known = move |code: &PairingInvite| saved.existing(code).ok().flatten();
+        let invite = host.invite_with_known_return(false, known, move |_, device| {
             let renewed = match device {
                 Some(d) => registry.remember(d)?.id,
                 None => String::new(),
@@ -128,6 +131,7 @@ impl Network {
     }
 
     pub(super) async fn remove_device(&self, id: &str) -> Result<()> {
+        self.stop_sending.send_replace(Stop::To(id.to_owned()));
         let outgoing = self.registry.list()?.into_iter().find(|d| d.id == id);
         let incoming = match &outgoing {
             Some(d) => d.local.clone(),

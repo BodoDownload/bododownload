@@ -10,15 +10,17 @@ public final class TransferService extends Service {
     static final String ACTIVE = "active-downloads";
     static final String FINISHED = "finished-downloads";
     private static final int ONGOING = 1;
-    private static boolean requested, starting;
+    private static boolean requested, waiting, starting;
     private static TransferService current;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     // Calls are serialized on the Android main thread. A pending start must
     // always promote the service before a fast completion can shut it down.
-    static void update(Context context, boolean active) {
+    static void update(Context context, boolean active, boolean idle) {
+        boolean changed = waiting != idle;
         requested = active;
+        waiting = idle;
         if (active && !starting && current == null) {
             try {
                 Intent service = new Intent(context, TransferService.class);
@@ -31,7 +33,20 @@ public final class TransferService extends Service {
         } else if (!active && current != null) {
             current.stopSelf();
             current = null;
+        } else if (active && changed && current != null) {
+            context.getSystemService(NotificationManager.class).notify(ONGOING, ongoing(context));
         }
+    }
+
+    // Android refuses a start from the background, for example when the network
+    // returns there. Ask again once the app is open.
+    static void resume(Context context) {
+        if (requested) update(context, true, waiting);
+    }
+
+    private static Notification ongoing(Context context) {
+        return notification(context, ACTIVE).setContentTitle("BodoDownload")
+            .setContentText(waiting ? "Waiting to continue" : "Downloading files").setOngoing(true).build();
     }
 
     static Notification.Builder notification(Context context, String channel) {
@@ -48,8 +63,7 @@ public final class TransferService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        Notification note = notification(this, ACTIVE).setContentTitle("BodoDownload")
-            .setContentText("Downloading files").setOngoing(true).build();
+        Notification note = ongoing(this);
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(ONGOING, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else { startForeground(ONGOING, note); }

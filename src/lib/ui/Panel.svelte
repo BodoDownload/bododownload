@@ -2,6 +2,7 @@
   Side panel for Settings and Details: a drawer from the right on desktop, a full-screen page with
   Back on phones. Escape is handled by the app shell so it can close the top-most layer first.
   It slides out the way it came when the app removes it, and reverses if reopened part-way.
+  That reversal keeps this component, so the app calls `focus` each time the panel opens.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -15,17 +16,21 @@
     onClose: () => void;
     children: Snippet;
   } = $props();
+
+  let head = $state<HTMLDivElement>();
+  /** Moves the focus to Back or Close. */
+  export function focus() { head?.querySelector('button')?.focus({ preventScroll: true }); }
 </script>
 
 {#if page}
   <div class="page-full" role="dialog" aria-label={title} transition:slideIn|global>
-    <div class="head"><IconButton label="Back" tip={false} variant="soft" size="lg" onclick={onClose}><IconBack size={20} /></IconButton><h2>{title}</h2></div>
+    <div class="head" bind:this={head}><IconButton label="Back" tip={false} variant="soft" size="lg" onclick={onClose}><IconBack size={20} /></IconButton><h2>{title}</h2></div>
     <div class="body">{@render children()}</div>
   </div>
 {:else}
   <div class="scrim" role="presentation" transition:fade|global onclick={onClose}></div>
   <aside class="drawer" aria-label={title} transition:slideIn|global>
-    <div class="head"><h2>{title}</h2><IconButton label="Close" tip={false} variant="soft" onclick={onClose}><IconClose size={18} /></IconButton></div>
+    <div class="head" bind:this={head}><h2>{title}</h2><IconButton label="Close" tip={false} variant="soft" onclick={onClose}><IconClose size={18} /></IconButton></div>
     <div class="body">{@render children()}</div>
   </aside>
 {/if}

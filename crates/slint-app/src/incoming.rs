@@ -45,7 +45,7 @@ pub(crate) mod desktop {
             self.enqueue(offer);
         }
 
-        fn enqueue(&self, offer: Offer) {
+        fn enqueue(&self, mut offer: Offer) {
             let mut offers = self.offers.lock().expect("browser inbox poisoned");
             offers.pending.retain(Offer::is_live);
             if offers
@@ -60,6 +60,7 @@ pub(crate) mod desktop {
                 let _ = offer.finish(Delivery::Declined);
                 return;
             }
+            offer.hold();
             offers.pending.push_back(offer);
         }
 
@@ -138,17 +139,33 @@ pub(crate) mod desktop {
             }
         }
 
-        /// The native close button cancels only the visible offer. The person never
-        /// saw any of the pending offers, so return those to the browser.
+        /// The native close button cancels only the visible offer. The person never saw
+        /// the pending ones, so return those the browser still has. A link from the menu
+        /// has nowhere to go back to and stays for the next card.
         pub(crate) fn close_window(&self) -> bool {
             let mut offers = self.offers.lock().expect("browser inbox poisoned");
             if let Some(offer) = offers.active.take() {
                 let _ = offer.finish(Delivery::Cancelled);
             }
-            for offer in offers.pending.drain(..) {
+            offers.pending.retain(|offer| {
+                if offer.captured {
+                    let _ = offer.finish(Delivery::Declined);
+                }
+                !offer.captured
+            });
+            std::mem::take(&mut offers.claiming)
+        }
+
+        /// Without a card, nobody can decide. Return every offer to the browser, and later
+        /// ones too when the app is exiting.
+        pub(crate) fn decline_all(&self, exiting: bool) {
+            let mut offers = self.offers.lock().expect("browser inbox poisoned");
+            offers.exiting |= exiting;
+            offers.claiming = false;
+            let active = offers.active.take();
+            for offer in active.into_iter().chain(offers.pending.drain(..)) {
                 let _ = offer.finish(Delivery::Declined);
             }
-            std::mem::take(&mut offers.claiming)
         }
 
         /// A second launch can deliver another offer between the last frontend
@@ -171,7 +188,8 @@ pub(crate) mod desktop {
     /// add_with_expected_length has already persisted this job. A fresh snapshot
     /// distinguishes a job waiting for a slot (Queued) from a worker starting it
     /// (Preparing). Allow early server refusals to fall back to the browser, but a
-    /// slow connection is still a valid admission to the queue.
+    /// slow connection is still a valid admission to the queue. A body without a
+    /// length can still turn out to have another size than the browser's file.
     pub(crate) async fn acknowledge_transfer(
         engine: &Engine,
         id: &str,
@@ -205,7 +223,8 @@ pub(crate) mod desktop {
                     download.state,
                     DownloadState::Preparing | DownloadState::Downloading
                 )
-                && download.bytes_written == 0
+                && (download.bytes_written == 0
+                    || offer.total_bytes.is_some() && download.total_bytes.is_none())
                 && Instant::now() < deadline
             {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -238,7 +257,7 @@ pub(crate) mod desktop {
 
         async fn add(engine: &Engine, dir: &TempDir, offer: &Offer) -> Download {
             engine
-                .add_with_expected_length(
+                .import_captured(
                     AddRequest {
                         url: offer.url.clone(),
                         directory: dir.path().display().to_string(),
@@ -246,6 +265,8 @@ pub(crate) mod desktop {
                         connections: Some(1),
                     },
                     offer.total_bytes,
+                    true,
+                    true,
                 )
                 .await
                 .unwrap()
@@ -422,15 +443,26 @@ pub(crate) mod desktop {
 
         #[tokio::test]
         async fn refusal_or_wrong_length_returns_the_offer_to_the_browser() {
-            for response in [
-                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
-                "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n",
-                "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nlogin",
+            for (size, response) in [
+                (Some(512), "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"),
+                (Some(512), "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n"),
+                (Some(512), "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nlogin"),
+                // The browser did not know the size either, so only the type tells.
+                (
+                    None,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nlogin\r\n0\r\n\r\n",
+                ),
+                // Refuse the page before the rest of it arrives.
+                (
+                    None,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nlogin\r\n",
+                ),
             ] {
                 let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
                 let dir = tempfile::tempdir().unwrap();
                 let mut offer = Offer::fixture(dir.path());
                 offer.url = format!("http://{}/file", server.local_addr().unwrap());
+                offer.total_bytes = size;
                 let engine = Engine::open(dir.path().join("state")).unwrap();
                 let inbox = Inbox::default();
                 inbox.enqueue(offer.clone());
@@ -469,6 +501,40 @@ pub(crate) mod desktop {
                 );
                 assert!(!dir.path().join("file.bin").exists());
             }
+        }
+
+        #[tokio::test]
+        async fn a_body_of_unknown_length_is_not_accepted_before_its_size_is_known() {
+            let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let engine = Engine::open(dir.path().join("state")).unwrap();
+            let mut offer = Offer::fixture(dir.path());
+            offer.url = format!("http://{}/file", server.local_addr().unwrap());
+            let job = add(&engine, &dir, &offer).await;
+            let origin = tokio::spawn(async move {
+                let (mut client, _) = server.accept().await.unwrap();
+                assert!(client.read(&mut [0; 4096]).await.unwrap() > 0);
+                // Enough for the first write to disk, with time to look at the job after it.
+                let body = "x".repeat(512 * 1024);
+                let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+                client
+                    .write_all(format!("{head}{:x}\r\n{body}\r\n", body.len()).as_bytes())
+                    .await
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                client.write_all(b"0\r\n\r\n").await.unwrap();
+                client
+            });
+            assert!(acknowledge_transfer(&engine, &job.id, &offer)
+                .await
+                .is_none());
+            origin.await.unwrap();
+            assert!(engine.list().is_empty());
+            assert_eq!(
+                fs::read_to_string(dir.path().join("result")).unwrap(),
+                "declined"
+            );
+            assert!(!dir.path().join("file.bin").exists());
         }
 
         #[tokio::test]
@@ -521,6 +587,7 @@ pub(crate) mod desktop {
             assert!(acknowledge_transfer(&engine, &job.id, &offer)
                 .await
                 .is_none());
+            assert_eq!(offer.outcome(), Some(Delivery::Cancelled));
             assert_eq!(
                 fs::read_to_string(dir.path().join("result")).unwrap(),
                 "cancelled"
@@ -569,6 +636,63 @@ pub(crate) mod desktop {
                 "declined"
             );
             assert!(inbox.idle(false));
+        }
+
+        #[test]
+        fn native_close_keeps_waiting_menu_links_for_the_next_card() {
+            let current = tempfile::tempdir().unwrap();
+            let waiting = tempfile::tempdir().unwrap();
+            let inbox = Inbox::default();
+            inbox.enqueue(Offer::fixture(current.path()));
+            assert!(inbox.next().is_some());
+            let mut link = Offer::fixture(waiting.path());
+            link.captured = false;
+            inbox.enqueue(link.clone());
+            inbox.close_window();
+            assert!(!waiting.path().join("result").exists());
+            assert_eq!(inbox.next().unwrap().offer_id, Some(link.id));
+        }
+
+        #[test]
+        fn quitting_returns_every_undecided_offer_to_the_browser() {
+            let dirs = [(); 3].map(|()| tempfile::tempdir().unwrap());
+            let [visible, waiting, late] = &dirs;
+            let inbox = Inbox::default();
+            inbox.enqueue(Offer::fixture(visible.path()));
+            assert!(inbox.next().is_some());
+            inbox.enqueue(Offer::fixture(waiting.path()));
+            inbox.decline_all(true);
+            assert!(inbox.idle(false));
+            inbox.enqueue(Offer::fixture(late.path()));
+            for dir in &dirs {
+                assert_eq!(
+                    fs::read_to_string(dir.path().join("result")).unwrap(),
+                    "declined"
+                );
+            }
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn a_decision_that_cannot_be_written_does_not_hold_back_the_next_offer() {
+            use std::os::unix::fs::PermissionsExt;
+            let full = tempfile::tempdir().unwrap();
+            let second = tempfile::tempdir().unwrap();
+            let inbox = Inbox::default();
+            let offer = Offer::fixture(full.path());
+            let next = Offer::fixture(second.path());
+            inbox.enqueue(offer.clone());
+            inbox.enqueue(next.clone());
+            assert!(inbox.next().is_some());
+            let claim = inbox.claim(&offer.id).unwrap();
+            // Nothing can be created in the folder, as on a full disk.
+            let access = |mode| {
+                fs::set_permissions(full.path(), fs::Permissions::from_mode(mode)).unwrap();
+            };
+            access(0o500);
+            let _ = claim.finish(Delivery::Cancelled);
+            access(0o700);
+            assert_eq!(inbox.next().unwrap().offer_id, Some(next.id));
         }
     }
 }

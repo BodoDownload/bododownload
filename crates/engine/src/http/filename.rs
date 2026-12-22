@@ -10,7 +10,8 @@ pub(super) fn suggest(headers: &HeaderMap, url: &Url) -> String {
         if dispositions.next().is_some() {
             return None;
         }
-        disposition_name(header.to_str().ok()?)
+        // Many sites send the name as plain UTF-8, which browsers accept.
+        disposition_name(std::str::from_utf8(header.as_bytes()).ok()?)
     });
     name.unwrap_or_else(|| from_url(url))
 }

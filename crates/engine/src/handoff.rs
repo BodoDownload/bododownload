@@ -67,18 +67,25 @@ pub(super) struct Seed {
 }
 
 impl Seed {
-    pub(super) fn written(&self) -> u64 {
-        self.manifest.written
+    /// Space this partial file already holds. Some drives also reserve its gaps.
+    pub(super) fn allocated(&self) -> u64 {
+        std::fs::File::open(&self.stage)
+            .and_then(|file| fs2::FileExt::allocated_size(&file))
+            .unwrap_or(0)
+            .max(self.manifest.written)
     }
 
     pub(super) fn install(self, record: &mut Record) -> Result<PathBuf> {
         let path = stage_path(record);
-        self.stage.persist_noclobber(&path).map_err(|e| e.error)?;
+        crate::store::publish_new(&self.stage, &path)?;
         record.download.bytes_written = self.manifest.written;
         record.download.segments = self.manifest.segments;
         record.validator = Some(self.validator);
         record.digests = self.manifest.digests;
         record.preserve_on_resume = true;
+        if let Some(remote) = &mut record.remote {
+            remote.entity = Some(self.manifest.entity);
+        }
         Ok(path)
     }
 }
@@ -219,13 +226,18 @@ impl Engine {
             if remote.peer_id != peer_id || remote.request_id != key {
                 continue;
             }
+            // Both devices can get a newly signed address for the same file. The computer keeps
+            // the first one, and its validator has the latest.
+            let mut known = remote
+                .entity
+                .into_iter()
+                .chain(record.validator.as_ref().map(entity))
+                .peekable();
+            let other_file = known.peek().is_some() && !known.any(|e| e == manifest.entity);
             if record.download.url != url.as_str()
                 || remote.file_name.as_deref() != Some(manifest.name.trim())
                 || record.expected_length != Some(manifest.length)
-                || record
-                    .validator
-                    .as_ref()
-                    .is_some_and(|v| entity(v) != manifest.entity)
+                || other_file
             {
                 return Err(Error::RemoteRequestConflict);
             }
@@ -264,13 +276,16 @@ impl Engine {
         let request_id = manifest.request_id();
         let directory = directory.canonicalize()?;
         let available = self.available_remote_space(&directory, reserve_bytes)?;
-        if manifest.length > available {
+        let required = manifest
+            .length
+            .saturating_add(self.inner.store.publishing_copy(manifest.length));
+        if required > available {
             return Err(Error::InsufficientSpace {
-                required: manifest.length,
+                required,
                 available,
             });
         }
-        self.inner.store.check_container_space(manifest.length)?;
+        self.inner.store.check_container_space(required)?;
         let (validator, digests) = http::handoff_validator(self, &url).await?;
         manifest.digests.merge(&digests)?;
         if validator.length != manifest.length || entity(&validator) != manifest.entity {
@@ -282,11 +297,22 @@ impl Engine {
             .private_stages
             .as_deref()
             .unwrap_or(&directory);
+        // Reading Downloads on macOS can open a folder prompt that nobody is there to answer.
+        #[cfg(not(target_os = "macos"))]
+        {
+            let abandoned = target.to_path_buf();
+            tokio::task::spawn_blocking(move || {
+                let day = Duration::from_secs(24 * 60 * 60);
+                crate::store::remove_abandoned_uploads(&abandoned, day);
+            });
+        }
         let (mut file, stage) = tempfile::Builder::new()
             .prefix(".bododownload-")
             .suffix(".incoming")
             .tempfile_in(target)?
             .into_parts();
+        #[cfg(windows)]
+        crate::store::set_sparse(&file, true);
         let stop = CancellationToken::new();
         let mut buffer = vec![0; CHUNK];
         for segment in &manifest.segments {

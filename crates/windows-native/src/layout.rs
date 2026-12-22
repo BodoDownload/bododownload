@@ -1052,7 +1052,9 @@ pub fn draw(
         // Under the top bar, over the rows, like a file manager's selection box.
         let (top, bottom) = (y.max(TOP), (y + h).min(height));
         if w > 0. && bottom > top {
-            screen.c.translucent(x, top, w, bottom - top, 6., p.accent, 0.14);
+            screen
+                .c
+                .translucent(x, top, w, bottom - top, 6., p.accent, 0.14);
             screen.c.outline(x, top, w, bottom - top, 6., 1., p.accent);
         }
     }
@@ -1124,5 +1126,10 @@ pub(crate) fn marquee_hits(rows: &[(String, Rect)], [bx, by, bw, bh]: Rect) -> V
 
 fn union([ax, ay, aw, ah]: Rect, [bx, by, bw, bh]: Rect) -> Rect {
     let (left, top) = (ax.min(bx), ay.min(by));
-    [left, top, (ax + aw).max(bx + bw) - left, (ay + ah).max(by + bh) - top]
+    [
+        left,
+        top,
+        (ax + aw).max(bx + bw) - left,
+        (ay + ah).max(by + bh) - top,
+    ]
 }

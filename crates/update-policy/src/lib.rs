@@ -1,7 +1,11 @@
 //! Release selection, signed feed validation and the one-shot installer handoff.
 //! Both the installed app and the desktop installer use these definitions.
 mod pending;
-pub use pending::{persist, take_pending, PACKAGE_LIMIT};
+#[cfg(all(feature = "desktop-updater", any(windows, target_os = "macos")))]
+pub use pending::is_pending;
+#[cfg(windows)]
+pub use pending::unpack_setup_in;
+pub use pending::{clean_leftovers, persist, take_pending, PACKAGE_LIMIT};
 
 use std::{collections::HashMap, time::Duration};
 

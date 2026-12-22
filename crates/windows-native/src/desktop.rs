@@ -760,13 +760,25 @@ impl View {
         let running = states
             .iter()
             .any(|s| matches!(s, State::Downloading | State::Queued | State::Preparing));
-        let paused = states.iter().any(|s| matches!(s, State::Paused | State::Failed));
+        let paused = states
+            .iter()
+            .any(|s| matches!(s, State::Paused | State::Failed));
         let label = |text: String| wide(&text);
         let pause = label(format!("Pause {count} downloads"));
         let resume = label(format!("Resume {count} downloads"));
         let cancel = label(format!("Cancel {count} downloads…"));
-        AppendMenuW(menu, MF_STRING | if running { 0 } else { MF_GRAYED }, 1, pause.as_ptr());
-        AppendMenuW(menu, MF_STRING | if paused { 0 } else { MF_GRAYED }, 2, resume.as_ptr());
+        AppendMenuW(
+            menu,
+            MF_STRING | if running { 0 } else { MF_GRAYED },
+            1,
+            pause.as_ptr(),
+        );
+        AppendMenuW(
+            menu,
+            MF_STRING | if paused { 0 } else { MF_GRAYED },
+            2,
+            resume.as_ptr(),
+        );
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, 3, cancel.as_ptr());
         AppendMenuW(menu, MF_STRING, 4, w!("Clear selection"));
@@ -858,9 +870,9 @@ impl View {
                 // rows can't be selected, so it only starts in the queue.
                 let row_or_space = self.ready.is_none()
                     && matches!(
-                    command,
-                    None | Some(Command::Details(_)) | Some(Command::Select(_))
-                );
+                        command,
+                        None | Some(Command::Details(_)) | Some(Command::Select(_))
+                    );
                 // Ctrl or Shift adds to the selection instead of replacing it.
                 let additive =
                     GetKeyState(VK_CONTROL as i32) < 0 || GetKeyState(VK_SHIFT as i32) < 0;
@@ -935,7 +947,10 @@ impl View {
             return;
         };
         // Rows on screen now, measured against the scroll the last frame was drawn with.
-        layout::remember_rows(&mut drag.seen, layout::row_rects(&self.layout, self.ui.scroll));
+        layout::remember_rows(
+            &mut drag.seen,
+            layout::row_rects(&self.layout, self.ui.scroll),
+        );
         // Above the list or near the bottom, the list scrolls toward the pointer.
         let mut bounds = RECT::default();
         GetClientRect(self.hwnd, &mut bounds);

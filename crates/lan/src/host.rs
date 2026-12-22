@@ -136,6 +136,19 @@ impl Host {
         self.address
     }
 
+    /// iOS closes the socket of a suspended app while the server keeps waiting
+    /// on it. Only a refused connection proves that, so a timeout is not enough.
+    pub async fn is_listening(&self) -> bool {
+        if self.task.is_finished() {
+            return false;
+        }
+        let connect = tokio::net::TcpStream::connect(self.address);
+        !matches!(
+            tokio::time::timeout(Duration::from_secs(5), connect).await,
+            Ok(Err(error)) if error.kind() == io::ErrorKind::ConnectionRefused
+        )
+    }
+
     /// Wake the local queue after a paired peer submits a download. No URL or
     /// peer metadata crosses this boundary. Rapid submissions can coalesce.
     pub fn accepted_downloads(&self) -> tokio::sync::watch::Receiver<()> {

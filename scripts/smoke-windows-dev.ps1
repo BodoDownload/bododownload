@@ -52,11 +52,15 @@ if (!$app.WaitForExit(15000)) { throw 'First process did not exit before update'
 # Reproduce the interval after instance.lock is released while the executable
 # is still mapped. The native host uses the same image without taking the lock
 # and exits cleanly when the browser closes its input.
-function Start-OverlappingUpdate([string]$setup) {
+function Start-BrowserHost {
     $start = [System.Diagnostics.ProcessStartInfo]::new($exe, 'chrome-extension://kkeibjlcjfamjfmbkabdkfihmlebfkjc/')
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $true
-    $helper = [System.Diagnostics.Process]::Start($start)
+    return [System.Diagnostics.Process]::Start($start)
+}
+
+function Start-OverlappingUpdate([string]$setup) {
+    $helper = Start-BrowserHost
     try {
         $setupProcess = Start-Process -FilePath $setup -ArgumentList '/UPDATE /S' -PassThru
         # Synchronize with PREINSTALL instead of guessing how long setup takes.
@@ -80,6 +84,31 @@ function Start-OverlappingUpdate([string]$setup) {
         if (!$helper.WaitForExit(5000) -or $helper.ExitCode -ne 0) { throw 'Browser host did not exit cleanly' }
     }
     return $setupProcess
+}
+
+# A browser host stays open while someone decides on a download. Setup gives up
+# without closing it. A requested restart must still bring the app back.
+$helper = Start-BrowserHost
+$reopened = @()
+try {
+    $deferred = Start-Process -FilePath $installer[0].FullName -ArgumentList '/UPDATE /S /R' -PassThru
+    if (!$deferred.WaitForExit(30000) -or $deferred.ExitCode -eq 0) { throw 'Silent update did not defer to a browser host' }
+    if ($helper.HasExited) { throw 'Silent update closed the browser host' }
+    for ($i = 0; $i -lt 100; ++$i) {
+        $reopened = @(Get-Process -Name 'bododownload-dev' -ErrorAction SilentlyContinue | Where-Object Id -ne $helper.Id)
+        if ($reopened.Count -gt 0) { break }
+        Start-Sleep -Milliseconds 200
+    }
+    if ($reopened.Count -ne 1 -or $reopened[0].Path -ne $exe) { throw 'A deferred /R did not reopen the installed app' }
+    Wait-DevWindow $reopened[0]
+    Write-Host 'Verified a deferred restart reopens the installed app'
+} finally {
+    $helper.StandardInput.Close()
+    if (!$helper.WaitForExit(5000)) { Stop-Process -Id $helper.Id -Force }
+    foreach ($process in $reopened) {
+        if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+        if (!$process.WaitForExit(15000)) { throw 'Reopened process did not exit' }
+    }
 }
 
 $marker = Join-Path $state 'dev-update-smoke.txt'

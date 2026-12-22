@@ -141,9 +141,9 @@ pub(crate) fn run_event(app: &AppHandle, event: tauri::RunEvent) {
     match event {
         // Removing the app from Recents destroys its only window. While a download runs, the
         // foreground service keeps the process alive, so the app stays alive with it.
-        tauri::RunEvent::ExitRequested { code: None, api, .. }
-            if app.state::<Engine>().has_transfer_work() =>
-        {
+        tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } if app.state::<Engine>().has_transfer_work() => {
             api.prevent_exit();
         }
         // Opened again while the process stayed alive: attach a window to the new activity,

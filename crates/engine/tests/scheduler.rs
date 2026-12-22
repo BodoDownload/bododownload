@@ -378,6 +378,40 @@ async fn exhausted_http_retries_free_the_slot_and_reconnect_skips_the_cooldown()
 }
 
 #[tokio::test]
+async fn downloads_stopped_by_conditions_go_on_before_new_ones_start() {
+    let mut origin = Origin::start().await;
+    let scratch = tempfile::tempdir().unwrap();
+    let engine = Engine::open(scratch.path().join("state")).unwrap();
+    engine.set_max_active(3).unwrap();
+    let conditions = |online| Conditions {
+        online: Some(online),
+        ..Default::default()
+    };
+    engine.set_conditions(conditions(true)).unwrap();
+    let mut started = vec![];
+    for name in ["first", "second", "third"] {
+        started.push(origin.add(&engine, scratch.path(), name).await);
+    }
+    let waiting = origin.add(&engine, scratch.path(), "waiting").await;
+    for _ in 0..4 {
+        for _ in 0..3 {
+            assert_ne!(origin.next().await.path, "/waiting");
+        }
+        for id in &started {
+            wait_for_state(&engine, id, DownloadState::Downloading).await;
+        }
+        engine.set_conditions(conditions(false)).unwrap();
+        for id in &started {
+            wait_for_state(&engine, id, DownloadState::Queued).await;
+        }
+        let order: Vec<_> = engine.list().into_iter().map(|item| item.id).collect();
+        assert_eq!(order[..3], started);
+        assert_eq!(order[3], waiting);
+        engine.set_conditions(conditions(true)).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_full_queue_respects_manual_stops_when_the_connection_flaps_and_the_app_restarts() {
     const SLOTS: usize = 20;
     let mut origin = Origin::start().await;

@@ -14,7 +14,7 @@ use super::pairing::Credential;
 use super::HostState;
 use crate::{
     LanError, PairedPeer, RemoteDownload, RemoteProbe, RemoteRequest, SizeRequest, SpaceStatus,
-    SUGGEST_FILENAME,
+    HANDOFF_FILE, SUGGEST_FILENAME,
 };
 
 pub(super) async fn status(
@@ -61,10 +61,15 @@ pub(super) async fn add_download(
     Ok(Json(download.into()))
 }
 
+fn handoff_file(headers: &HeaderMap) -> Option<&str> {
+    headers.get(HANDOFF_FILE)?.to_str().ok()
+}
+
 pub(super) async fn handoff_status(
     State(state): State<Arc<HostState>>,
     Extension(credential): Extension<Credential>,
     Extension(peer): Extension<PairedPeer>,
+    headers: HeaderMap,
     body: Body,
 ) -> Result<Json<Option<RemoteDownload>>, Failure> {
     let metadata = axum::body::to_bytes(body, bododownload_engine::handoff::MAX_METADATA)
@@ -73,7 +78,9 @@ pub(super) async fn handoff_status(
     credential
         .verify(&state)
         .map_err(|_| LanError::Unauthorized)?;
-    let receipt = state.engine.handoff_status(&metadata, &peer.peer_id)?;
+    let receipt = state
+        .engine
+        .handoff_status(&metadata, handoff_file(&headers), &peer.peer_id)?;
     if receipt.is_none() {
         if let Some(wait) = state.engine.waiting_reason() {
             return Err(LanError::InvalidInput(wait.to_owned()).into());
@@ -86,6 +93,7 @@ pub(super) async fn handoff(
     State(state): State<Arc<HostState>>,
     Extension(credential): Extension<Credential>,
     Extension(peer): Extension<PairedPeer>,
+    headers: HeaderMap,
     body: Body,
 ) -> Result<Json<RemoteDownload>, Failure> {
     let _permit = state
@@ -103,6 +111,7 @@ pub(super) async fn handoff(
         .engine
         .receive_handoff(
             tokio_util::io::StreamReader::new(stream),
+            handoff_file(&headers),
             &state.destination,
             state.reserve_bytes,
             &peer.peer_id,

@@ -32,6 +32,8 @@ Pause a local download, open **Details** and choose **Continue on…**. Select a
 
 The receiver needs enough space for the whole file and must be able to reach the same source. Both devices honor their transfer conditions. A new receiver validates range support, the strong ETag, the resolved resource and total size. It imports only a complete, well-formed checkpoint and queues the remaining ranges in its own folder. It also verifies any supported server-provided file checksum before publication. A strong ETag identifies the remote version and does not independently verify bytes supplied by the sender. Only accept downloads from trusted devices.
 
+Some hosts sign a new address for every request, so the two devices never see the same one. The source sends an `x-bodo-handoff-file` header with a hash of the final address without its query, plus the entity tag. The receiver accepts a matching hash and length in place of the exact address. Older apps ignore the header and keep requiring the exact address.
+
 When the source lacks a strong validator or its identity changed, resume on the original device or start a new download. An interrupted upload leaves the original paused. Retrying the same handoff uses the same remote request ID.
 
 ## Copies of completed files

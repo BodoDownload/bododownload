@@ -60,6 +60,26 @@ fn entity(validator: &Validator) -> [u8; 32] {
         .into()
 }
 
+/// Names the file without the signature that some hosts put in a new redirect for every
+/// request. It covers what `Validator::same_entity` compares, apart from the length.
+fn file_id(validator: &Validator) -> Option<String> {
+    let mut address = Url::parse(&validator.resource).ok()?;
+    address.set_query(None);
+    let id = Sha256::new()
+        .chain_update(address.origin().ascii_serialization())
+        .chain_update(address.path())
+        .chain_update([0])
+        .chain_update(validator.etag.as_bytes())
+        .finalize();
+    Some(id.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Older apps send no file ID and need the exact address.
+fn same_file(validator: &Validator, entity_sent: &[u8; 32], id_sent: Option<&str>) -> bool {
+    entity(validator) == *entity_sent
+        || id_sent.is_some_and(|sent| file_id(validator).as_deref() == Some(sent))
+}
+
 pub(super) struct Seed {
     stage: tempfile::TempPath,
     validator: Validator,
@@ -92,6 +112,7 @@ impl Seed {
 
 pub struct Outgoing {
     file: tokio::fs::File,
+    file_id: Option<String>,
     header: Option<Bytes>,
     segments: std::vec::IntoIter<Segment>,
     remaining: u64,
@@ -99,6 +120,11 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
+    /// Send this beside the manifest, never in it. Older apps refuse a manifest with a new field.
+    pub fn file_id(&self) -> Option<&str> {
+        self.file_id.as_deref()
+    }
+
     /// A retry can ask for its receipt without streaming the saved ranges.
     /// Only available before the first call to next_chunk.
     pub fn metadata(&self) -> Result<Bytes> {
@@ -173,6 +199,7 @@ impl Engine {
             .open(stage_path(&record))
             .await?;
         http::validate_stage_file(&file.metadata().await?)?;
+        let file_id = file_id(validator);
         let mut digests = record.digests;
         if let Some(expected) = record.expected_sha256 {
             digests.require_sha256(&expected)?;
@@ -196,6 +223,7 @@ impl Engine {
         header[..4].copy_from_slice(&(size as u32).to_be_bytes());
         Ok(Outgoing {
             file,
+            file_id,
             header: Some(Bytes::from(header)),
             segments: manifest.segments.into_iter(),
             remaining: 0,
@@ -205,16 +233,22 @@ impl Engine {
 
     /// Return only this peer's previous admission. A lost reply must not cost
     /// a second upload, free-space reservation, or access to an expired link.
-    pub fn handoff_status(&self, metadata: &[u8], peer_id: &str) -> Result<Option<Download>> {
+    pub fn handoff_status(
+        &self,
+        metadata: &[u8],
+        file_id: Option<&str>,
+        peer_id: &str,
+    ) -> Result<Option<Download>> {
         let manifest = Manifest::parse(metadata)?;
         let url = parse_url(&manifest.url)?;
-        self.previous_handoff(&manifest, &url, peer_id)
+        self.previous_handoff(&manifest, &url, file_id, peer_id)
     }
 
     fn previous_handoff(
         &self,
         manifest: &Manifest,
         url: &Url,
+        file_id: Option<&str>,
         peer_id: &str,
     ) -> Result<Option<Download>> {
         let key = manifest.request_id();
@@ -228,12 +262,10 @@ impl Engine {
             }
             // Both devices can get a newly signed address for the same file. The computer keeps
             // the first one, and its validator has the latest.
-            let mut known = remote
-                .entity
-                .into_iter()
-                .chain(record.validator.as_ref().map(entity))
-                .peekable();
-            let other_file = known.peek().is_some() && !known.any(|e| e == manifest.entity);
+            let current = record.validator.as_ref();
+            let same_file = remote.entity == Some(manifest.entity)
+                || current.is_some_and(|v| same_file(v, &manifest.entity, file_id));
+            let other_file = !same_file && (remote.entity.is_some() || current.is_some());
             if record.download.url != url.as_str()
                 || remote.file_name.as_deref() != Some(manifest.name.trim())
                 || record.expected_length != Some(manifest.length)
@@ -251,6 +283,7 @@ impl Engine {
     pub async fn receive_handoff(
         &self,
         mut input: impl AsyncRead + Unpin,
+        file_id: Option<&str>,
         directory: &Path,
         reserve_bytes: u64,
         peer_id: &str,
@@ -270,7 +303,7 @@ impl Engine {
         .await
         .map_err(|_| Error::Timeout)??;
         let url = parse_url(&manifest.url)?;
-        if let Some(download) = self.previous_handoff(&manifest, &url, peer_id)? {
+        if let Some(download) = self.previous_handoff(&manifest, &url, file_id, peer_id)? {
             return Ok(download);
         }
         let request_id = manifest.request_id();
@@ -288,7 +321,8 @@ impl Engine {
         self.inner.store.check_container_space(required)?;
         let (validator, digests) = http::handoff_validator(self, &url).await?;
         manifest.digests.merge(&digests)?;
-        if validator.length != manifest.length || entity(&validator) != manifest.entity {
+        if validator.length != manifest.length || !same_file(&validator, &manifest.entity, file_id)
+        {
             return Err(Error::ReplacementMismatch);
         }
         let target = self

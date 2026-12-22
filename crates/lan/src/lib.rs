@@ -103,6 +103,10 @@ pub(crate) struct SizeRequest {
 
 // A header leaves the strict v1 request body unchanged for older receivers.
 const SUGGEST_FILENAME: &str = "x-bodo-suggest-filename";
+/// Identifies a sent file whose address is signed again for every request. Hosts that don't
+/// know this header ignore it.
+#[cfg(feature = "host")]
+const HANDOFF_FILE: &str = "x-bodo-handoff-file";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -8,10 +8,13 @@ use std::{
 
 use axum::body::Bytes;
 use futures_util::Stream;
-use reqwest::{header::ACCEPT, Method, Response, StatusCode};
+use reqwest::{
+    header::{HeaderMap, HeaderValue, ACCEPT},
+    Method, Response, StatusCode,
+};
 
 use super::{decode_json, Client, JSON_TIMEOUT};
-use crate::{routes, LanError, PairedDevice, RemoteDownload};
+use crate::{routes, LanError, PairedDevice, RemoteDownload, HANDOFF_FILE};
 
 type Chunks = dyn Stream<Item = bododownload_engine::Result<Bytes>> + Send;
 
@@ -67,6 +70,13 @@ impl PairedDevice {
                 ),
                 other => LanError::Engine(other),
             })?;
+        let mut headers = HeaderMap::from_iter([(ACCEPT, "application/json".parse().unwrap())]);
+        if let Some(id) = source.file_id() {
+            headers.insert(
+                HANDOFF_FILE,
+                HeaderValue::from_str(id).map_err(|_| LanError::Protocol)?,
+            );
+        }
         // reqwest starts its response timer when the request starts. Uploads
         // may last much longer than control requests. Watch for stalls instead.
         let client = Client::with_timeout(self, crate::HANDOFF_TIMEOUT)?;
@@ -74,7 +84,7 @@ impl PairedDevice {
         // Older hosts have no receipt endpoint and still accept a single POST.
         let status = client
             .request(Method::POST, routes::HANDOFF_STATUS)
-            .header(ACCEPT, "application/json")
+            .headers(headers.clone())
             .timeout(JSON_TIMEOUT)
             .body(source.metadata()?)
             .send()
@@ -93,7 +103,7 @@ impl PairedDevice {
         ));
         let sending = client
             .request(Method::POST, routes::HANDOFF)
-            .header(ACCEPT, "application/json")
+            .headers(headers)
             .body(upload.body())
             .send();
         tokio::pin!(sending);

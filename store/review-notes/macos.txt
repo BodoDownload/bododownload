@@ -1,14 +1,20 @@
 BodoDownload is a free download manager for anyone who downloads large files: paste a link, watch it download, pause and resume it, and find the finished file in Downloads. It needs no account, has no sign-in and has no In-App Purchases or other paid content.
 
 To try it:
-1. Click the link field ("Paste a link"), paste any direct download link (for example https://cachefly.cachefly.net/200mb.test, a public 200 MB test file) and click the download arrow.
+1. Click the link field ("Paste links"), paste any direct download link (for example https://cachefly.cachefly.net/200mb.test, a public 200 MB test file) and click the download arrow.
 2. The file appears under Downloading with its speed and time left. Click pause, then resume.
-3. When it finishes, the file is saved to the Downloads folder. Click Show in folder under Recently done to reveal it.
+3. When it finishes, the file is in Downloads > BodoDownload, in a folder for its type. Click Show in folder under Recently done to reveal it.
 
-External services: the app only connects to the links the user pastes into it, and to a paired phone on the same local network. It has no servers, accounts, analytics, ads or tracking of its own.
+New in this version:
+- The whole interface was rebuilt. Settings now opens as a list, with one sheet per setting.
+- Several links: paste more than one link at once, then choose which to download under Review links.
+- Checksums: open the options next to the link field and enter a SHA-256 value. The app checks the finished file against it.
+- Download hours: Settings > Download hours limits downloads to chosen hours, Wi-Fi or while plugged in.
+- Continue on another device: pause a download, open Details and choose Continue on… to move it to a paired device.
+- Settings > Privacy policy opens our privacy policy.
 
-The app can also receive links from a paired phone on the same local network. Pairing is optional, and every feature above works without it.
+External services: the app connects to the links the user adds and to paired devices on the same local network. It also asks the App Store (itunes.apple.com) whether a newer version exists. If so, it reads a signed file on GitHub that says whether the update is required, and its button opens the app's App Store page. The app never downloads or installs an update itself. It has no accounts, analytics, ads or tracking.
 
-Why the app includes com.apple.security.network.server: after the user pairs a phone or another computer (Settings › Devices › Pair a device), the Mac listens on its local network address, TCP port 47631, so the paired device can send it download links. It only accepts requests carrying a paired device's token, and it never listens unless the user has paired a device. Outgoing downloads use com.apple.security.network.client.
+Why the app includes com.apple.security.network.server: a paired phone, tablet or computer can send this Mac a download. The Mac listens only after the user turns on receiving (Settings > Devices > Send and receive) or shows a pairing code (Settings > Devices > Pair a device > Show my code). Both are off by default, and Send only turns listening off again. It then uses its local network address on TCP port 47631, and UDP port 47631 so a paired device can find it after its address changes. It accepts requests only with a paired device's token or the current pairing code, which works once and expires after two minutes. Outgoing downloads use com.apple.security.network.client.
 
 The app works the same in every country and region. It is not in a regulated industry and needs no special documentation.

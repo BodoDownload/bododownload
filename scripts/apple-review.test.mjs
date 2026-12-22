@@ -127,7 +127,7 @@ test('a new version keeps the review contact of the version the App Store shows'
   assert.equal((await run()).status, 'submitted');
   const { attributes } = writes['POST appStoreReviewDetails'];
   assert.deepEqual({ ...attributes, notes: undefined }, { ...contact, demoAccountRequired: false, notes: undefined });
-  assert.match(attributes.notes, /Downloads folder/);
+  assert.match(attributes.notes, /Downloads > BodoDownload/);
 });
 
 test('an empty initial listing keeps its metadata and scheduled date', async () => {

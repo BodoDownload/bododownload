@@ -1,12 +1,21 @@
-BodoDownload is a free download manager for anyone who downloads large files: paste a link, watch it download, pause and resume it, and save the finished file. It needs no account, has no sign-in and has no In-App Purchases or other paid content.
+BodoDownload is a free download manager for anyone who downloads large files: paste a link, watch it download, pause and resume it, and open the finished file. It needs no account, has no sign-in and has no In-App Purchases or other paid content.
 
 To try it:
-1. Tap the link field ("Paste a link"), paste any direct download link (for example https://cachefly.cachefly.net/200mb.test, a public 200 MB test file) and tap the download arrow.
+1. Tap the link field ("Paste links"), paste any direct download link (for example https://cachefly.cachefly.net/200mb.test, a public 200 MB test file) and tap the download arrow.
 2. The file appears under Downloading with its speed and time left. Tap pause, then resume.
-3. When it finishes, tap it under Recently done to preview it or open it in another app. The file is also in the Files app, in the BodoDownload folder under On My iPhone or On My iPad.
+3. When it finishes, tap it under Recently done to preview it or open it in another app. The file is also in the Files app, in the BodoDownload folder under On My iPhone or On My iPad, sorted into a folder for its type.
 
-External services: the app only connects to the links the user pastes or shares into it, and to a paired computer on the same local network. It has no servers, accounts, analytics, ads or tracking of its own.
+New in this version:
+- The whole interface was rebuilt. Settings now opens as a list, with one sheet per setting.
+- Several links: paste more than one link at once, then choose which to download under Review links.
+- Checksums: open the options next to the link field and enter a SHA-256 value. The app checks the finished file against it.
+- Download hours: Settings > Download hours limits downloads to chosen hours, Wi-Fi or while charging.
+- Receiving: Settings > Devices > Send and receive lets a paired device start a download here while the app is open. It is off by default. Paired devices then also see this device's free space, as the screen says.
+- Continue on another device: pause a download, open Details and choose Continue on… to move it to a paired device.
+- Settings > Privacy policy opens our privacy policy.
 
-Pairing with a computer is optional. It needs the free BodoDownload desktop app (https://bododownload.com/#download) on the same local network. The camera is used only to scan the pairing QR code, and you can type the code instead. Local network access is used only to reach the paired computer.
+External services: the app connects to the links the user adds and to paired devices on the same local network. It also asks the App Store (itunes.apple.com) whether a newer version exists. If so, it reads a signed file on GitHub that says whether the update is required, and its button opens the app's App Store page. The app never downloads or installs an update itself. It has no accounts, analytics, ads or tracking.
+
+Pairing is optional, and everything above except receiving and continuing on another device works without it. It needs BodoDownload on another phone, tablet or computer (https://bododownload.com/#download) on the same local network. The camera is used only to scan the pairing QR code, and you can paste the code instead. Local network access is used only to pair with those devices, exchange download links and progress, and move downloads the user chooses to send.
 
 The app works the same in every country and region. It is not in a regulated industry and needs no special documentation.

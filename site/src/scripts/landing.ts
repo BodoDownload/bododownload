@@ -1,4 +1,5 @@
 import { connectionPaths } from '../lanes';
+import { suggestedDownload } from '../suggestion';
 
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel);
 const $$ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => [...root.querySelectorAll<T>(sel)];
@@ -132,20 +133,15 @@ function rise(el: Element, y: number, duration: number, delay = 0) {
 
 /* Platform detection only affects the suggestion. All builds remain reachable. */
 (() => {
-  const ua = navigator.userAgent;
-  const os = /Android/i.test(ua) ? 'android' : /Windows/i.test(ua) ? 'windows'
-    : /Macintosh/i.test(ua) && navigator.maxTouchPoints < 2 ? 'macos'
-    : /Linux.*(aarch64|arm64)/i.test(ua) ? 'linux' : null;
-  if (!os) return;
-  const card = $<HTMLAnchorElement>(`.dl-card[data-os="${os}"]`);
+  const suggested = suggestedDownload(navigator.userAgent, navigator.maxTouchPoints);
+  if (!suggested) return;
+  const card = $<HTMLAnchorElement>(`.dl-card[data-os="${suggested.os}"][data-arch="${suggested.arch}"]`);
   const primary = $<HTMLAnchorElement>('#primary-download');
   if (!card || !primary) return;
   card.dataset.match = '';
   primary.href = card.href;
   primary.rel = 'nofollow';
-  // Browsers report Intel on both Intel and Apple silicon Macs.
-  const platform = os === 'macos' ? 'Apple silicon' : card.querySelector('.dl-name')!.textContent;
-  $('span', primary)!.textContent = 'Download for ' + platform;
+  $('span', primary)!.textContent = 'Download for ' + suggested.label;
 })();
 
 (() => {
@@ -492,7 +488,11 @@ for (const group of $$('[role="radiogroup"]')) {
       }
       if (look !== requested || look === stage.dataset.preview) return;
       stage.dataset.preview = look;
-      for (const option of options) option.setAttribute('aria-checked', String(btn === option));
+      // The group moved its tab stop on click, before the pictures were ready.
+      for (const option of options) {
+        option.setAttribute('aria-checked', String(btn === option));
+        option.tabIndex = btn === option ? 0 : -1;
+      }
       for (const pic of pictures) {
         pic.hidden = pic.dataset.look !== look;
       }

@@ -2,7 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import { SITE } from '../../consts';
 
-const updated = 'December 14, 2026';
+const updated = 'December 21, 2026';
 const description = 'Where BodoDownload stores your download history, what happens when you pair devices, and how the app, browser extension and website handle your data.';
 ---
 <Base title="Privacy policy | BodoDownload" description={description}>
@@ -35,10 +35,15 @@ const description = 'Where BodoDownload stores your download history, what happe
       and the devices you paired. This lives in the app’s own folder on your device. Removing a download from the list removes
       its record. Uninstalling the app may leave settings and downloaded files behind.
     </p>
+    <p>
+      On Android, finished files go to the BodoDownload folder in Downloads. Other apps with access to that folder can open them.
+    </p>
 
     <h2>Permissions on Android</h2>
     <ul>
       <li><strong>Internet</strong>, to download files.</li>
+      <li><strong>Network state</strong>, to check for a connection and Wi-Fi.</li>
+      <li><strong>Storage</strong> (Android 9 and older), to save finished files in Downloads.</li>
       <li><strong>Notifications and a foreground service</strong>, so downloads keep running when the app is in the background and you can see their progress.</li>
       <li><strong>Camera</strong>, only to scan the QR code when you pair with a computer. Nothing is recorded or stored.</li>
       <li><strong>Nearby devices / local network</strong> (on newer Android versions), only to reach a computer you paired with.</li>
@@ -50,9 +55,9 @@ const description = 'Where BodoDownload stores your download history, what happe
       You can enter the code by hand instead of using the camera.
     </p>
     <p>
-      BodoDownload checks available space before starting a download of a known size. It stores downloads in the app
-      and excludes that folder from device backups. If you choose <strong>Save to Files</strong>, iOS saves a separate
-      copy to the location you select. If you choose a cloud provider, that provider handles the copy.
+      BodoDownload checks available space before starting a download of a known size. Finished files appear in the
+      Files app under <strong>On My iPhone</strong> or <strong>On My iPad</strong>, in the BodoDownload folder. The app
+      excludes that folder from device backups. If you share a copy with a cloud provider, that provider handles the copy.
     </p>
 
     <h2>The browser extension</h2>

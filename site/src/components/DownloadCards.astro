@@ -3,12 +3,12 @@ import { DOWNLOADS, SITE } from '../consts';
 import Glyph from './Glyph.astro';
 
 const available = DOWNLOADS.filter(d => d.published);
-const other = DOWNLOADS.filter(d => !d.published).map(d => d.name);
+const other = [...new Set(DOWNLOADS.filter(d => !d.published).map(d => d.name))];
 if (!available.length) throw new Error('No release packages match BODODOWNLOAD_PLATFORMS.');
 ---
 <div class="dl-grid">
   {available.map((d) => (
-    <a class="dl-card" href={`${SITE.releases}/latest/download/${d.file}`} data-os={d.os} rel="nofollow">
+    <a class="dl-card" href={`${SITE.releases}/latest/download/${d.file}`} data-os={d.os} data-arch={d.arch} rel="nofollow">
       <svg class="package" width="64" height="72" viewBox="0 0 32 36" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">
         <path d="M5 1h15v2h3v3h3v3h3v24h-2v2H5v-2H3V3h2z"/>
         <path d="M5 3h13v9h9v21H5zM20 5h2v3h3v2h-5z" fill="#fbfaf6"/>
@@ -83,10 +83,10 @@ if (!available.length) throw new Error('No release packages match BODODOWNLOAD_P
   @media (hover: hover) and (pointer: fine) { .dl-card:hover { box-shadow: 0 0 0 2px var(--ink); } }
   @media (max-width: 1000px) {
     .dl-grid:has(:nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dl-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
   @media (max-width: 740px) {
     .dl-grid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .dl-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .extension-head { align-items: start; flex-direction: column; }
   }
   @media (max-width: 500px) {

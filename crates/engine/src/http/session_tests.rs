@@ -68,7 +68,8 @@ fn only_large_unlimited_http2_ranges_use_extra_sessions() {
         assert_eq!(session_count(Version::HTTP_2, 128 * MIB, 8, false), 2);
         assert_eq!(session_count(Version::HTTP_2, 512 * MIB, 4, false), 2);
         assert_eq!(session_count(Version::HTTP_2, 256 * MIB, 8, false), 4);
-        assert_eq!(session_count(Version::HTTP_2, u64::MAX, 64, false), 4);
+        assert_eq!(session_count(Version::HTTP_2, u64::MAX, 8, false), 4);
+        assert_eq!(session_count(Version::HTTP_2, u64::MAX, 64, false), 16);
     }
 }
 

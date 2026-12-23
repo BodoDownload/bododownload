@@ -56,7 +56,7 @@ pub const MAX_CONNECTIONS: usize = 64;
 const GLOBAL_STREAMS: usize = 128;
 const STREAMS_PER_ORIGIN: usize = MAX_CONNECTIONS;
 // Independent HTTP/2 flow-control windows. These do not grant any extra range permits.
-const MAX_H2_SESSIONS: usize = 4;
+const MAX_H2_SESSIONS: usize = 16;
 
 /// Publish a verified private stage through a system content provider.
 /// Runs on a blocking worker. A retry for the same id must be idempotent.

@@ -3,6 +3,7 @@ mod response;
 mod resume;
 pub(crate) mod tuning;
 mod writer;
+use pace::{Pace, RangeRequest};
 use response::{
     check_encoding, check_full_body, is_web_page, network_error, parse_content_range, retryable,
     status_error, strong_etag, wait_to_retry, ContentRange,
@@ -14,6 +15,7 @@ use resume::{durable_stage_size, replacement_error};
 use writer::Progress;
 
 pub(crate) mod filename;
+mod pace;
 pub(super) mod preview;
 #[cfg(test)]
 mod session_tests;
@@ -25,11 +27,12 @@ use crate::{Body, Control, Engine, Error, LinkProbe, Result, Segment};
 
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, RANGE};
 use reqwest::{Response, StatusCode, Url};
+use std::collections::HashMap;
 use std::fs::File as StdFile;
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::fs::{File, OpenOptions};
 use tokio::io::AsyncSeekExt;
@@ -48,6 +51,8 @@ struct Peers {
     validator: Validator,
     sessions: AtomicUsize,
     retired: AtomicUsize,
+    /// How often each lagging range moved to another session.
+    moves: Mutex<HashMap<usize, usize>>,
     receiving: AtomicUsize,
     /// How many ranges have stopped receiving so far.
     ended: AtomicUsize,
@@ -70,6 +75,7 @@ impl Peers {
             validator,
             sessions: AtomicUsize::new(sessions),
             retired: AtomicUsize::new(usize::MAX),
+            moves: Mutex::default(),
             receiving: AtomicUsize::new(0),
             ended: AtomicUsize::new(0),
             freed: Notify::new(),
@@ -78,7 +84,13 @@ impl Peers {
 
     fn session(&self, segment: usize) -> usize {
         let width = self.sessions.load(Ordering::Relaxed);
-        let assigned = segment % width;
+        let moved = self
+            .moves
+            .lock()
+            .expect("moved ranges")
+            .get(&segment)
+            .copied();
+        let assigned = (segment + moved.unwrap_or(0)) % width;
         if width > 1 && assigned == self.retired.load(Ordering::Relaxed) {
             // Spread the displaced streams over the other established sessions.
             (assigned + 1 + (segment / width) % (width - 1)) % width
@@ -749,6 +761,8 @@ struct RangePlan {
     changes: tokio::sync::watch::Receiver<usize>,
     limit: usize,
     allow_redistribution: bool,
+    /// Another request can use another connection.
+    movable: bool,
 }
 
 async fn transfer_ranges(
@@ -792,8 +806,12 @@ async fn transfer_ranges(
         changes,
         limit,
         allow_redistribution: record.download.segments.len() == initial_count,
+        movable: false,
     };
     loop {
+        plan.movable =
+            protocol != reqwest::Version::HTTP_2 || peers.sessions.load(Ordering::Relaxed) > 1;
+        peers.moves.lock().expect("moved ranges").clear();
         let result = transfer_wave(
             engine,
             &record,
@@ -886,7 +904,7 @@ async fn transfer_wave(
     plan: &mut RangePlan,
 ) -> Result<bool> {
     let started = tokio::time::Instant::now();
-    let tail_check = started + Duration::from_millis(300);
+    let mut tail_check = started + Duration::from_millis(300);
     let skew_check = started + Duration::from_millis(400);
     let mut next_checkpoint = started + CHECKPOINT_INTERVAL;
     let mut next_sample = started + tuning::WINDOW;
@@ -905,6 +923,8 @@ async fn transfer_wave(
             .iter()
             .all(|segment| segment.written == 0);
     let mut check_last = check_skew;
+    let mut pace = Pace::new(record);
+    let mut next_pace = started + pace::TICK;
     for (index, segment) in record.download.segments.iter().cloned().enumerate() {
         if segment.written >= segment.end - segment.start {
             continue;
@@ -912,8 +932,8 @@ async fn transfer_wave(
         let engine = engine.clone();
         let stage = stage.to_owned();
         let stop = wave_stop.clone();
-        let first_request = stop.child_token();
-        request_stops.push((index, first_request.clone()));
+        let request = Arc::new(RangeRequest::default());
+        request_stops.push((index, Arc::clone(&request)));
         let id = record.download.id.clone();
         let reserve = record.remote.as_ref().map(|remote| remote.reserve_bytes);
         let peers = Arc::clone(peers);
@@ -924,24 +944,18 @@ async fn transfer_wave(
                 _ = stop.cancelled() => return Err(Error::Stopped),
                 slot = slots.acquire() => slot.expect("range slots never close"),
             };
-            let file = open_stage(&stage, true, false, &stop).await?;
             let guard = reserve.map(|reserve| (stage.as_path(), reserve));
             let mut progress = Progress::new(&engine, &id, Some(index), segment.written, guard);
-            let result = transfer_range(
-                &engine,
-                &segment,
-                &first_request,
-                file,
-                &mut progress,
-                &peers,
-            )
-            .await;
-            if matches!(result, Err(Error::Stopped)) && !stop.is_cancelled() {
-                // The first response is gone. Continue on a fresh request from the last acknowledged write.
+            loop {
                 let file = open_stage(&stage, true, false, &stop).await?;
-                return transfer_range(&engine, &segment, &stop, file, &mut progress, &peers).await;
+                let token = request.renew(&stop);
+                let result =
+                    transfer_range(&engine, &segment, &token, file, &mut progress, &peers).await;
+                // Only this request was stopped. Continue from the last acknowledged write.
+                if !matches!(result, Err(Error::Stopped)) || stop.is_cancelled() {
+                    return result;
+                }
             }
-            result
         });
     }
     let mut tail_check_workers = if plan.allow_redistribution {
@@ -964,6 +978,14 @@ async fn transfer_wave(
                 continue;
             },
             _ = tokio::time::sleep_until(tail_check), if idle_workers => {
+                if plan.movable {
+                    let queue = engine.queue();
+                    let run = &queue.running[&record.download.id];
+                    if pace.nearly_done(&record.download.segments, &run.written) {
+                        tail_check = tokio::time::Instant::now() + pace::TICK;
+                        continue;
+                    }
+                }
                 // Test again only when another worker finishes.
                 tail_check_workers = workers.len() - 1;
                 if !stop.is_cancelled() && engine.can_redistribute_tails(&record.download.id, plan.limit)? {
@@ -1015,6 +1037,23 @@ async fn transfer_wave(
                 }
                 continue;
             }
+            // With connections to spare, a crawling range asks again on another one.
+            _ = tokio::time::sleep_until(next_pace), if plan.movable && !wave_stop.is_cancelled() => {
+                next_pace = tokio::time::Instant::now() + pace::TICK;
+                let queue = engine.queue();
+                if queue.settings.speed_limit_bytes_per_second.is_some() {
+                    continue;
+                }
+                let run = &queue.running[&record.download.id];
+                let width = peers.gate.width().min(record.download.segments.len());
+                let spare = workers.len() < width;
+                let slow = pace.lagging(&record.download.segments, &run.written, width, spare);
+                for (index, request) in request_stops.iter().filter(|(i, _)| slow.contains(i)) {
+                    *peers.moves.lock().expect("moved ranges").entry(*index).or_default() += 1;
+                    request.cancel();
+                }
+                continue;
+            }
             _ = tokio::time::sleep_until(next_sample), if !wave_stop.is_cancelled() => {
                 let queue = engine.queue();
                 let run = &queue.running[&record.download.id];
@@ -1024,10 +1063,10 @@ async fn transfer_wave(
                 // Only shed excess requests after a full, unthrottled trial.
                 // Their workers rejoin the gate at the last written offset.
                 if retire > 0 {
-                    for (_, request) in request_stops.iter().rev().filter(|(i, token)| {
+                    for (_, request) in request_stops.iter().rev().filter(|(i, _)| {
                         let segment = &record.download.segments[*i];
                         let written = run.written[*i];
-                        !token.is_cancelled() && written > segment.written && written < segment.end - segment.start
+                        written > segment.written && written < segment.end - segment.start
                     }).take(retire) {
                         request.cancel();
                     }

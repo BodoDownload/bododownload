@@ -775,6 +775,51 @@ async fn short_stalled_range_reopens_once_from_the_written_prefix() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_range_that_stalls_near_its_end_moves_to_another_connection() {
+    // Too little is left to split, and too much is written for the early restart of a slow range.
+    const RANGE: usize = 32 * MIB;
+    const PREFIX: usize = 28 * MIB;
+    let fixture = fixture_with_timing(
+        4 * RANGE,
+        true,
+        Timing::LateTail {
+            original_end: RANGE,
+            prefix: PREFIX,
+            prefix_sent: CancellationToken::new(),
+        },
+    )
+    .await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let added = engine
+        .add(request(&fixture, destination.path(), 4))
+        .await
+        .unwrap();
+    let complete = observe(&engine, &added.id, |item| {
+        item.state == DownloadState::Completed
+    })
+    .await;
+    assert_eq!(
+        std::fs::read(destination.path().join(complete.file_name)).unwrap(),
+        *fixture.data
+    );
+    let requests = fixture.requests.lock().unwrap();
+    let first: Vec<_> = requests
+        .iter()
+        .copied()
+        .filter(|&(start, end)| start < RANGE && end > 1)
+        .collect();
+    assert_eq!(first.len(), 2, "{requests:?}");
+    assert_eq!(first[0], (0, RANGE));
+    // The last batch that arrived whole is not requested again.
+    assert!(
+        first[1].0 > PREFIX - MIB && first[1].1 == RANGE,
+        "{first:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn slow_range_is_split_without_requesting_its_written_prefix_again() {
     // Driven by events, not delays: the first range stalls after 12 MiB and leaves 20 MiB, over
     // the 16 MiB a tail split needs while a peer still runs. Its peers start only after that

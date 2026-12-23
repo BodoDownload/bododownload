@@ -38,6 +38,23 @@ The original BodoDownload engine took a 21.393 s median on the four-request slow
 - The default cap is eight requests for eligible files. Smaller files and servers without safe byte ranges use fewer. The Add URL dialog and Settings accept 1 to 64.
 - A server that caps connections per client and answers extra ranges with 429 or 503 does not fail the download. A refused range waits for one of its siblings to finish instead of spending a retry, so the download settles at whatever the server allows.
 
+## Large files on a fast connection
+
+Three runs per setting on an 8 Gbps line, over HTTPS and HTTP/2 from Google's servers, on the Mac mini that also runs CI. Times include connecting, the final flush to disk and publishing.
+
+| File | v0.1.20, 32 connections | 16 connections | 32 connections | 64 connections |
+| --- | ---: | ---: | ---: | ---: |
+| 2.26 GB | 4.0–5.1 s | 3.4–3.9 s | 3.2–3.5 s | 3.0–3.6 s |
+| 1.78 GB | 2.6–2.7 s | 2.4–3.3 s | 2.5–2.8 s | 2.4–2.6 s |
+| 0.97 GB | 1.6–2.2 s | 1.5–2.3 s | 1.4–1.6 s | 1.4–1.6 s |
+
+In an earlier series, 5 of 18 downloads with v0.1.20 took 17 to 38 s, because the last few megabytes sat on a connection that had slowed down.
+
+- Up to 16 HTTP/2 sessions share the requested connections, instead of 4. Eight connections still use four.
+- A large file starts with half of the requested connections, instead of at most eight.
+- Once connections are spare, a range that crawls at under a quarter of the usual speed asks for its remaining bytes on another connection, up to four times.
+- A file with less than two seconds left keeps its ranges. Splitting them would stop every request and flush the file first.
+
 ## Method and limits
 
 The runner launched release-mode BodoDownload and the official Apple Silicon Mister Download Manager v0.5.2 CLI on the same machine and filesystem. It rotated the order of trials and served deterministic dense files from one HTTP/1.1 loopback fixture. Both apps received the same request limit. The capped profile allowed 24 MiB/s per connection. The slow profile limited the first data connection to 3 MiB/s and left other peers at 24 MiB/s.

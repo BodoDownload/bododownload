@@ -60,7 +60,8 @@ impl Gate {
         let remaining = missing.end.saturating_sub(missing.start);
         let adaptive = remaining >= LARGE && ceiling > 2 && learned.is_none();
         let target = if adaptive {
-            (ceiling / 2).clamp(2, 8)
+            // Half is enough to start with, and small files are done before the first comparison.
+            (ceiling / 2).max(2)
         } else {
             learned.map_or(ceiling, |l| l.target).clamp(1, ceiling)
         };

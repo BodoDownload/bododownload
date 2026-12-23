@@ -1,25 +1,43 @@
-//! Keep JNI work out of Slint bindings. The service receives worker completion
-//! even when Android suspends the window's event loop.
+//! Keep JNI work out of Slint bindings. The queue and its runtime belong to the process.
+//! Windows come and go, and each new one continues on the same queue.
+use crate::background::{Background, Status, System};
 use crate::{links, platform, App, Session};
-use bododownload_engine::{DownloadErrorCode, DownloadState, Engine, Publisher};
+use bododownload_engine::{Conditions, DownloadState, Engine, Publisher};
 use jni::{
     objects::{GlobalRef, JClass, JObject, JString},
     JNIEnv, JavaVM,
 };
 use slint::ComponentHandle;
-use std::{cell::RefCell, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
+};
 
-struct Activity {
+/// A Java object that any thread can call.
+struct Object {
     vm: JavaVM,
     object: GlobalRef,
 }
+
+/// The one queue of this process. It outlives every window, so a second engine never opens the
+/// same files.
+struct Process {
+    background: Background,
+    host: Arc<Object>,
+}
+static PROCESS: Mutex<Option<Process>> = Mutex::new(None);
+
+fn process() -> MutexGuard<'static, Option<Process>> {
+    PROCESS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 thread_local! {
     static WINDOW:RefCell<Option<slint::Weak<App>>>=const{RefCell::new(None)};
-    static ACTIVITY:RefCell<Option<Arc<Activity>>>=const{RefCell::new(None)};
-    static ENGINE:RefCell<Option<Engine>>=const{RefCell::new(None)};
+    static ACTIVITY:RefCell<Option<Arc<Object>>>=const{RefCell::new(None)};
+    static ATTACHED:Cell<bool>=const{Cell::new(false)};
 }
-impl Activity {
-    fn current() -> Result<Self, Box<dyn std::error::Error>> {
+impl Object {
+    fn activity() -> Result<Self, Box<dyn std::error::Error>> {
         platform::ANDROID.with(|slot| {
             let app = slot.borrow();
             let app = app.as_ref().ok_or("Android activity unavailable")?;
@@ -29,6 +47,19 @@ impl Activity {
             let obj = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
             let object = vm.attach_current_thread()?.new_global_ref(&obj)?;
             Ok(Self { vm, object })
+        })
+    }
+    /// The part of the Java code that needs no activity.
+    fn host() -> Result<Self, Box<dyn std::error::Error>> {
+        const SIGNATURE: &str = "()Lcom/bododownload/client/slint/TransferHost;";
+        let activity = Self::activity()?;
+        let object = activity.call(|env, obj| {
+            let host = env.call_method(obj, "transferHost", SIGNATURE, &[])?.l()?;
+            env.new_global_ref(host)
+        })?;
+        Ok(Self {
+            vm: activity.vm,
+            object,
         })
     }
     fn dispatch(&self, cmd: &str, value: &str) {
@@ -52,44 +83,112 @@ impl Activity {
     }
 }
 
-impl Activity {
+impl Object {
+    fn call<T>(
+        &self,
+        f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<T>,
+    ) -> jni::errors::Result<T> {
+        let mut env = self.vm.attach_current_thread()?;
+        let result = env.with_local_frame(10, |env| f(env, self.object.as_obj()));
+        if result.is_err() {
+            let _ = env.exception_clear();
+        }
+        result
+    }
+
     fn storage<T>(
         &self,
         f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<T>,
     ) -> std::io::Result<T> {
-        let mut env = self
-            .vm
-            .attach_current_thread()
-            .map_err(std::io::Error::other)?;
-        let result = env.with_local_frame(10, |env| f(env, self.object.as_obj()));
-        result.map_err(|_| {
-            let _ = env.exception_clear();
+        self.call(f).map_err(|_| {
             std::io::Error::other(
                 "Could not access Downloads. Check storage space and access, then retry.",
             )
         })
     }
-}
 
-pub(crate) fn condition_reader() -> impl Fn() -> i32 + Send + Sync {
-    let activity = Activity::current().ok();
-    move || {
-        activity
-            .as_ref()
-            .and_then(|activity| {
-                activity
-                    .storage(|env, obj| env.call_method(obj, "transferConditions", "()I", &[])?.i())
-                    .ok()
-            })
+    fn read_conditions(&self) -> i32 {
+        self.call(|env, obj| env.call_method(obj, "transferConditions", "()I", &[])?.i())
             .unwrap_or_default()
     }
 }
 
-pub(crate) fn publisher() -> Result<Arc<dyn Publisher>, Box<dyn std::error::Error>> {
-    Ok(Arc::new(Activity::current()?))
+impl System for Object {
+    fn conditions(&self) -> Conditions {
+        crate::conditions::observe(|| crate::conditions::decode(self.read_conditions()))
+    }
+
+    fn show(&self, status: Status) {
+        let (active, waiting) = (status != Status::Idle, status == Status::Waiting);
+        let _ = self.call(|env, obj| {
+            env.call_method(obj, "show", "(ZZ)V", &[active.into(), waiting.into()])?;
+            Ok(())
+        });
+    }
+
+    fn finished(&self, title: &str, file_name: &str) {
+        const SIGNATURE: &str = "(Ljava/lang/String;Ljava/lang/String;)V";
+        let _ = self.call(|env, obj| {
+            let title = env.new_string(title)?;
+            let name = env.new_string(file_name)?;
+            env.call_method(
+                obj,
+                "finished",
+                SIGNATURE,
+                &[(&title).into(), (&name).into()],
+            )?;
+            Ok(())
+        });
+    }
 }
 
-impl Publisher for Activity {
+/// The runtime of the process. Transfers and their connections run on it, so it never stops.
+pub(crate) fn runtime() -> std::io::Result<&'static tokio::runtime::Runtime> {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    if let Some(runtime) = RUNTIME.get() {
+        return Ok(runtime);
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    Ok(RUNTIME.get_or_init(|| runtime))
+}
+
+pub(crate) fn has_queue() -> bool {
+    process().is_some()
+}
+
+/// Continue on the queue of this process, or open it for the first window.
+pub(crate) fn engine(
+    open: impl FnOnce(Arc<dyn Publisher>) -> bododownload_engine::Result<Engine>,
+) -> Result<Engine, Box<dyn std::error::Error>> {
+    let mut slot = process();
+    let engine = if let Some(process) = slot.as_ref() {
+        process.background.attach()
+    } else {
+        let host = Arc::new(Object::host()?);
+        let engine = open(host.clone())?;
+        let background = Background::start(engine.clone(), host.clone());
+        *slot = Some(Process { background, host });
+        engine
+    };
+    ATTACHED.set(true);
+    Ok(engine)
+}
+
+/// Tell the supervisor that the queue may have changed.
+pub(crate) fn refresh() {
+    if let Some(process) = process().as_ref() {
+        process.background.refresh();
+    }
+}
+
+pub(crate) fn condition_reader() -> impl Fn() -> i32 + Send + Sync {
+    let host = process().as_ref().map(|process| process.host.clone());
+    move || host.as_ref().map_or(0, |host| host.read_conditions())
+}
+
+impl Publisher for Object {
     fn publish(
         &self,
         download: &bododownload_engine::Download,
@@ -161,7 +260,7 @@ pub(crate) fn open_file(
             .completed_file(&download.id)
             .map_err(|_| "The file was moved, changed or deleted.")?;
     }
-    Activity::current()?.storage(|env, obj| {
+    Object::activity()?.storage(|env, obj| {
         let id = env.new_string(&download.id)?;
         let name = env.new_string(&download.file_name)?;
         env.call_method(
@@ -177,6 +276,7 @@ pub(crate) fn open_file(
 
 pub(crate) fn remove(engine: &Engine, id: &str, delete: bool) -> bododownload_engine::Result<()> {
     let download = engine.download(id)?;
+    let host = process().as_ref().map(|process| process.host.clone());
     if download.state != DownloadState::Completed || private_file(&download) {
         if delete {
             engine.trash(id, platform::trash)?;
@@ -184,8 +284,8 @@ pub(crate) fn remove(engine: &Engine, id: &str, delete: bool) -> bododownload_en
             engine.remove(id)?;
         }
         // The app may have closed while it saved the copy in Downloads.
-        if let Some(activity) = ACTIVITY.with(|slot| slot.borrow().clone()) {
-            let _ = activity.storage(|env, obj| {
+        if let Some(host) = &host {
+            let _ = host.storage(|env, obj| {
                 let id = env.new_string(id)?;
                 env.call_method(
                     obj,
@@ -198,11 +298,9 @@ pub(crate) fn remove(engine: &Engine, id: &str, delete: bool) -> bododownload_en
         }
         return Ok(());
     }
-    let activity = ACTIVITY
-        .with(|slot| slot.borrow().clone())
-        .ok_or_else(|| std::io::Error::other("Activity unavailable"))?;
+    let host = host.ok_or_else(|| std::io::Error::other("Downloads unavailable"))?;
     let remove = |delete: bool| {
-        activity.storage(|env, obj| {
+        host.storage(|env, obj| {
             let id = env.new_string(id)?;
             let name = env.new_string(&download.file_name)?;
             env.call_method(
@@ -263,7 +361,7 @@ pub(crate) fn icon_resolver() -> impl Fn(&str) -> Option<image::RgbaImage> {
 /// The installer is packaged only in the Dev source set. Resolve it with
 /// the activity's loader, since the Slint event loop is attached via JNI.
 #[cfg(all(dev_updater, feature = "production"))]
-fn dev_install(activity: &Activity, path: &std::path::Path, digest: Option<&[u8; 32]>) -> i32 {
+fn dev_install(activity: &Object, path: &std::path::Path, digest: Option<&[u8; 32]>) -> i32 {
     let Some(path) = path.to_str().filter(|_| platform::tester_build()) else {
         return 0;
     };
@@ -307,7 +405,7 @@ fn dev_install(activity: &Activity, path: &std::path::Path, digest: Option<&[u8;
 
 #[cfg(all(dev_updater, feature = "production"))]
 pub(crate) fn install_dev_update(path: &std::path::Path) -> bool {
-    Activity::current().is_ok_and(|activity| dev_install(&activity, path, None) == 1)
+    Object::activity().is_ok_and(|activity| dev_install(&activity, path, None) == 1)
 }
 
 /// Capture the activity on Slint's thread and invoke on a blocking worker.
@@ -315,7 +413,7 @@ pub(crate) fn install_dev_update(path: &std::path::Path) -> bool {
 #[cfg(all(dev_updater, feature = "production"))]
 pub(crate) fn background_dev_installer(
 ) -> impl Fn(&std::path::Path, &[u8; 32]) -> Option<bool> + Send + Sync + 'static {
-    let activity = Activity::current().ok();
+    let activity = Object::activity().ok();
     move |path, digest| match activity
         .as_ref()
         .map(|a| dev_install(a, path, Some(digest)))
@@ -329,7 +427,7 @@ pub(crate) fn background_dev_installer(
 /// Whether updates may only come from Google Play. Anything short of a clear answer means yes.
 #[cfg(feature = "production")]
 pub fn updates_from_play() -> bool {
-    let Ok(activity) = Activity::current() else {
+    let Ok(activity) = Object::activity() else {
         return true;
     };
     let Ok(mut env) = activity.vm.attach_current_thread() else {
@@ -341,7 +439,7 @@ pub fn updates_from_play() -> bool {
 }
 
 pub fn motion() -> bool {
-    let Ok(activity) = Activity::current() else {
+    let Ok(activity) = Object::activity() else {
         return false;
     };
     let Ok(mut env) = activity.vm.attach_current_thread() else {
@@ -352,75 +450,46 @@ pub fn motion() -> bool {
         .unwrap_or(false)
 }
 pub fn dispatch(cmd: &str, value: &str) {
-    // The queue also keeps the service while downloads wait to go on by themselves.
-    let waiting = cmd == "active"
-        && value == "yes"
-        && ENGINE.with(|cell| {
-            cell.borrow()
-                .as_ref()
-                .is_some_and(|engine| !engine.has_running_transfers())
-        });
-    let value = if waiting { "waiting" } else { value };
     ACTIVITY.with(|cell| {
         if let Some(activity) = cell.borrow().as_ref() {
             activity.dispatch(cmd, value)
         }
     });
 }
-pub fn connect(
-    app: &App,
-    engine: Engine,
-) -> Result<tokio::task::JoinHandle<()>, Box<dyn std::error::Error>> {
-    let activity = Arc::new(Activity::current()?);
+pub fn connect(app: &App) -> Result<(), Box<dyn std::error::Error>> {
+    let activity = Arc::new(Object::activity()?);
     WINDOW.with(|cell| cell.replace(Some(app.as_weak())));
     ACTIVITY.with(|cell| cell.replace(Some(activity.clone())));
-    ENGINE.with(|cell| cell.replace(Some(engine.clone())));
     activity.dispatch("attach", "");
-    let mut events = engine.transfer_events();
-    Ok(tokio::spawn(async move {
-        loop {
-            let event = match events.recv().await {
-                Ok(event) => event,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => break,
-            };
-            if !engine.has_continuing_work() {
-                activity.dispatch("active", "no");
-            }
-            let cmd = match event.state {
-                DownloadState::Completed => "Download finished",
-                DownloadState::Failed
-                    if engine.download(&event.id).is_ok_and(|d| {
-                        d.error_code == Some(DownloadErrorCode::LinkRefreshRequired)
-                    }) =>
-                {
-                    "Download needs a fresh link"
-                }
-                DownloadState::Failed => "Download failed",
-                _ => continue,
-            };
-            activity.dispatch(cmd, &event.file_name);
-        }
-    }))
+    Ok(())
 }
+/// Android closed this window. The system waits for this thread, so only tell the supervisor.
+/// Downloads go on in the service, and without any the queue rests until a window opens.
 pub fn disconnect() {
-    // Android can close the window at any time, for example to apply a new
-    // theme. Save which downloads go on when it opens again. The system waits
-    // for this thread, so give them only a moment to stop.
-    if let Some(engine) = ENGINE.with(|cell| cell.take()) {
-        engine.suspend_dispatch();
-        if engine.checkpoint_before_exit().is_ok() {
-            for _ in 0..20 {
-                if !engine.has_running_transfers() {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-        }
-    }
     ACTIVITY.with(|cell| cell.replace(None));
     WINDOW.with(|cell| cell.replace(None));
+    if ATTACHED.take() {
+        if let Some(process) = process().as_ref() {
+            process.background.detach();
+        }
+    }
 }
+
+// Android waits for the main thread, and a pause saves the queue.
+#[no_mangle]
+pub extern "system" fn Java_com_bododownload_client_slint_TransferHost_timedOut(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) {
+    if let Ok(runtime) = runtime() {
+        runtime.spawn_blocking(|| {
+            if let Some(process) = process().as_ref() {
+                process.background.pause_all();
+            }
+        });
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_keyboardInset(
     _env: JNIEnv<'_>,
@@ -466,7 +535,6 @@ pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event
                 },
                 "scanned" => crate::network::scanned(&app, text),
                 "keyboard-dismissed" => app.invoke_focus_queue(),
-                "timeout" => s.invoke_act(crate::ActionId::SystemPause, "".into()),
                 "back" if s.get_release_modal() => {}
                 "back" if s.get_opened() || s.get_setting() != crate::Setting::None => {
                     s.invoke_dismiss()

@@ -49,10 +49,6 @@ struct Controller {
     undo: Timer,
     toast: Timer,
     tick: Timer,
-    #[cfg(target_os = "android")]
-    service: bool,
-    #[cfg(target_os = "android")]
-    idle_since: Option<std::time::Instant>,
 }
 
 fn model<T: 'static + Clone>(values: Vec<T>) -> ModelRc<T> {
@@ -85,10 +81,6 @@ pub fn connect(app: &App, engine: Engine, dir: PathBuf, preferences: PreferenceS
         undo: Timer::default(),
         tick: Timer::default(),
         toast: Timer::default(),
-        #[cfg(target_os = "android")]
-        service: false,
-        #[cfg(target_os = "android")]
-        idle_since: None,
     }));
     controller.borrow_mut().sync(app, None);
     let weak = app.as_weak();

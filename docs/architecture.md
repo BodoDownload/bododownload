@@ -48,6 +48,10 @@ Run `pnpm lint:architecture` for Cargo boundaries and test coverage by feature. 
 
 Run `pnpm check` for Flow imports, token usage, accessible controls, typed actions, preview dependency rules, rule tests and Svelte diagnostics. Use `pnpm gallery:flow` to inspect standalone controls and `pnpm gallery:slint` for composed screens. Run `cargo test --manifest-path crates/slint-app/Cargo.toml --features production,gallery --locked` for the full installed UI suite. Investigate visual diffs before touching baselines.
 
+### Android lifecycle
+
+One queue and one Tokio runtime belong to the Android process, not to its window. `crates/slint-app/src/background.rs` supervises them. It decides when `TransferService` runs as a `dataSync` foreground service, what its notification says and when the queue rests because neither a window nor the service is there. Each new window attaches to the running queue, so a second engine never opens the same files. `TransferHost` holds only the application context and does the Java work that has to go on without an activity. The queue records which downloads were running, and the next launch continues those if Android ended the process.
+
 ### Android storage
 
 The Slint ARM64 APK uses the shared Rust engine and stages files privately. On Android 10 and later it reserves a pending MediaStore item in `Download/BodoDownload/<type>`, syncs and checks the copied bytes, then publishes it. Earlier Android versions require storage permission and use exclusive file creation. The app journals the content URI by download ID so a retry can reuse an existing reservation. The private stage is removed after the queue records completion. The viewer receives temporary read access to one file.

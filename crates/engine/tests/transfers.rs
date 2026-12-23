@@ -962,6 +962,53 @@ async fn changed_validator_fails_without_publishing() {
     assert_eq!(failed.bytes_written, 0);
 }
 
+/// Android ends a process without warning, so nothing can save the queue at that moment.
+#[test]
+fn only_a_recovering_queue_goes_on_by_itself_after_the_process_is_killed() {
+    let runtime = || tokio::runtime::Runtime::new().unwrap();
+    let server = runtime();
+    let fixture = server.block_on(fixture(8 * MIB, true, Duration::ZERO));
+    for recovers in [true, false] {
+        let queue = TempDir::new().unwrap();
+        let destination = TempDir::new().unwrap();
+        let app = runtime();
+        let id = app.block_on(async {
+            let engine = Engine::open(queue.path().to_owned()).unwrap();
+            if recovers {
+                engine.recover_interrupted();
+            }
+            engine.set_speed_limit(Some(MIB as u64)).unwrap();
+            let request = request(&fixture, destination.path(), 2);
+            let id = engine.add(request).await.unwrap().id;
+            let journal = queue.path().join("queue.json");
+            observe(&engine, &id, |_| {
+                let saved = std::fs::read(&journal).unwrap();
+                let saved: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+                saved["downloads"][0]["download"]["bytesWritten"].as_u64() > Some(0)
+            })
+            .await;
+            id
+        });
+        // Drops every task where it stands.
+        app.shutdown_background();
+
+        runtime().block_on(async {
+            let engine = reopen(queue.path()).await;
+            engine.set_speed_limit(None).unwrap();
+            let saved = engine.download(&id).unwrap();
+            assert!(saved.bytes_written > 0);
+            engine.start_queued().unwrap();
+            if !recovers {
+                assert_eq!(saved.state, DownloadState::Paused);
+                engine.resume(&id).unwrap();
+            }
+            observe(&engine, &id, |item| item.state == DownloadState::Completed).await;
+            let file = std::fs::read(destination.path().join("transfer.bin")).unwrap();
+            assert!(file == *fixture.data);
+        });
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn downloads_paused_by_quitting_continue_first_after_relaunch() {
     let fixture = fixture(8 * MIB, true, Duration::ZERO).await;

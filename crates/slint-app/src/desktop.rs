@@ -182,8 +182,7 @@ fn notifications(engine: Engine, inbox: Arc<Inbox>, app: &App) {
         }
     });
     // End the listener with the UI even if the engine is still in a checkpoint.
-    app.global::<Session>()
-        .on_stop_notifications(move || task.abort());
+    app.global::<Session>().on_stop_tasks(move || task.abort());
 }
 
 pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn std::error::Error>> {
@@ -258,7 +257,7 @@ pub fn connect(app: &App, state: &Path, engine: Engine) -> Result<(), Box<dyn st
                 inbox.decline_all(true);
                 // Answer launches that arrived after the last look at the folder.
                 drain(&dir, &inbox, None);
-                s.invoke_stop_notifications();
+                s.invoke_stop_tasks();
             }
             _ => (),
         }

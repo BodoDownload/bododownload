@@ -68,7 +68,8 @@ export global Session {
     out property <string> save-summary: root.pending-name ? "Sorted by file type" :
         "Saves to " + (root.exact-folder ? root.directory-name(root.destination) : root.suggested-category);
     in-out property <bool> accepting;
-    callback stop-notifications();
+    // Ends tasks that must not outlive this window.
+    callback stop-tasks();
     in-out property <string> browsers;
     in-out property <bool> browser-enabled;
     in-out property <bool> auto-register;

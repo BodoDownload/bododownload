@@ -7,6 +7,7 @@ use crate::{
     http, integrity, model, native, Body, Control, DownloadErrorCode, DownloadState, Engine, Error,
     Result,
 };
+use std::sync::atomic::Ordering;
 use tokio::runtime::Handle;
 
 impl Engine {
@@ -32,6 +33,8 @@ impl Engine {
             self.update(&mut queue, index, |record| {
                 record.download.state = DownloadState::Preparing;
                 record.queue_order = None;
+                // Saved up front, since a killed process gets no chance to do it. A pause clears it.
+                record.resume_on_open = self.inner.recover.load(Ordering::Relaxed);
             })?;
             queue.records()[index].clone()
         };

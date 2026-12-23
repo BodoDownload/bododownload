@@ -11,8 +11,17 @@ pub(crate) fn reader() -> impl Fn() -> Conditions + Send + Sync + 'static {
     sample
 }
 
+/// A reading with the local time that download hours use.
+pub(crate) fn observe(read: impl Fn() -> Conditions) -> Conditions {
+    use chrono::Timelike;
+    Conditions {
+        minute: (chrono::Local::now().num_seconds_from_midnight() / 60) as u16,
+        ..read()
+    }
+}
+
 #[cfg(any(target_vendor = "apple", target_os = "android", test))]
-fn decode(bits: i32) -> Conditions {
+pub(crate) fn decode(bits: i32) -> Conditions {
     let flag = |offset: u32| match (bits >> offset) & 3 {
         1 => Some(false),
         2 => Some(true),

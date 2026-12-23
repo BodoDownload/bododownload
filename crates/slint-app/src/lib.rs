@@ -1,5 +1,7 @@
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(target_os = "android", test))]
+mod background;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod browser_host;
 mod queue;
@@ -88,11 +90,12 @@ fn create_window(
         default_folder(downloads)
     };
     #[cfg(target_os = "android")]
-    let publisher = Some(android::publisher()?);
+    let engine = android::engine(|publisher| {
+        Engine::open_organized(state.clone(), &downloads, organized, Some(publisher))
+    })?;
     #[cfg(not(target_os = "android"))]
-    let publisher = None;
     let engine = if organized {
-        Engine::open_organized(state.clone(), &downloads, platform::MOBILE, publisher)?
+        Engine::open_organized(state.clone(), &downloads, platform::MOBILE, None)?
     } else {
         Engine::open(state.clone())?
     };
@@ -108,11 +111,7 @@ fn create_window(
         ios::connect(&app, &downloads, &state, &engine)?;
     }
     #[cfg(target_os = "android")]
-    {
-        let listener = android::connect(&app, engine.clone())?;
-        app.global::<Session>()
-            .on_stop_notifications(move || listener.abort());
-    }
+    android::connect(&app)?;
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let _ = native;
     file_icons::connect(&app, &engine);
@@ -244,12 +243,20 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
     if RESTART.get() {
         return Ok(());
     }
+    #[cfg(target_os = "android")]
+    let runtime = android::runtime()?;
+    #[cfg(not(target_os = "android"))]
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     let _entered = runtime.enter();
+    // An earlier window of this process already did this and holds the queue open.
+    #[cfg(target_os = "android")]
+    let reopened = android::has_queue();
+    #[cfg(not(target_os = "android"))]
+    let reopened = false;
     #[cfg(feature = "production")]
-    if platform::MOBILE || !cfg!(debug_assertions) {
+    if (platform::MOBILE || !cfg!(debug_assertions)) && !reopened {
         migration::prepare(&state)?;
     }
     let (app, _engine) = create_window(state.clone(), downloads, true)?;
@@ -285,11 +292,10 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
         slint::run_event_loop_until_quit()?;
     }
     #[cfg(target_os = "android")]
-    app.run()?;
-    #[cfg(target_os = "android")]
     {
-        app.global::<Session>().invoke_stop_notifications();
-        android::disconnect();
+        let ended = app.run();
+        app.global::<Session>().invoke_stop_tasks();
+        ended?;
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     app.global::<Session>()
@@ -322,5 +328,6 @@ fn android_main(app: slint::android::AndroidApp) {
     if let Err(error) = run() {
         eprintln!("BodoDownload could not start: {error}");
     }
+    android::disconnect();
     platform::ANDROID.with(|slot| *slot.borrow_mut() = None);
 }

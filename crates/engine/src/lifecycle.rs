@@ -7,9 +7,16 @@ use crate::{
     http, parse_url, Control, Download, DownloadState, Engine, Error, Result, StageReservation,
 };
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use tokio::runtime::Handle;
 
 impl Engine {
+    /// Let downloads go on at the next launch when the system ends the process without
+    /// warning, as Android does. Without this they wait for the user after a crash.
+    pub fn recover_interrupted(&self) {
+        self.inner.recover.store(true, Ordering::Relaxed);
+    }
+
     pub fn pause(&self, id: &str) -> Result<Download> {
         self.pause_checked(id, true)
     }

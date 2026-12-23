@@ -1,7 +1,6 @@
 //! Download hours editor and the bridge between live observations and the engine.
 use crate::{App, Session};
 use bododownload_engine::{Engine, TransferPolicy};
-use chrono::Timelike;
 use slint::ComponentHandle;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -93,11 +92,12 @@ pub fn connect(app: &App, engine: Engine, native: bool) {
         loop {
             if native {
                 let reader = read.clone();
-                let Ok(mut observation) = tokio::task::spawn_blocking(move || reader()).await
+                let Ok(observation) =
+                    tokio::task::spawn_blocking(move || crate::conditions::observe(|| reader()))
+                        .await
                 else {
                     break;
                 };
-                observation.minute = (chrono::Local::now().num_seconds_from_midnight() / 60) as u16;
                 if changes.has_changed().is_err() {
                     break;
                 }

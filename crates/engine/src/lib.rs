@@ -35,6 +35,7 @@ use reqwest::{redirect, Client, Url};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 pub use store::{publish_new, share_finished};
@@ -239,6 +240,7 @@ struct Inner {
     client: Client,
     native: OnceLock<Arc<dyn native::NativeWorker>>,
     mark: OnceLock<fn(&Path)>,
+    recover: AtomicBool,
     h2_clients: [OnceLock<Option<Client>>; MAX_H2_SESSIONS - 1],
     preview: Mutex<Option<http::preview::Preview>>,
     store: Store,
@@ -338,6 +340,7 @@ impl Engine {
                 client: Self::http_client(false)?,
                 native: OnceLock::new(),
                 mark: OnceLock::new(),
+                recover: AtomicBool::new(false),
                 h2_clients: Default::default(),
                 preview: Mutex::new(None),
                 store,

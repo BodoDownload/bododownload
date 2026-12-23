@@ -153,7 +153,7 @@ pub fn connect(app: &App, engine: Engine, _state: &std::path::Path) {
     checking(app);
     // One worker serializes automatic and explicit checks. A manual request
     // wakes the existing timer instead of racing a second staging operation.
-    tokio::spawn(async move {
+    run(app, async move {
         // Keep checking after staging. A newer release can replace the staged
         // package, and a new minimum version must still reach a long session.
         let mut staged = false;
@@ -181,6 +181,15 @@ pub fn connect(app: &App, engine: Engine, _state: &std::path::Path) {
             }
         }
     });
+}
+
+/// The Android process can outlive its window, and the next window runs its own checks.
+fn run(app: &App, checks: impl std::future::Future<Output = ()> + Send + 'static) {
+    let task = tokio::spawn(checks);
+    #[cfg(target_os = "android")]
+    app.global::<Session>().on_stop_tasks(move || task.abort());
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, task);
 }
 
 fn checking(app: &App) {

@@ -143,20 +143,6 @@ impl Controller {
                     }),
                 )?;
             }
-            ActionId::SystemPause => {
-                // Android's service deadline also applies to work still queued.
-                for (_, target) in actions::targets(
-                    ActionId::PauseAll,
-                    &self.engine.list(),
-                    &self.view.selected,
-                    &self.locked(&s),
-                ) {
-                    match self.engine.pause(target) {
-                        Ok(_) | Err(Error::InvalidState(_)) => (),
-                        Err(e) => return Err(e.into()),
-                    }
-                }
-            }
             ActionId::Relocate =>
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]

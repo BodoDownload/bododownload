@@ -80,7 +80,7 @@ pub(super) fn connect(app: &App, engine: Engine, state: PathBuf) {
     let weak = app.as_weak();
     let manual = Arc::new(Notify::new());
     super::checking(app);
-    tokio::spawn(async move {
+    super::run(app, async move {
         #[cfg(not(target_os = "ios"))]
         dev_package::clean(&state);
         #[cfg(target_os = "ios")]

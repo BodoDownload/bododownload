@@ -80,10 +80,14 @@ public final class TransferService extends Service {
         return START_NOT_STICKY;
     }
 
+    // Android ends the app with an error unless the service stops within seconds. A process that
+    // Android restarted for the service alone has no queue to pause, and never set requested.
     @Override public void onTimeout(int startId, int type) {
+        boolean paused = requested;
         requested = false;
-        if (DownloadActivity.attached) DownloadActivity.event("timeout", "");
-        stopSelf(startId);
+        if (current == this) current = null;
+        stopSelf();
+        if (paused) TransferHost.timedOut();
     }
 
     @Override public void onDestroy() {

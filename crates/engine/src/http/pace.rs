@@ -6,8 +6,10 @@ use tokio_util::sync::CancellationToken;
 
 /// How often the ranges are compared.
 pub(super) const TICK: Duration = Duration::from_millis(500);
+/// How long the ranges get to show their usual speed first.
+const WARM_UP: Duration = Duration::from_secs(1);
 /// A new request gets this long to pick up speed before it can move again.
-const SETTLE: Duration = Duration::from_secs(1);
+const SETTLE: Duration = Duration::from_secs(2);
 const MAX_MOVES: usize = 4;
 /// Splitting stops every request and flushes the file. That takes longer than it saves near the end.
 const WORTH_SPLITTING: f64 = 2.0;
@@ -22,6 +24,7 @@ pub(super) struct Pace {
     written: Vec<u64>,
     /// Bytes per second in the last full look.
     recent: f64,
+    /// How often each range moved, and when it last asked again.
     moved: HashMap<usize, (usize, Instant)>,
 }
 
@@ -41,6 +44,11 @@ impl Pace {
             recent: 0.0,
             moved: HashMap::new(),
         }
+    }
+
+    /// This range asked again for another reason. Let it settle too.
+    pub(super) fn restarted(&mut self, index: usize) {
+        self.moved.entry(index).or_insert((0, self.started)).1 = Instant::now();
     }
 
     /// Judged by the current speed, since what is left may have stalled.
@@ -70,7 +78,7 @@ impl Pace {
         let window = self.checked.elapsed().as_secs_f64().max(0.001);
         let before = std::mem::replace(&mut self.written, written.to_vec());
         self.checked = Instant::now();
-        if !spare {
+        if !spare || self.started.elapsed() < WARM_UP {
             return Vec::new();
         }
         let mut lagging = Vec::new();
@@ -80,10 +88,10 @@ impl Pace {
             if left == 0 || rate * 4.0 > usual || (left as f64) < rate {
                 continue;
             }
-            let (moves, at) = self.moved.entry(index).or_insert((0, self.started));
-            if *moves < MAX_MOVES && at.elapsed() >= SETTLE {
-                *moves += 1;
-                *at = Instant::now();
+            let last = self.moved.get(&index).copied();
+            if last.is_none_or(|(moves, at)| moves < MAX_MOVES && at.elapsed() >= SETTLE) {
+                let moves = last.map_or(0, |(moves, _)| moves) + 1;
+                self.moved.insert(index, (moves, Instant::now()));
                 lagging.push(index);
             }
         }
@@ -127,7 +135,7 @@ mod tests {
         let segments = segments_for(256 * MIB, 4);
         let mut pace = Pace::from_segments(&segments);
         let mut written = vec![32 * MIB, 32 * MIB, 32 * MIB, MIB];
-        tokio::time::advance(SETTLE).await;
+        tokio::time::advance(WARM_UP).await;
         // Every connection is busy, so there is nowhere better to go.
         assert!(pace.lagging(&segments, &written, 4, false).is_empty());
         written = vec![64 * MIB, 64 * MIB, 64 * MIB, MIB + 1024];
@@ -145,6 +153,20 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_range_that_just_asked_again_settles_first() {
+        let segments = segments_for(256 * MIB, 4);
+        let mut pace = Pace::from_segments(&segments);
+        let written = vec![64 * MIB, 64 * MIB, 64 * MIB, MIB];
+        tokio::time::advance(WARM_UP).await;
+        pace.lagging(&segments, &written, 4, false);
+        pace.restarted(3);
+        tokio::time::advance(TICK).await;
+        assert!(pace.lagging(&segments, &written, 4, true).is_empty());
+        tokio::time::advance(SETTLE).await;
+        assert_eq!(pace.lagging(&segments, &written, 4, true), [3]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn healthy_and_nearly_finished_ranges_stay_where_they_are() {
         let segments = segments_for(256 * MIB, 4);
         let mut pace = Pace::from_segments(&segments);
@@ -157,7 +179,7 @@ mod tests {
     async fn only_a_long_rest_is_worth_splitting() {
         let segments = segments_for(256 * MIB, 4);
         let mut pace = Pace::from_segments(&segments);
-        tokio::time::advance(SETTLE).await;
+        tokio::time::advance(WARM_UP).await;
         assert!(pace.nearly_done(&segments, &[32 * MIB; 4]));
         assert!(!pace.nearly_done(&segments, &[8 * MIB; 4]));
         assert!(!pace.nearly_done(&segments, &[0; 4]));

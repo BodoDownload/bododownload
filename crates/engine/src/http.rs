@@ -894,6 +894,12 @@ fn tails_can_split(unfinished: usize, most: usize, width: usize) -> bool {
     unfinished <= most.min(width)
 }
 
+/// Splitting puts more connections on a slow range than asking for it again does.
+fn can_split(engine: &Engine, record: &Record, plan: &RangePlan) -> Result<bool> {
+    Ok(plan.allow_redistribution
+        && engine.can_redistribute_tails(&record.download.id, plan.limit)?)
+}
+
 async fn transfer_wave(
     engine: &Engine,
     record: &Record,
@@ -1007,6 +1013,7 @@ async fn transfer_wave(
                 } else if let Some(slow) = engine.outlying_range(&record.download.id)? {
                     if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
                         check_last = false;
+                        pace.restarted(slow);
                         if width > 1 {
                             // The new request must not return to the same slow connection.
                             peers.retired.store(slow % width, Ordering::Relaxed);
@@ -1027,6 +1034,12 @@ async fn transfer_wave(
                     let width = peers.sessions.load(Ordering::Relaxed);
                     let switch = width > 1 && peers.retired.load(Ordering::Relaxed) == usize::MAX;
                     if let Some(slow) = engine.lagging_tail(&record.download.id, switch)? {
+                        if can_split(engine, record, plan)? {
+                            redistribute = true;
+                            wave_stop.cancel();
+                            continue;
+                        }
+                        pace.restarted(slow);
                         if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
                             if switch {
                                 peers.retired.store(slow % width, Ordering::Relaxed);
@@ -1048,6 +1061,12 @@ async fn transfer_wave(
                 let width = peers.gate.width().min(record.download.segments.len());
                 let spare = workers.len() < width;
                 let slow = pace.lagging(&record.download.segments, &run.written, width, spare);
+                drop(queue);
+                if !slow.is_empty() && can_split(engine, record, plan)? {
+                    redistribute = true;
+                    wave_stop.cancel();
+                    continue;
+                }
                 for (index, request) in request_stops.iter().filter(|(i, _)| slow.contains(i)) {
                     *peers.moves.lock().expect("moved ranges").entry(*index).or_default() += 1;
                     request.cancel();

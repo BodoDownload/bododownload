@@ -42,17 +42,17 @@ The original BodoDownload engine took a 21.393 s median on the four-request slow
 
 Three runs per setting on an 8 Gbps line, over HTTPS and HTTP/2 from Google's servers, on the Mac mini that also runs CI. Times include connecting, the final flush to disk and publishing.
 
-| File | v0.1.20, 32 connections | 16 connections | 32 connections | 64 connections |
-| --- | ---: | ---: | ---: | ---: |
-| 2.26 GB | 4.0–5.1 s | 3.4–3.9 s | 3.2–3.5 s | 3.0–3.6 s |
-| 1.78 GB | 2.6–2.7 s | 2.4–3.3 s | 2.5–2.8 s | 2.4–2.6 s |
-| 0.97 GB | 1.6–2.2 s | 1.5–2.3 s | 1.4–1.6 s | 1.4–1.6 s |
+| File | v0.1.20, 32 connections | 32 connections | 64 connections |
+| --- | ---: | ---: | ---: |
+| 2.26 GB | 4.0–5.1 s | 3.6–4.3 s | 3.3–3.7 s |
+| 1.78 GB | 2.6–2.7 s | 2.4–2.7 s | 2.6–2.9 s |
+| 0.97 GB | 1.6–2.2 s | 1.6–1.9 s | 1.7 s |
 
 In an earlier series, 5 of 18 downloads with v0.1.20 took 17 to 38 s, because the last few megabytes sat on a connection that had slowed down.
 
 - Up to 16 HTTP/2 sessions share the requested connections, instead of 4. Eight connections still use four.
 - A large file starts with half of the requested connections, instead of at most eight.
-- Once connections are spare, a range that crawls at under a quarter of the usual speed asks for its remaining bytes on another connection, up to four times.
+- Once connections are spare, a range that crawls at under a quarter of the usual speed asks for its remaining bytes on another connection, up to four times. If enough is left to split, it splits instead.
 - A file with less than two seconds left keeps its ranges. Splitting them would stop every request and flush the file first.
 
 ## Method and limits

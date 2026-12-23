@@ -4,8 +4,8 @@ use crate::{store, Error, Result};
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use base64::Engine as _;
 use reqwest::header::HeaderMap;
+use ring::digest::{Context, SHA256, SHA512};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256, Sha512};
 use std::io::Read;
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
@@ -105,8 +105,10 @@ impl Digests {
         // resumed transfers. Never hash while holding the queue lock.
         tokio::task::spawn_blocking(move || {
             let mut file = store::open_regular_file(&path)?;
-            let mut sha256 = self.sha256.as_ref().map(|_| Sha256::new());
-            let mut sha512 = self.sha512.as_ref().map(|_| Sha512::new());
+            // ring uses the SHA instructions of ARM chips. sha2 0.10 does not, and
+            // took longer to check a large file than a fast connection to fetch it.
+            let mut sha256 = self.sha256.as_ref().map(|_| Context::new(&SHA256));
+            let mut sha512 = self.sha512.as_ref().map(|_| Context::new(&SHA512));
             let mut bytes = vec![0; 256 * 1024];
             loop {
                 if stop.is_cancelled() {
@@ -124,8 +126,8 @@ impl Digests {
                 }
                 progress.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
             }
-            if sha256.is_some_and(|hash| Some(&hash.finalize()[..]) != self.sha256.as_deref())
-                || sha512.is_some_and(|hash| Some(&hash.finalize()[..]) != self.sha512.as_deref())
+            if sha256.is_some_and(|hash| Some(hash.finish().as_ref()) != self.sha256.as_deref())
+                || sha512.is_some_and(|hash| Some(hash.finish().as_ref()) != self.sha512.as_deref())
             {
                 return Err(Error::DigestMismatch);
             }
@@ -148,6 +150,7 @@ fn merge_value(slot: &mut Option<Vec<u8>>, value: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256, Sha512};
 
     #[tokio::test]
     async fn verification_counts_file_bytes_once_for_both_digests() {

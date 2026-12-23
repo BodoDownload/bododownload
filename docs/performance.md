@@ -198,6 +198,17 @@ On montana (macOS 27.2, APFS), the release `transfer_probe` example downloaded f
 
 Many connections pay off when a server throttles each one. Against a fast origin they only add overhead, so eight stays the default. Before this change, the capped server failed 64-connection downloads with `HTTP 503 after retrying`.
 
+## Checksum verification
+
+The file check uses `ring`, which has code for the SHA instructions of ARM chips. The `sha2` 0.10 crate it used before does not. Hashing alone on montana (Apple M5 Pro), 1.5 GiB from memory:
+
+| Digest | `sha2` 0.10 | `ring` 0.17 |
+| --- | --- | --- |
+| SHA-256 | 595 MB/s | 3,290 MB/s |
+| SHA-512 | 943 MB/s | 1,871 MB/s |
+
+A 6.6 GB download with 32 connections and `--sha256` took 22.1 s before and 10.5–11.1 s after. Without a checksum it took 8.0–8.6 s.
+
 ## HTTP/2 session and startup checks
 
 A desktop download can now use a second HTTP/2 connection when at least 128 MiB remain and at least four ranges are allowed. The limit grows to four connections at 256 MiB and eight ranges. A range still needs both its usual permits. Mobile, remote and speed-limited transfers keep one HTTP/2 pool. The secondary connections allow 16 MiB in flight each, with an 8 MiB limit per stream. A retryable failure sends future requests back to the original pool.

@@ -755,6 +755,7 @@ dependencies = [
  "libc",
  "percent-encoding",
  "reqwest",
+ "ring",
  "same-file",
  "serde",
  "serde_json",

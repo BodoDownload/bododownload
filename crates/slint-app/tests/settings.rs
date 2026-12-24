@@ -280,6 +280,21 @@ fn settings_controls_and_back_navigation() {
         assert!(field.y < 320. && field.y > center("Close Connections per file").y);
         app.window().set_size(LogicalSize::new(width, height));
         settle();
+        // iOS reports the frame of its keyboard, and moves it below the window to hide it.
+        let below = center("Close Connections per file");
+        let keyboard = |y| {
+            app.window().set_virtual_keyboard(
+                LogicalPosition::new(0., y),
+                LogicalSize::new(width, 300.),
+                i_slint_core::InternalToken,
+            );
+            settle();
+            center("Close Connections per file")
+        };
+        if width < 840. {
+            assert_eq!(keyboard(height - 300.).y, below.y - 300.);
+        }
+        assert_eq!(keyboard(height), below, "a hidden keyboard kept its space");
         click("16");
         assert_eq!(s.get_connections(), 16);
 

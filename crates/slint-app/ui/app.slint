@@ -58,8 +58,10 @@ export component App inherits FlowWindow {
     always-on-top: Session.compact;
     // Android 11+ reports the presented IME frame separately from layout insets.
     in property <int> keyboard-inset-px: -1;
+    // iOS keeps the size of a hidden keyboard and moves its frame below the window.
     private property <length> keyboard-height: keyboard-inset-px < 0
-        ? self.virtual-keyboard-size.height : keyboard-inset-px * 1phx;
+        ? clamp(self.height - self.virtual-keyboard-position.y, 0px, self.virtual-keyboard-size.height)
+        : keyboard-inset-px * 1phx;
     icon: @image-url("../../../design/brand/app-icon.svg");
     preferred-width: 1240px; preferred-height: 820px;
     min-width: 300px; min-height: 320px;

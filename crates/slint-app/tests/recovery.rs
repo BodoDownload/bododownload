@@ -12,33 +12,36 @@ fn sequential_pause_requires_consent_and_preserves_the_requested_digest() {
         .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
         .unwrap();
     let url = format!("http://{}/fixture.zip", server.local_addr().unwrap());
-    let (release, mut waiting) = tokio::sync::watch::channel(false);
+    let (release, waiting) = tokio::sync::watch::channel(false);
     runtime.spawn(async move {
         while let Ok((mut stream, _)) = server.accept().await {
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                let Ok(byte) = stream.read_u8().await else {
+            let mut waiting = waiting.clone();
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let Ok(byte) = stream.read_u8().await else {
+                        return;
+                    };
+                    request.push(byte);
+                }
+                let probe = String::from_utf8_lossy(&request)
+                    .to_lowercase()
+                    .contains("\r\nrange:");
+                let _ = stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+                if probe {
                     return;
-                };
-                request.push(byte);
-            }
-            let probe = String::from_utf8_lossy(&request)
-                .to_lowercase()
-                .contains("\r\nrange:");
-            let _ = stream
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n",
-                )
-                .await;
-            if probe {
-                continue;
-            }
-            let block = vec![b'X'; 512 * 1024];
-            let _ = stream.write_all(&block).await;
-            if !*waiting.borrow() {
-                let _ = waiting.changed().await;
-            }
-            let _ = stream.write_all(&block).await;
+                }
+                let block = vec![b'X'; 512 * 1024];
+                let _ = stream.write_all(&block).await;
+                if !*waiting.borrow() {
+                    let _ = waiting.changed().await;
+                }
+                let _ = stream.write_all(&block).await;
+            });
         }
     });
     i_slint_backend_testing::init_integration_test_with_system_time();
@@ -103,11 +106,18 @@ fn sequential_pause_requires_consent_and_preserves_the_requested_digest() {
                 assert!(s.get_can_relocate());
                 assert_eq!(s.get_integrity(), "Required");
                 s.invoke_dismiss();
-                release.send(true).unwrap();
                 s.invoke_act(ActionId::Resume, row.id);
                 stage = 2;
             }
-            (2, TransferStatus::Completed) => {
+            (2, TransferStatus::Downloading) if row.has_bytes => {
+                s.invoke_act(ActionId::Pause, row.id);
+                assert!(s.get_opened());
+                assert_eq!(s.get_panel(), PanelId::ConfirmPause);
+                release.send(true).unwrap();
+                stage = 3;
+            }
+            (3, TransferStatus::Completed) => {
+                assert!(!s.get_opened(), "nothing is left to pause");
                 s.invoke_act(ActionId::Details, row.id);
                 assert_eq!(s.get_integrity(), "Verified");
                 slint::quit_event_loop().unwrap();

@@ -1,7 +1,7 @@
 //! Project an engine snapshot into live models without replacing row identities.
 use super::{actions::Selection, model, Controller};
 use crate::{models, projection, ActionId, App, PanelId, Session, Transfer, TransferStatus};
-use bododownload_engine::DownloadState as State;
+use bododownload_engine::{Download, DownloadState as State};
 use slint::{ComponentHandle, Model, ModelRc};
 use std::{collections::HashSet, time::Duration};
 
@@ -89,6 +89,28 @@ impl Controller {
             if !retained.contains(&i) {
                 self.rows.push(row);
             }
+        }
+    }
+
+    // A download can finish while the question about pausing it is open.
+    fn recheck_pause(&mut self, s: &Session, items: &[Download]) {
+        let warned = &mut self.pausing.warned;
+        if warned.is_empty() {
+            return;
+        }
+        warned.retain(|id| {
+            items.iter().any(|d| {
+                d.id == *id
+                    && matches!(
+                        d.state,
+                        State::Queued | State::Preparing | State::Downloading
+                    )
+            })
+        });
+        if warned.is_empty() {
+            s.invoke_dismiss();
+        } else {
+            s.set_restart_count(warned.len() as i32);
         }
     }
 
@@ -211,6 +233,9 @@ impl Controller {
             matches!(action, None | Some(ActionId::Tab | ActionId::Filter)),
         );
         app.invoke_reindex_rows(true);
+        if s.get_opened() && s.get_panel() == PanelId::ConfirmPause {
+            self.recheck_pause(&s, &items);
+        }
         if s.get_opened() && s.get_panel() == PanelId::Details {
             if let Some(d) = items.iter().find(|d| d.id == s.get_detail().id.as_str()) {
                 let mut detail = projection::transfer(d, self.view.selected.contains(&d.id));

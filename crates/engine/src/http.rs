@@ -1,9 +1,10 @@
 //! Coordinate probes, sequential transfers and concurrent range workers.
 mod response;
 mod resume;
+mod span;
 pub(crate) mod tuning;
 mod writer;
-use pace::{Pace, RangeRequest};
+use pace::{Pace, RangeRequest, Situation};
 use response::{
     check_encoding, check_full_body, is_web_page, network_error, parse_content_range, retryable,
     status_error, strong_etag, wait_to_retry, ContentRange,
@@ -12,6 +13,7 @@ pub(crate) use resume::{
     checkpoint_size, handoff_validator, has_reusable_stage, verify_replacement,
 };
 use resume::{durable_stage_size, replacement_error};
+use span::Span;
 use writer::Progress;
 
 pub(crate) mod filename;
@@ -21,7 +23,7 @@ pub(super) mod preview;
 mod session_tests;
 
 use crate::integrity::Digests;
-use crate::model::{Record, Split, Validator};
+use crate::model::{Record, Validator};
 use crate::store::{stage_path, sync_directory_async};
 use crate::{Body, Control, Engine, Error, LinkProbe, Result, Segment};
 
@@ -51,7 +53,7 @@ struct Peers {
     validator: Validator,
     sessions: AtomicUsize,
     retired: AtomicUsize,
-    /// How often each lagging range moved to another session.
+    /// How often each lane moved to another session.
     moves: Mutex<HashMap<usize, usize>>,
     receiving: AtomicUsize,
     /// How many ranges have stopped receiving so far.
@@ -82,18 +84,13 @@ impl Peers {
         }
     }
 
-    fn session(&self, segment: usize) -> usize {
+    fn session(&self, lane: usize) -> usize {
         let width = self.sessions.load(Ordering::Relaxed);
-        let moved = self
-            .moves
-            .lock()
-            .expect("moved ranges")
-            .get(&segment)
-            .copied();
-        let assigned = (segment + moved.unwrap_or(0)) % width;
+        let moved = self.moves.lock().expect("moved ranges").get(&lane).copied();
+        let assigned = (lane + moved.unwrap_or(0)) % width;
         if width > 1 && assigned == self.retired.load(Ordering::Relaxed) {
             // Spread the displaced streams over the other established sessions.
-            (assigned + 1 + (segment / width) % (width - 1)) % width
+            (assigned + 1 + (lane / width) % (width - 1)) % width
         } else {
             assigned
         }
@@ -179,7 +176,7 @@ struct Limited {
 struct RangeWorker<'a> {
     id: &'a str,
     peers: &'a Peers,
-    segment: usize,
+    lane: usize,
 }
 
 struct ActiveStream {
@@ -492,12 +489,11 @@ async fn transfer_sequential(
             let file = open_stage(stage, stage_exists, true, &control.stop).await?;
             let _active = ActiveStream::new(engine, id);
             let file = Arc::new(file.into_std().await);
-            let segment = (!record.download.segments.is_empty()).then_some(0);
             let guard = record
                 .remote
                 .as_ref()
                 .map(|remote| (stage, remote.reserve_bytes));
-            let mut progress = Progress::new(engine, id, segment, 0, guard);
+            let mut progress = Progress::new(engine, id, None, 0, guard);
             progress
                 .copy(
                     &mut response.response,
@@ -714,7 +710,7 @@ async fn get(
     let permits = engine.stream_permits(url, id, stop).await?;
     let active = id.map(|id| ActiveStream::new(engine, id));
     // A peer may have fallen back while this range waited for a permit.
-    let session = worker.map_or(0, |w| w.peers.session(w.segment));
+    let session = worker.map_or(0, |w| w.peers.session(w.lane));
     let mut request = engine
         .range_client(session)
         .get(url.clone())
@@ -760,7 +756,6 @@ fn session_count(protocol: reqwest::Version, bytes: u64, streams: usize, limited
 struct RangePlan {
     changes: tokio::sync::watch::Receiver<usize>,
     limit: usize,
-    allow_redistribution: bool,
     /// Another request can use another connection.
     movable: bool,
 }
@@ -798,14 +793,12 @@ async fn transfer_ranges(
         )))
     };
     let mut peers = make_peers(&record, limit, true)?;
-    let initial_count = record.download.segments.len();
-    if initial_count < limit || record.download.bytes_written > 0 {
-        record = engine.redistribute_tails(&id, stop, limit, Split::ConnectionLimit)?;
+    if record.download.segments.len() < limit || record.download.bytes_written > 0 {
+        record = engine.redistribute_tails(&id, stop, limit)?;
     }
     let mut plan = RangePlan {
         changes,
         limit,
-        allow_redistribution: record.download.segments.len() == initial_count,
         movable: false,
     };
     loop {
@@ -828,18 +821,9 @@ async fn transfer_ranges(
         }
         // All writers have stopped and their successful writes are durable.
         // Coalesce edits made during the flush before starting any new requests.
-        let next = *plan.changes.borrow_and_update();
-        let reason = if next == plan.limit {
-            Split::IdleWorkers
-        } else {
-            Split::ConnectionLimit
-        };
-        record = engine.redistribute_tails(&id, stop, next, reason)?;
-        if reason == Split::ConnectionLimit {
-            plan.limit = next;
-            peers = make_peers(&record, next, false)?;
-        }
-        plan.allow_redistribution = false;
+        plan.limit = *plan.changes.borrow_and_update();
+        record = engine.redistribute_tails(&id, stop, plan.limit)?;
+        peers = make_peers(&record, plan.limit, false)?;
     }
 }
 
@@ -888,18 +872,6 @@ async fn sync_ranges(
     .await
 }
 
-/// Split tails as soon as no range waits for a connection. Any later, and what is left of a slow
-/// range can be too short to split.
-fn tails_can_split(unfinished: usize, most: usize, width: usize) -> bool {
-    unfinished <= most.min(width)
-}
-
-/// Splitting puts more connections on a slow range than asking for it again does.
-fn can_split(engine: &Engine, record: &Record, plan: &RangePlan) -> Result<bool> {
-    Ok(plan.allow_redistribution
-        && engine.can_redistribute_tails(&record.download.id, plan.limit)?)
-}
-
 async fn transfer_wave(
     engine: &Engine,
     record: &Record,
@@ -910,192 +882,86 @@ async fn transfer_wave(
     plan: &mut RangePlan,
 ) -> Result<bool> {
     let started = tokio::time::Instant::now();
-    let mut tail_check = started + Duration::from_millis(300);
     let skew_check = started + Duration::from_millis(400);
     let mut next_checkpoint = started + CHECKPOINT_INTERVAL;
     let mut next_sample = started + tuning::WINDOW;
+    let mut next_look = started + pace::TICK;
+    let id = &record.download.id;
     peers.gate.start_window(record.download.bytes_written);
-    let mut workers = JoinSet::new();
-    let mut request_stops = Vec::new();
     let wave_stop = stop.child_token();
-    // Lowering the limit can leave more disjoint holes than available slots.
-    // Keep every durable prefix and process the remaining ranges in batches.
-    let slots = Arc::new(tokio::sync::Semaphore::new(plan.limit));
-    let mut check_skew = plan.allow_redistribution
-        && record.download.segments.len() >= 3
-        && record
-            .download
-            .segments
-            .iter()
-            .all(|segment| segment.written == 0);
-    let mut check_last = check_skew;
-    let mut pace = Pace::new(record);
-    let mut next_pace = started + pace::TICK;
-    for (index, segment) in record.download.segments.iter().cloned().enumerate() {
-        if segment.written >= segment.end - segment.start {
-            continue;
-        }
-        let engine = engine.clone();
-        let stage = stage.to_owned();
-        let stop = wave_stop.clone();
-        let request = Arc::new(RangeRequest::default());
-        request_stops.push((index, Arc::clone(&request)));
-        let id = record.download.id.clone();
-        let reserve = record.remote.as_ref().map(|remote| remote.reserve_bytes);
-        let peers = Arc::clone(peers);
-        let slots = Arc::clone(&slots);
-        workers.spawn(async move {
-            let _slot = tokio::select! {
-                biased;
-                _ = stop.cancelled() => return Err(Error::Stopped),
-                slot = slots.acquire() => slot.expect("range slots never close"),
-            };
-            let guard = reserve.map(|reserve| (stage.as_path(), reserve));
-            let mut progress = Progress::new(&engine, &id, Some(index), segment.written, guard);
-            loop {
-                let file = open_stage(&stage, true, false, &stop).await?;
-                let token = request.renew(&stop);
-                let result =
-                    transfer_range(&engine, &segment, &token, file, &mut progress, &peers).await;
-                // Only this request was stopped. Continue from the last acknowledged write.
-                if !matches!(result, Err(Error::Stopped)) || stop.is_cancelled() {
-                    return result;
-                }
-            }
-        });
-    }
-    let mut tail_check_workers = if plan.allow_redistribution {
-        workers.len().min(plan.limit) / 2
-    } else {
-        0
+    let mut ranges = Ranges {
+        engine,
+        record,
+        stage,
+        peers,
+        stop: wave_stop.clone(),
+        // Lowering the limit can leave more disjoint holes than available slots.
+        // Keep every durable prefix and process the remaining ranges in batches.
+        slots: Arc::new(tokio::sync::Semaphore::new(plan.limit)),
+        workers: JoinSet::new(),
+        pace: Pace::new(record.download.bytes_written),
+        free: Vec::new(),
     };
+    for (lane, segment) in record.download.segments.iter().enumerate() {
+        if segment.written < segment.end - segment.start {
+            ranges.start(segment, lane);
+        }
+    }
+    // Small files use fewer connections from start to end.
+    let most = ranges.workers.len().min(plan.limit);
+    let mut check_skew = record.download.segments.len() >= 3
+        && record.download.segments.iter().all(|s| s.written == 0);
     let mut redistribute = false;
     let mut failure = None;
-    while !workers.is_empty() {
-        let idle_workers = tails_can_split(workers.len(), tail_check_workers, peers.gate.width())
-            && failure.is_none()
-            && !wave_stop.is_cancelled();
+    while !ranges.workers.is_empty() {
         let result = tokio::select! {
             biased;
-            result = workers.join_next() => result,
+            result = ranges.workers.join_next() => result,
             _ = plan.changes.changed(), if !wave_stop.is_cancelled() => {
                 redistribute = true;
                 wave_stop.cancel();
                 continue;
             },
-            _ = tokio::time::sleep_until(tail_check), if idle_workers => {
-                if plan.movable {
-                    let queue = engine.queue();
-                    let run = &queue.running[&record.download.id];
-                    if pace.nearly_done(&record.download.segments, &run.written) {
-                        tail_check = tokio::time::Instant::now() + pace::TICK;
-                        continue;
-                    }
-                }
-                // Test again only when another worker finishes.
-                tail_check_workers = workers.len() - 1;
-                if !stop.is_cancelled() && engine.can_redistribute_tails(&record.download.id, plan.limit)? {
-                    redistribute = true;
-                    wave_stop.cancel();
-                }
-                continue;
-            }
             _ = tokio::time::sleep_until(skew_check), if check_skew && !wave_stop.is_cancelled() => {
                 check_skew = false;
                 let width = peers.sessions.load(Ordering::Relaxed);
-                if let Some(slow) = peers.retire_slow_session(engine, &record.download.id) {
-                    check_last = false;
-                    for (index, request) in &request_stops {
-                        if index % width == slow {
-                            request.cancel();
-                        }
+                if let Some(slow) = peers.retire_slow_session(engine, id) {
+                    let slow: Vec<_> = ranges.pace.tracks().iter()
+                        .filter(|track| track.lane % width == slow)
+                        .map(|track| track.span.start)
+                        .collect();
+                    for start in slow {
+                        ranges.pace.ask_again(start);
                     }
-                } else if let Some(slow) = engine.outlying_range(&record.download.id)? {
-                    if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
-                        check_last = false;
-                        pace.restarted(slow);
-                        if width > 1 {
-                            // The new request must not return to the same slow connection.
-                            peers.retired.store(slow % width, Ordering::Relaxed);
-                        }
-                        request.cancel();
+                } else if let Some(slow) = engine.outlying_range(id)? {
+                    if let Some(lane) = ranges.pace.ask_again(slow).filter(|_| width > 1) {
+                        // The new request must not return to the same slow connection.
+                        peers.retired.store(lane % width, Ordering::Relaxed);
                     }
                 }
                 continue;
             }
-            // A short range cannot split. Give the last worker time to catch up before
-            // reopening its unwritten suffix once through the same validated retry path.
-            _ = tokio::time::sleep(Duration::from_millis(300)),
-                if check_last && workers.len() == 1 && !wave_stop.is_cancelled() => {
-                check_last = false;
-                if peers.receiving() == 1 {
-                    // If other sessions are idle, even a nearly finished range
-                    // can move to a different connection for its single retry.
-                    let width = peers.sessions.load(Ordering::Relaxed);
-                    let switch = width > 1 && peers.retired.load(Ordering::Relaxed) == usize::MAX;
-                    if let Some(slow) = engine.lagging_tail(&record.download.id, switch)? {
-                        if can_split(engine, record, plan)? {
-                            redistribute = true;
-                            wave_stop.cancel();
-                            continue;
-                        }
-                        pace.restarted(slow);
-                        if let Some((_, request)) = request_stops.iter().find(|(index, _)| *index == slow) {
-                            if switch {
-                                peers.retired.store(slow % width, Ordering::Relaxed);
-                            }
-                            request.cancel();
-                        }
-                    }
-                }
-                continue;
-            }
-            // With connections to spare, a crawling range asks again on another one.
-            _ = tokio::time::sleep_until(next_pace), if plan.movable && !wave_stop.is_cancelled() => {
-                next_pace = tokio::time::Instant::now() + pace::TICK;
-                let queue = engine.queue();
-                if queue.settings.speed_limit_bytes_per_second.is_some() {
-                    continue;
-                }
-                let run = &queue.running[&record.download.id];
-                let width = peers.gate.width().min(record.download.segments.len());
-                let spare = workers.len() < width;
-                let slow = pace.lagging(&record.download.segments, &run.written, width, spare);
-                drop(queue);
-                if !slow.is_empty() && can_split(engine, record, plan)? {
-                    redistribute = true;
-                    wave_stop.cancel();
-                    continue;
-                }
-                for (index, request) in request_stops.iter().filter(|(i, _)| slow.contains(i)) {
-                    *peers.moves.lock().expect("moved ranges").entry(*index).or_default() += 1;
-                    request.cancel();
-                }
-                continue;
+            _ = tokio::time::sleep_until(next_look), if !wave_stop.is_cancelled() => {
+                next_look = tokio::time::Instant::now() + pace::TICK;
+                None
             }
             _ = tokio::time::sleep_until(next_sample), if !wave_stop.is_cancelled() => {
-                let queue = engine.queue();
-                let run = &queue.running[&record.download.id];
-                let retire = peers.gate.sample(engine, run.received,
-                    peers.validator.length.saturating_sub(run.received), peers.receiving(),
-                    queue.settings.speed_limit_bytes_per_second.is_some());
+                let (received, limited) = progress(engine, id);
+                let retire = peers.gate.sample(engine, received,
+                    peers.validator.length.saturating_sub(received), peers.receiving(), limited);
                 // Only shed excess requests after a full, unthrottled trial.
                 // Their workers rejoin the gate at the last written offset.
-                if retire > 0 {
-                    for (_, request) in request_stops.iter().rev().filter(|(i, _)| {
-                        let segment = &record.download.segments[*i];
-                        let written = run.written[*i];
-                        written > segment.written && written < segment.end - segment.start
-                    }).take(retire) {
-                        request.cancel();
-                    }
+                let receiving = ranges.pace.tracks().iter().rev()
+                    .filter(|track| track.span.state().is_receiving());
+                for track in receiving.take(retire) {
+                    track.request.cancel();
                 }
                 next_sample = tokio::time::Instant::now() + tuning::WINDOW;
                 continue;
             }
             _ = tokio::time::sleep_until(next_checkpoint), if !wave_stop.is_cancelled() => {
                 let sync_started = tokio::time::Instant::now();
-                if let Err(error) = sync_ranges(engine, &record.download.id, checkpoint_file, false).await {
+                if let Err(error) = sync_ranges(engine, id, checkpoint_file, false).await {
                     failure = Some(error);
                     wave_stop.cancel();
                 }
@@ -1108,7 +974,7 @@ async fn transfer_wave(
         };
         if let Some(result) = result {
             match result.unwrap_or(Err(Error::Worker)) {
-                Ok(()) => {}
+                Ok(start) => ranges.free.extend(ranges.pace.remove(start)),
                 Err(Error::Stopped) if redistribute => {}
                 Err(error) => {
                     // A canceled sibling can report Stopped before the real
@@ -1131,6 +997,10 @@ async fn transfer_wave(
                 }
             }
         }
+        if !wave_stop.is_cancelled() && ranges.help(most, plan.movable)? {
+            // The early check compares ranges that started together.
+            check_skew = false;
+        }
     }
     if let Some(error) = failure {
         return Err(error);
@@ -1141,16 +1011,126 @@ async fn transfer_wave(
     Ok(redistribute)
 }
 
+/// The ranges of a file that are being fetched, one connection each.
+struct Ranges<'a> {
+    engine: &'a Engine,
+    record: &'a Record,
+    stage: &'a Path,
+    peers: &'a Arc<Peers>,
+    stop: CancellationToken,
+    slots: Arc<tokio::sync::Semaphore>,
+    workers: JoinSet<Result<u64>>,
+    pace: Pace,
+    /// Lanes of finished ranges. Their connections are open and worked well.
+    free: Vec<usize>,
+}
+
+impl Ranges<'_> {
+    fn start(&mut self, segment: &Segment, lane: usize) {
+        let span = Arc::new(Span::new(segment));
+        let request = Arc::new(RangeRequest::default());
+        self.pace.add(Arc::clone(&span), Arc::clone(&request), lane);
+        let written = segment.written;
+        let engine = self.engine.clone();
+        let stage = self.stage.to_owned();
+        let stop = self.stop.clone();
+        let id = self.record.download.id.clone();
+        let reserve = self.record.remote.as_ref().map(|r| r.reserve_bytes);
+        let peers = Arc::clone(self.peers);
+        let slots = Arc::clone(&self.slots);
+        self.workers.spawn(async move {
+            let _slot = tokio::select! {
+                biased;
+                _ = stop.cancelled() => return Err(Error::Stopped),
+                slot = slots.acquire() => slot.expect("range slots never close"),
+            };
+            let guard = reserve.map(|reserve| (stage.as_path(), reserve));
+            let mut progress = Progress::new(&engine, &id, Some(Arc::clone(&span)), written, guard);
+            loop {
+                let file = open_stage(&stage, true, false, &stop).await?;
+                let token = request.renew(&stop);
+                let result =
+                    transfer_range(&engine, &span, lane, &token, file, &mut progress, &peers).await;
+                // Only this request was stopped. Continue from the last acknowledged write.
+                if !matches!(result, Err(Error::Stopped)) || stop.is_cancelled() {
+                    return result.map(|()| span.start);
+                }
+            }
+        });
+    }
+
+    /// Give spare connections a share of the ranges that would finish last, so that all of them
+    /// stay busy until the file is complete. Returns whether a range was split.
+    fn help(&mut self, most: usize, movable: bool) -> Result<bool> {
+        self.pace.look();
+        let id = &self.record.download.id;
+        let mut split = false;
+        loop {
+            let width = most.min(self.peers.gate.width());
+            if self.workers.len() >= width {
+                return Ok(split);
+            }
+            let (received, limited) = progress(self.engine, id);
+            let situation = Situation {
+                received,
+                width,
+                limited,
+                movable,
+            };
+            let Some(help) = self.pace.help(&situation) else {
+                return Ok(split);
+            };
+            let rest = match help.keep {
+                Some(keep) => {
+                    let track = self
+                        .pace
+                        .tracks()
+                        .iter()
+                        .find(|t| t.span.start == help.start);
+                    let span = Arc::clone(&track.expect("tracked range").span);
+                    let rest = self
+                        .engine
+                        .split_range(id, help.start, || span.split(keep))?;
+                    if rest.is_none() && !help.again {
+                        return Ok(split);
+                    }
+                    rest
+                }
+                None => None,
+            };
+            if help.again {
+                let lane = self.pace.ask_again(help.start).expect("tracked range");
+                let mut moves = self.peers.moves.lock().expect("moved ranges");
+                *moves.entry(lane).or_default() += 1;
+            }
+            if let Some(rest) = rest {
+                split = true;
+                let next = self.record.download.segments.len() + self.pace.tracks().len();
+                let lane = self.free.pop().unwrap_or(next);
+                self.start(&rest, lane);
+            }
+        }
+    }
+}
+
+/// How many bytes the file has now, and whether a speed limit applies.
+fn progress(engine: &Engine, id: &str) -> (u64, bool) {
+    let queue = engine.queue();
+    let limited = queue.settings.speed_limit_bytes_per_second.is_some();
+    (queue.running[id].received, limited)
+}
+
 async fn transfer_range(
     engine: &Engine,
-    segment: &Segment,
+    span: &Span,
+    lane: usize,
     stop: &CancellationToken,
     mut file: File,
     progress: &mut Progress<'_>,
     peers: &Peers,
 ) -> Result<()> {
     let url = Url::parse(&peers.validator.resource).map_err(|_| Error::InvalidUrl)?;
-    file.seek(io::SeekFrom::Start(segment.start + progress.written))
+    file.seek(io::SeekFrom::Start(span.start + progress.written))
         .await?;
     let file = Arc::new(file.into_std().await);
     let mut attempt = 0;
@@ -1164,7 +1144,17 @@ async fn transfer_range(
         let ended = peers.ended();
         let written = progress.written;
         let gained = engine.gained(progress.id);
-        let result = receive_range(engine, &url, segment, stop, &file, progress, peers).await;
+        let missing = span.ask(written);
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let worker = RangeWorker {
+            id: progress.id,
+            peers,
+            lane,
+        };
+        let result = receive_range(engine, &url, missing, worker, stop, &file, progress).await;
+        span.rest();
         if let Err(error) = &result {
             peers.fallback(error);
         }
@@ -1254,21 +1244,25 @@ async fn connection_capped(peers: &Peers, ended: usize, stop: &CancellationToken
 async fn receive_range(
     engine: &Engine,
     url: &Url,
-    segment: &Segment,
+    missing: std::ops::Range<u64>,
+    worker: RangeWorker<'_>,
     stop: &CancellationToken,
     file: &Arc<StdFile>,
     progress: &mut Progress<'_>,
-    peers: &Peers,
 ) -> Result<()> {
-    let start = segment.start + progress.written;
-    let end = segment.end;
-    let worker = Some(RangeWorker {
-        id: progress.id,
-        peers,
-        segment: progress.segment.expect("range has a segment"),
-    });
+    let std::ops::Range { start, end } = missing;
+    let peers = worker.peers;
     progress.accepted = false;
-    let mut response = get_range(engine, url, &peers.validator, start, end, worker, stop).await?;
+    let mut response = get_range(
+        engine,
+        url,
+        &peers.validator,
+        start,
+        end,
+        Some(worker),
+        stop,
+    )
+    .await?;
     progress.accepted = true;
     let _receiving = Receiving::new(peers);
     progress

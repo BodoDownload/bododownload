@@ -34,7 +34,7 @@ The original BodoDownload engine took a 21.393 s median on the four-request slow
 
 - BodoDownload batches up to 1 MiB per active HTTP request. On Unix the file writer uses vectored I/O, so each request can write multiple received chunks together.
 - The engine sets the staging file’s logical length for a known-size range transfer, then records which byte ranges have been written. It flushes the staging file and persists offsets together every four seconds, at pause, and before publication. The final filename appears after all ranges complete. The initial implementation flushed on each range’s own schedule.
-- When at least three comparable requests are running and one is far behind, the engine can reopen that request from its last acknowledged write. If one large tail remains after the other requests finish, the engine can split the unfinished suffix using its durable checkpoint. Both paths preserve the validator checks.
+- When at least three comparable requests are running and one is far behind, the engine can reopen that request from its last acknowledged write. A connection that finishes its range takes over part of the range that would finish last. Both paths preserve the validator checks. See [Full speed until the end](#full-speed-until-the-end).
 - The default cap is eight requests for eligible files. Smaller files and servers without safe byte ranges use fewer. The Add URL dialog and Settings accept 1 to 64.
 - A server that caps connections per client and answers extra ranges with 429 or 503 does not fail the download. A refused range waits for one of its siblings to finish instead of spending a retry, so the download settles at whatever the server allows.
 
@@ -52,8 +52,33 @@ In an earlier series, 5 of 18 downloads with v0.1.20 took 17 to 38 s, because th
 
 - Up to 16 HTTP/2 sessions share the requested connections, instead of 4. Eight connections still use four.
 - A large file starts with half of the requested connections, instead of at most eight.
-- Once connections are spare, a range that crawls at under a quarter of the usual speed asks for its remaining bytes on another connection, up to four times. If enough is left to split, it splits instead.
-- A file with less than two seconds left keeps its ranges. Splitting them would stop every request and flush the file first.
+- Once connections are spare, a range that crawls at under a quarter of the usual speed asks for its remaining bytes on another connection, up to four times.
+
+## Full speed until the end
+
+Servers rarely give every connection the same speed. With fixed ranges, the fast connections finish first and the last few megabytes arrive over one or two slow ones. Now a connection that finishes takes over the far end of the range that would finish last, and no other request stops for it.
+
+A local server gave each of the eight connections its own steady speed. The ideal time is the file size divided by all speeds together, plus the slower start that files of 256 MB and more get.
+
+| File and speed per connection | v0.1.21 | Now |
+| --- | ---: | ---: |
+| 100 MB, 0.8–2 MB/s | 16.0 s | 9.3 s |
+| 400 MB, 4.6–6 MB/s | 14.4 s | 11.9 s |
+| 400 MB, 3–8 MB/s | 11.9 s | 11.1 s |
+
+Three rounds each on public mirrors from the Mac mini, eight connections, for a 128 MB file. The table shows the time for the last fifth of the file.
+
+| Mirror | v0.1.21 | Now |
+| --- | ---: | ---: |
+| Germany | 2.0–3.6 s | 0.8–1.0 s |
+| Japan | 3.3–7.1 s | 3.0 s |
+| Australia | 1.5–2.0 s | 1.5–1.8 s |
+
+Ten rounds of an 836 MB file from Google took 2.2 s with both. Every file matched its checksum.
+
+- The engine compares how long each range still needs, not how many bytes it has left. Both parts of a split should end together.
+- A new request has to wait for the server's answer. The engine measures that delay and leaves a range alone when help would come too late.
+- A split only moves the end of a range. Saved offsets stay valid, so nothing is flushed for it. Downloads that were killed and paused at random moments all matched their source byte for byte.
 
 ## Method and limits
 

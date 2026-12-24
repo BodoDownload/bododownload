@@ -1,4 +1,5 @@
 //! Batch transport chunks into bounded writes and account for bytes only after writing.
+use super::span::{Span, Taken};
 use super::{on_disk, read_chunk, WRITE_BATCH_BYTES};
 use crate::{Engine, Error, Result};
 use bytes::Bytes;
@@ -17,7 +18,8 @@ const WRITE_BATCH_SLICES: usize = 32;
 pub(super) struct Progress<'a> {
     engine: &'a Engine,
     pub(super) id: &'a str,
-    pub(super) segment: Option<usize>,
+    /// The range this connection fetches. A whole body has none.
+    pub(super) span: Option<Arc<Span>>,
     pub(super) written: u64,
     /// The server answered the last request with the right range.
     pub(super) accepted: bool,
@@ -28,14 +30,14 @@ impl<'a> Progress<'a> {
     pub(super) fn new(
         engine: &'a Engine,
         id: &'a str,
-        segment: Option<usize>,
+        span: Option<Arc<Span>>,
         written: u64,
         guard: Option<(&'a Path, u64)>,
     ) -> Self {
         Self {
             engine,
             id,
-            segment,
+            span,
             written,
             accepted: false,
             guard,
@@ -52,13 +54,39 @@ impl<'a> Progress<'a> {
     ) -> Result<()> {
         let mut received = 0_u64;
         let mut batch = WriteBatch::new();
-        while let Some(mut chunk) = read_chunk(response, stop).await? {
+        let requested = self
+            .span
+            .as_ref()
+            .map(|span| span.state().from)
+            .zip(expected);
+        let requested = requested.map(|(from, length)| from + length);
+        loop {
+            let mut chunk = match read_chunk(response, stop).await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(Error::Stopped) if requested.is_some() && expected != Some(received) => {
+                    // These bytes are good. Do not ask for them again.
+                    if batch.len > 0 {
+                        self.write(file, batch).await?;
+                    }
+                    return Err(Error::Stopped);
+                }
+                Err(error) => return Err(error),
+            };
             received = received
                 .checked_add(chunk.len() as u64)
                 .ok_or(Error::InvalidRange)?;
             if expected.is_some_and(|expected| received > expected) {
                 return Err(Error::InvalidRange);
             }
+            let taken = match (&self.span, requested) {
+                (Some(span), Some(requested)) => span.take(chunk.len(), requested),
+                _ => Taken {
+                    bytes: chunk.len(),
+                    cut: false,
+                },
+            };
+            chunk.truncate(taken.bytes);
             self.engine
                 .wait_for_transfer_budget(chunk.len() as u64, stop)
                 .await?;
@@ -72,6 +100,13 @@ impl<'a> Progress<'a> {
                 if batch.is_full() && (!chunk.is_empty() || expected != Some(received)) {
                     batch = self.write(file, batch).await?;
                 }
+            }
+            if taken.cut {
+                // Another connection fetches the rest. Leave it unread.
+                if batch.len > 0 {
+                    self.write(file, batch).await?;
+                }
+                return Ok(());
             }
             if expected != Some(received) && permits.is_some_and(crate::Permits::should_yield) {
                 if batch.len > 0 {
@@ -105,7 +140,8 @@ impl<'a> Progress<'a> {
             on_disk(write).await?
         };
         self.written += bytes;
-        self.engine.report(self.id, self.segment, bytes);
+        let start = self.span.as_ref().map_or(0, |span| span.start);
+        self.engine.report(self.id, Some(start), bytes);
         Ok(batch)
     }
 }

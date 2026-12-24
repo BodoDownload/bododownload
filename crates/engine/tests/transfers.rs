@@ -61,6 +61,8 @@ enum Timing {
         slow_range_finished: Arc<AtomicBool>,
     },
     StallRanges(Vec<(usize, usize)>),
+    /// Every connection gets about 1 MB/s for the bytes before this offset.
+    SlowBefore(usize),
     /// Every range response ends after this many bytes, like a proxy that recycles connections.
     CloseAfter(usize),
     HoldAfterPrefix(CancellationToken),
@@ -269,6 +271,8 @@ impl Server {
                 | Timing::CloseAfter(_)
                 | Timing::LateTail { .. }
                 | Timing::StallRanges(_) => Duration::ZERO,
+                Timing::SlowBefore(offset) if start < *offset => Duration::from_millis(60),
+                Timing::SlowBefore(_) => Duration::ZERO,
                 Timing::EarlyRefresh {
                     original_end,
                     replacement_sent,
@@ -344,6 +348,29 @@ async fn observe(engine: &Engine, id: &str, condition: impl Fn(&Download) -> boo
     })
     .await
     .expect("timed out waiting for the expected download state")
+}
+
+/// The original range is requested once. Later requests continue it up to its end without a gap.
+/// A request can name more than it delivers, since another one can take over its far end.
+/// Returns where the later requests start.
+fn continued_from(requests: &[(usize, usize)], range: (usize, usize)) -> usize {
+    let mut pieces: Vec<_> = requests
+        .iter()
+        .copied()
+        .filter(|&(start, end)| start >= range.0 && end <= range.1 && end > 1)
+        .collect();
+    pieces.sort_unstable_by_key(|&(start, end)| (start, std::cmp::Reverse(end)));
+    let original = pieces.iter().position(|&piece| piece == range);
+    pieces.remove(original.expect("the original request"));
+    assert!(!pieces.is_empty(), "nothing continued it: {requests:?}");
+    for pair in pieces.windows(2) {
+        assert!(
+            pair[0].0 < pair[1].0 && pair[1].0 <= pair[0].1,
+            "{requests:?}"
+        );
+    }
+    assert_eq!(pieces.last().unwrap().1, range.1, "{requests:?}");
+    pieces[0].0
 }
 
 async fn reopen(directory: &Path) -> Engine {
@@ -614,7 +641,6 @@ async fn paused_offsets_survive_relaunch_and_resume_from_durable_prefixes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn idle_workers_split_two_stalled_ranges() {
     const RANGE: usize = 8 * MIB;
-    const HALF: usize = RANGE / 2;
     let fixture = fixture_with_timing(
         4 * RANGE,
         true,
@@ -633,23 +659,45 @@ async fn idle_workers_split_two_stalled_ranges() {
     })
     .await;
 
-    let mut requested = fixture.requests.lock().unwrap().clone();
-    requested.sort_unstable();
-    assert_eq!(
-        requested,
-        [
-            (0, HALF),
-            (0, RANGE),
-            (HALF, RANGE),
-            (RANGE, RANGE + HALF),
-            (RANGE, 2 * RANGE),
-            (RANGE + HALF, 2 * RANGE),
-            (2 * RANGE, 3 * RANGE),
-            (3 * RANGE, 4 * RANGE),
-        ]
-    );
+    let requested = fixture.requests.lock().unwrap().clone();
+    for start in [0, RANGE] {
+        assert_eq!(continued_from(&requested, (start, start + RANGE)), start);
+    }
+    for healthy in [2 * RANGE, 3 * RANGE] {
+        let inside = |&&(start, end): &&(usize, usize)| start >= healthy && end <= healthy + RANGE;
+        assert_eq!(requested.iter().filter(inside).count(), 1, "{requested:?}");
+    }
     assert_eq!(
         std::fs::read(destination.path().join(completed.file_name)).unwrap(),
+        *fixture.data
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_connections_keep_helping_the_last_slow_range() {
+    // One connection needs 112 pauses of 60 ms for the first range, almost 7 seconds. Four of
+    // them need a quarter of that.
+    const RANGE: usize = 7 * MIB;
+    let fixture = fixture_with_timing(4 * RANGE, true, Timing::SlowBefore(RANGE)).await;
+    let queue = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let engine = Engine::open(queue.path().to_owned()).unwrap();
+    let started = std::time::Instant::now();
+    let added = engine
+        .add(request(&fixture, destination.path(), 4))
+        .await
+        .unwrap();
+    let complete = observe(&engine, &added.id, |item| {
+        item.state == DownloadState::Completed
+    })
+    .await;
+    let elapsed = started.elapsed();
+    let requests = fixture.requests.lock().unwrap();
+    assert!(elapsed < Duration::from_secs(5), "{elapsed:?} {requests:?}");
+    assert!(continued_from(&requests, (0, RANGE)) > 0, "{requests:?}");
+    assert_eq!(complete.bytes_written, 4 * RANGE as u64);
+    assert_eq!(
+        std::fs::read(destination.path().join(complete.file_name)).unwrap(),
         *fixture.data
     );
 }
@@ -736,8 +784,8 @@ async fn resumed_single_range_is_split_before_starting_a_stalled_request() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn short_stalled_range_reopens_once_from_the_written_prefix() {
-    // The last range is too small to split or to trigger the early skew check.
+async fn short_stalled_range_continues_from_the_written_prefix() {
+    // The last range is too small to trigger the early skew check.
     const RANGE: usize = 4 * MIB;
     let fixture = fixture_with_timing(
         4 * RANGE,
@@ -766,17 +814,12 @@ async fn short_stalled_range_reopens_once_from_the_written_prefix() {
         *fixture.data
     );
     let requests = fixture.requests.lock().unwrap();
-    let first: Vec<_> = requests
-        .iter()
-        .copied()
-        .filter(|&(start, end)| start < RANGE && end > 1)
-        .collect();
-    assert_eq!(first, [(0, RANGE), (MIB, RANGE)]);
+    assert_eq!(continued_from(&requests, (0, RANGE)), MIB);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_range_that_stalls_near_its_end_moves_to_another_connection() {
-    // Too little is left to split, and too much is written for the early restart of a slow range.
+    // Too much is written for the early restart of a slow range.
     const RANGE: usize = 32 * MIB;
     const PREFIX: usize = 28 * MIB;
     let fixture = fixture_with_timing(
@@ -805,26 +848,15 @@ async fn a_range_that_stalls_near_its_end_moves_to_another_connection() {
         *fixture.data
     );
     let requests = fixture.requests.lock().unwrap();
-    let first: Vec<_> = requests
-        .iter()
-        .copied()
-        .filter(|&(start, end)| start < RANGE && end > 1)
-        .collect();
-    assert_eq!(first.len(), 2, "{requests:?}");
-    assert_eq!(first[0], (0, RANGE));
-    // The last batch that arrived whole is not requested again.
-    assert!(
-        first[1].0 > PREFIX - MIB && first[1].1 == RANGE,
-        "{first:?}"
-    );
+    // Everything that arrived is kept.
+    assert_eq!(continued_from(&requests, (0, RANGE)), PREFIX);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn slow_range_is_split_without_requesting_its_written_prefix_again() {
-    // Driven by events, not delays: the first range stalls after 12 MiB and leaves 20 MiB, over
-    // the 16 MiB a tail split needs while a peer still runs. Its peers start only after that
-    // prefix, and a peer range of 32 MiB never reaches the four times 12 MiB that would make the
-    // stalled range an outlier to restart instead of split.
+    // Driven by events, not delays: the first range stalls after 12 MiB and leaves 20 MiB. Its
+    // peers start only after that prefix, and a peer range of 32 MiB never reaches the four times
+    // 12 MiB that would make the stalled range an outlier to restart instead of split.
     const SIZE: usize = 128 * MIB;
     const TAIL_END: usize = SIZE / 4;
     const PREFIX: usize = 12 * MIB;
@@ -858,34 +890,14 @@ async fn slow_range_is_split_without_requesting_its_written_prefix_again() {
         *fixture.data
     );
     let requests = fixture.requests.lock().unwrap();
-    assert_eq!(
-        requests
-            .iter()
-            .filter(|&&range| range == (0, TAIL_END))
-            .count(),
-        1,
-        "the original slow range should be requested exactly once"
-    );
-    let mut suffix: Vec<_> = requests
+    assert_eq!(continued_from(&requests, (0, TAIL_END)), PREFIX);
+    let suffix = requests
         .iter()
-        .copied()
-        .filter(|&(start, end)| {
-            start < TAIL_END && end <= TAIL_END && (start, end) != (0, TAIL_END)
-        })
-        .collect();
-    suffix.sort_unstable();
+        .filter(|&&(start, end)| start >= PREFIX && end <= TAIL_END);
     assert!(
-        suffix.len() >= 2,
+        suffix.count() >= 2,
         "the slow suffix was not split: {requests:?}"
     );
-    assert!(
-        suffix[0].0 >= MIB,
-        "the first MiB was written before the split"
-    );
-    assert_eq!(suffix.last().unwrap().1, TAIL_END);
-    for pair in suffix.windows(2) {
-        assert_eq!(pair[0].1, pair[1].0, "the split suffix must be contiguous");
-    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

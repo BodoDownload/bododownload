@@ -38,25 +38,6 @@ fn retire_only_a_consistently_slow_group_of_streams() {
 }
 
 #[test]
-fn slow_ranges_split_while_enough_of_them_is_left() {
-    // A large file has eight ranges and starts with four connections. Two of them slow down.
-    let segments = crate::model::segments_for(256 * MIB, 8);
-    let split = |left: [u64; 8]| {
-        let written = left.map(|left| 32 * MIB - left);
-        let parts = crate::model::tail_split_counts(&segments, &written, 8, Split::IdleWorkers);
-        parts.iter().any(|&parts| parts > 1)
-    };
-    let four_left = [16, 16, 0, 0, 0, 0, 32, 32].map(|left| left * MIB);
-    assert!(tails_can_split(4, 4, 4) && split(four_left));
-    // Once the healthy ranges finish, it is too late.
-    let two_left = [11, 11, 0, 0, 0, 0, 0, 0].map(|left| left * MIB);
-    assert!(!split(two_left));
-    // Ranges that wait for a connection are not slow.
-    assert!(!tails_can_split(32, 32, 8));
-    assert!(tails_can_split(8, 32, 8));
-}
-
-#[test]
 fn only_large_unlimited_http2_ranges_use_extra_sessions() {
     assert_eq!(session_count(Version::HTTP_11, 512 * MIB, 64, false), 1);
     assert_eq!(session_count(Version::HTTP_2, 512 * MIB, 64, true), 1);
@@ -133,10 +114,11 @@ async fn refused_extra_session_retries_the_same_range_on_the_probe_connection() 
         end: 8,
         written: 0,
     };
-    let mut progress = Progress::new(&engine, "test", Some(1), 0, None);
+    let span = Arc::new(Span::new(&segment));
+    let mut progress = Progress::new(&engine, "test", Some(Arc::clone(&span)), 0, None);
     tokio::time::timeout(
         Duration::from_secs(5),
-        transfer_range(&engine, &segment, &stop, file, &mut progress, &peers),
+        transfer_range(&engine, &span, 1, &stop, file, &mut progress, &peers),
     )
     .await
     .unwrap()
@@ -199,8 +181,9 @@ async fn busy_peer_honors_retry_after_without_spending_the_network_retry_budget(
         written: 0,
     };
     let stop = CancellationToken::new();
-    let mut progress = Progress::new(&engine, "test", Some(1), 0, None);
-    let client = transfer_range(&engine, &segment, &stop, file, &mut progress, &peers);
+    let span = Arc::new(Span::new(&segment));
+    let mut progress = Progress::new(&engine, "test", Some(Arc::clone(&span)), 0, None);
+    let client = transfer_range(&engine, &span, 1, &stop, file, &mut progress, &peers);
     tokio::time::timeout(Duration::from_secs(10), async {
         tokio::try_join!(client, async {
             server.await;
@@ -252,20 +235,48 @@ async fn prepare(engine: &Engine, directory: &Path, length: u64) -> (Record, Con
 }
 
 #[tokio::test]
-async fn late_tail_needs_an_idle_session_and_enough_data_left_to_move() {
+async fn a_split_range_keeps_every_saved_offset_and_reopens() {
     let tmp = tempfile::tempdir().unwrap();
-    let engine = Engine::open(tmp.path().join("state")).unwrap();
-    let (record, _control) = prepare(&engine, tmp.path(), 256 * MIB).await;
+    let state = tmp.path().join("state");
+    let engine = Engine::open(state.clone()).unwrap();
+    let (record, control) = prepare(&engine, tmp.path(), 32 * MIB).await;
     let id = &record.download.id;
-    for i in 1..8 {
-        engine.report(id, Some(i), 32 * MIB);
-    }
-    let _stream = ActiveStream::new(&engine, id);
-    engine.report(id, Some(0), 28 * MIB);
-    assert_eq!(engine.lagging_tail(id, false).unwrap(), None);
-    assert_eq!(engine.lagging_tail(id, true).unwrap(), Some(0));
-    engine.report(id, Some(0), 3 * MIB);
-    assert_eq!(engine.lagging_tail(id, true).unwrap(), None);
+    let path = stage_path(&record);
+    let file = StdFile::create(&path).unwrap();
+    file.set_len(32 * MIB).unwrap();
+    let file = Arc::new(file);
+    engine.report(id, Some(0), MIB);
+    engine.report(id, Some(4 * MIB), MIB);
+    sync_ranges(&engine, id, &file, false).await.unwrap();
+    let rest = Segment {
+        start: 3 * MIB,
+        end: 4 * MIB,
+        written: 0,
+    };
+    let split = engine.split_range(id, 0, || Some(rest)).unwrap().unwrap();
+    // The range after the split still counts its own bytes.
+    engine.report(id, Some(4 * MIB), MIB);
+    engine.report(id, Some(split.start), MIB / 2);
+    sync_ranges(&engine, id, &file, false).await.unwrap();
+    engine.pause(id).unwrap();
+    engine.finish_run(id, &control, Err(Error::Stopped));
+    drop(engine);
+    let reopened = Engine::open(state).unwrap();
+    let saved = reopened.download(id).unwrap();
+    let spans: Vec<_> = saved.segments[..3]
+        .iter()
+        .map(|s| (s.start, s.end, s.written))
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            (0, 3 * MIB, MIB),
+            (3 * MIB, 4 * MIB, MIB / 2),
+            (4 * MIB, 8 * MIB, 2 * MIB),
+        ]
+    );
+    let record = reopened.record(id).unwrap();
+    assert!(has_reusable_stage(&record));
 }
 
 #[tokio::test]

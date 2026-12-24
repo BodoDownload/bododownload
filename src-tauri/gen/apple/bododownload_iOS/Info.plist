@@ -24,6 +24,11 @@
 	<string>Scan a BodoDownload code to pair with another device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Pair with your other devices to send and receive downloads, follow their progress and see their free space over your local network.</string>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>com.bododownload.client.pair</string>
+        <key>CFBundleURLSchemes</key><array><string>bododownload</string></array>
+    </dict></array>
     <key>UIFileSharingEnabled</key><true/>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>UIApplicationSceneManifest</key>

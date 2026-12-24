@@ -25,7 +25,7 @@ use tokio::sync::Mutex;
 use commands::Request;
 use discovery::current_reply;
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub use pairing::scanned;
+pub use pairing::{opened, scanned};
 #[cfg(all(target_os = "macos", feature = "mac-app-store"))]
 pub(crate) use receiver::folder as receiving_folder;
 use submission::Submission;

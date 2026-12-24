@@ -547,6 +547,7 @@ pub extern "system" fn Java_com_bododownload_client_slint_DownloadActivity_event
                     Err(error) => s.invoke_act(crate::ActionId::Notify, error.into()),
                 },
                 "scanned" => crate::network::scanned(&app, text),
+                "opened" => crate::network::opened(&app, &text),
                 "keyboard-dismissed" => app.invoke_focus_queue(),
                 "back" if s.get_release_modal() => {}
                 "back" if s.get_opened() || s.get_setting() != crate::Setting::None => {

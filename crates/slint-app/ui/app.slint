@@ -79,6 +79,8 @@ export component App inherits FlowWindow {
     Timer { running: Session.browser-pending; interval: 300ms; triggered => { Session.browser(BrowserAction.poll); } }
     Timer { running: Session.shared-link != "" && !Session.opened && !Session.busy && !Session.release-modal;
         interval: 100ms; triggered => { Session.open-shared(); } }
+    Timer { running: Session.opened-code != "" && !Session.busy && !Session.network-busy && !Session.release-modal;
+        interval: 100ms; triggered => { Session.open-code(); } }
     // A layer that opens takes the focus. When it closes, the layer below gets it back, or
     // Escape and the shortcuts would do nothing.
     private property <int> card-focus;

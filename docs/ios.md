@@ -16,7 +16,7 @@ The queue and partial downloads live in the app’s private container. The app e
 
 Finished files appear automatically in **Files → On My iPhone / iPad → BodoDownload**, organized by type. Tap a finished row to preview it or choose an app for unsupported formats. The folder button shows files from the same folder in Ready. Removing a row keeps the file unless you select **Also delete the files**. Older private downloads stay private and can still be opened.
 
-Open **Settings → Devices → Pair a device** to start downloads on a paired phone, tablet or computer. Turn on **Pair both ways** before scanning or entering the other device’s code to receive downloads too. You can also choose **Show my code** on iOS. Allow local network access and keep the app open while receiving. Camera access is only needed for scanning. See [paired-device downloads](lan.md).
+Open **Settings → Devices → Pair a device** to start downloads on a paired phone, tablet or computer. You can also point the Camera app at the other device’s code. Turn on **Pair both ways** before scanning or entering the other device’s code to receive downloads too. You can also choose **Show my code** on iOS. Allow local network access and keep the app open while receiving. Camera access is only needed for scanning. See [paired-device downloads](lan.md).
 
 ## Building
 

@@ -214,6 +214,7 @@ fn flow_screens() {
         ("update", "dark", 1200, 900, 1.),
         ("speed", "dark", 390, 844, 1.),
         ("pair", "light", 320, 690, 1.),
+        ("connect", "light", 320, 690, 1.),
         ("offer", "light", 420, projection::EXPANDED_OFFER_HEIGHT, 1.),
         ("schedule", "light", 320, 690, 1.),
         ("schedule", "dark", 1200, 780, 1.5),
@@ -231,6 +232,10 @@ fn flow_screens() {
         populate(&s, screen == "ready");
         match screen {
             "pair" => s.invoke_show(PanelId::PairDevice),
+            "connect" => {
+                s.set_opened_name("Office Mac".into());
+                s.invoke_show(PanelId::ConnectDevice);
+            }
             "offer" => {
                 s.set_compact(true);
                 s.set_destination(s.get_default_dir());

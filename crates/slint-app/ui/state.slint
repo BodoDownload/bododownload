@@ -109,6 +109,16 @@ export global Session {
     in-out property <image> qr;
     in-out property <int> expires;
     in-out property <string> code;
+    // A code opened outside the app waits here until the prompt for it can show.
+    in-out property <string> opened-code;
+    in-out property <string> opened-name;
+    public function open-code() {
+        if (root.opened-code == "" || root.busy || root.network-busy || root.release-modal) { return; }
+        root.code = root.opened-code;
+        root.opened-code = "";
+        root.invite = ""; root.show-code = false; root.both-ways = false;
+        root.show(PanelId.connect-device);
+    }
     in-out property <string> target;
     in-out property <string> target-name;
     in-out property <string> request-id;
@@ -344,6 +354,7 @@ export global Session {
             Interaction.tooltip = "";
             return;
         }
+        if (root.panel == PanelId.connect-device) { root.code = ""; }
         root.close-panel();
     }
     public function close-panel() {

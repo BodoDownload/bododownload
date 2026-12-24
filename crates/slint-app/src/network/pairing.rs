@@ -1,5 +1,5 @@
 //! Pairing codes and bidirectional device enrollment.
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 use crate::App;
 use crate::{NetworkAction, PanelId, Session};
 use bododownload_lan::{Host, PairingInvite};
@@ -21,10 +21,71 @@ pub(super) fn name() -> String {
         .replace('-', " ")
 }
 
+const PAGE: &str = "https://bododownload.com/pair";
+/// The website opens the app with this address where the system did not open it from [`PAGE`].
+const SCHEME: &str = "bododownload://pair";
+
+/// A camera opens the QR code as a link. Everything after `#` stays on the device: a browser
+/// never sends it to the website.
+pub(super) fn link(code: &str, name: &str) -> String {
+    let mut link = format!("{PAGE}#");
+    for field in code.split_whitespace() {
+        // Base64 with only characters that no scanner or browser rewrites.
+        for c in field.trim_end_matches('=').chars() {
+            link.push(match c {
+                '+' => '-',
+                '/' => '_',
+                c => c,
+            });
+        }
+        link.push('~');
+    }
+    link.extend(url::form_urlencoded::byte_serialize(name.as_bytes()));
+    link
+}
+
+/// The pasted form of a code and the name of the device that showed it.
+fn read_link(text: &str) -> Option<(String, String)> {
+    let (address, fields) = text.trim().split_once('#')?;
+    if !matches!(address.trim_end_matches('/'), PAGE | SCHEME) {
+        return None;
+    }
+    let mut fields = fields.splitn(5, '~');
+    let (version, endpoint, token) = (fields.next()?, fields.next()?, fields.next()?);
+    let mut certificate = fields.next()?.replace('-', "+").replace('_', "/");
+    while certificate.len() % 4 != 0 {
+        certificate.push('=');
+    }
+    let name = url::form_urlencoded::parse(fields.next().unwrap_or_default().as_bytes())
+        .next()
+        .map(|(name, _)| {
+            // The name is only shown. Nothing in it may reorder or hide the text around it.
+            name.chars()
+                .filter(|c| {
+                    !c.is_control()
+                        && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
+                .take(40)
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+    Some((
+        format!("{version} {endpoint} {token} {certificate}"),
+        name.trim().into(),
+    ))
+}
+
 fn parse(text: &str) -> Result<PairingInvite> {
-    let mut fields = text.split_whitespace();
     let invalid = "Paste the pairing code from the other device.";
-    if text.len() > 8192 || fields.next() != Some("BODO1") {
+    if text.len() > 8192 {
+        return Err(invalid.into());
+    }
+    let opened = read_link(text);
+    let mut fields = opened
+        .as_ref()
+        .map_or(text, |(code, _)| code)
+        .split_whitespace();
+    if fields.next() != Some("BODO1") {
         return Err(invalid.into());
     }
     let endpoint = fields.next().ok_or(invalid)?;
@@ -55,7 +116,9 @@ fn parse(text: &str) -> Result<PairingInvite> {
 }
 
 pub(super) fn qr(text: &str) -> Result<Image> {
-    let code = qrcode::QrCode::new(text.as_bytes())?;
+    // The code is long and shown on a clean screen, so larger squares help a camera more than
+    // error correction does.
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::L)?;
     let side = code.width();
     let size = (side + 8) * 4;
     let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(size as u32, size as u32);
@@ -74,7 +137,8 @@ pub(super) fn qr(text: &str) -> Result<Image> {
 }
 
 impl Network {
-    pub(super) async fn pair(&self, code: &str, both: bool) -> Result<()> {
+    /// Returns whether the other device can also start downloads here.
+    pub(super) async fn pair(&self, code: &str, both: bool) -> Result<bool> {
         let invite = parse(code)?;
         let old = self.registry.existing(&invite)?;
         let back = if both {
@@ -91,8 +155,10 @@ impl Network {
             None
         };
         let device = bododownload_lan::pair_with_return(invite, name(), back, old.as_ref()).await?;
+        let paired_back = device.local_peer_id.is_some();
         let paired = self.registry.remember(device)?;
-        self.resume_tracking(&paired.id).await
+        self.resume_tracking(&paired.id).await?;
+        Ok(paired_back)
     }
 
     /// The app never asks for copies, so its codes do not grant access to them.
@@ -149,6 +215,24 @@ impl Network {
         }
         self.forget_jobs(id).await
     }
+}
+
+/// The system opened the app with the link from a QR code. Always ask before pairing: any app
+/// or website can open this link.
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+pub fn opened(app: &App, text: &str) {
+    let s = app.global::<Session>();
+    if parse(text).is_err() {
+        s.invoke_act(
+            crate::ActionId::Notify,
+            "This code doesn’t work. Show a new one on the other device.".into(),
+        );
+        return;
+    }
+    let name = read_link(text).map(|(_, name)| name).unwrap_or_default();
+    s.set_opened_name(name.into());
+    s.set_opened_code(text.into());
+    s.invoke_open_code();
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]

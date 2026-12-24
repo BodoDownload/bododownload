@@ -6,7 +6,7 @@ import { Session, Setting } from "state.slint";
 import { Tile } from "transfer-controls.slint";
 import { Settings, SettingsSheet } from "settings.slint";
 import { SettingsStyle, PickerRow } from "settings-controls.slint";
-import { PairDevice, RemovePeer } from "devices.slint";
+import { ConnectDevice, PairDevice, RemovePeer } from "devices.slint";
 import { DestinationRow, FilePreview, OptionsToggle, DownloadOptions } from "download-form.slint";
 
 struct LinkSummary { name: string, kind: string, note: string }
@@ -273,6 +273,7 @@ export component Panels inherits Rectangle {
         if (id == PanelId.settings) { return "Settings"; }
         if (id == PanelId.details) { return "Details"; }
         if (id == PanelId.pair-device) { return "Pair a device"; }
+        if (id == PanelId.connect-device) { return "Connect device?"; }
         if (id == PanelId.remove-device) { return "Remove device?"; }
         if (id == PanelId.actions) { return "Actions"; }
         if (id == PanelId.new-download) { return "New download"; }
@@ -287,7 +288,8 @@ export component Panels inherits Rectangle {
 
     private property <bool> settings: Session.panel == PanelId.settings;
     private property <bool> drawer: settings || Session.panel == PanelId.details;
-    private property <bool> page: Flow.phone && Session.panel != PanelId.confirm-removal && Session.panel != PanelId.confirm-pause;
+    private property <bool> page: Flow.phone && Session.panel != PanelId.confirm-removal && Session.panel != PanelId.confirm-pause &&
+        Session.panel != PanelId.connect-device;
     private property <bool> sliding: page || drawer;
     private property <bool> showing: Session.opened && Session.panel != PanelId.actions;
     private property <float> progress: showing ? 1 : 0;
@@ -358,6 +360,7 @@ export component Panels inherits Rectangle {
                 x: Space.xs; y: 0; width: scroll.width - 8px; height: self.preferred-height;
                 if root.settings: Settings {}
                 if Session.panel == PanelId.pair-device: PairDevice {}
+                if Session.panel == PanelId.connect-device: ConnectDevice {}
                 if Session.panel == PanelId.remove-device: RemovePeer {}
                 if Session.panel == PanelId.details: Details {}
                 if Session.panel == PanelId.confirm-removal: Confirm {}

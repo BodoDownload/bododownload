@@ -43,6 +43,7 @@ pub fn connect(app: &App, downloads: &Path, state: &Path, engine: &Engine) -> Re
     exclude_from_backup(&state.join("downloads"))?;
     engine.set_native_worker(Arc::new(Background))?;
     WINDOW.with(|slot| slot.replace(Some(app.as_weak())));
+    deliver_link();
     Ok(())
 }
 
@@ -61,6 +62,32 @@ unsafe extern "C" fn bodo_scanned(value: *const c_char) {
                 crate::network::scanned(&app, code);
             }
         })
+    });
+}
+
+// A link that starts the app arrives before its window.
+static OPENED: Mutex<Option<String>> = Mutex::new(None);
+
+#[no_mangle]
+unsafe extern "C" fn bodo_opened(value: *const c_char) {
+    let link = unsafe { CStr::from_ptr(value) }
+        .to_string_lossy()
+        .into_owned();
+    if let Ok(mut opened) = OPENED.lock() {
+        opened.replace(link);
+    }
+    let _ = slint::invoke_from_event_loop(deliver_link);
+}
+
+fn deliver_link() {
+    WINDOW.with(|slot| {
+        let Some(app) = slot.borrow().as_ref().and_then(|w| w.upgrade()) else {
+            return;
+        };
+        let link = OPENED.lock().ok().and_then(|mut opened| opened.take());
+        if let Some(link) = link {
+            crate::network::opened(&app, &link);
+        }
     });
 }
 

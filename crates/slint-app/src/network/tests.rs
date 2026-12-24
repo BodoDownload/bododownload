@@ -558,6 +558,90 @@ async fn a_code_pairs_back_a_known_device_without_granting_copies() {
     assert!(!granted[0].allow_copy);
 }
 
+#[tokio::test]
+async fn the_camera_link_pairs_like_the_pasted_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let (computer, host, _) = fixture(dir.path()).await;
+    *computer.receiver.lock().await = Some(host);
+    let code = computer.invite().await.unwrap();
+    let link = pairing::link(&code, "Farhan’s Mac & more ~ 100%");
+    let (address, fragment) = link.split_once('#').unwrap();
+    assert_eq!(address, "https://bododownload.com/pair");
+    assert!(
+        fragment
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.~:@+%*".contains(c)),
+        "a scanner could rewrite {fragment}"
+    );
+    pairing::qr(&link).unwrap();
+
+    let other = tempfile::tempdir().unwrap();
+    let phone = unpaired(other.path());
+    // The website's button opens the same code with the app's own scheme.
+    let paired_back = phone
+        .pair(&format!("bododownload://pair#{fragment}"), false)
+        .await
+        .unwrap();
+    assert!(!paired_back);
+    assert_eq!(phone.registry.list().unwrap().len(), 1);
+    assert!(
+        phone.pair(&link, false).await.is_err(),
+        "a code works only once"
+    );
+}
+
+#[tokio::test]
+async fn an_opened_link_asks_before_it_pairs() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let (computer, host, _) = fixture(dir.path()).await;
+    *computer.receiver.lock().await = Some(host);
+    let link = pairing::link(&computer.invite().await.unwrap(), "Office\u{202e}\n Mac");
+
+    let app = App::new().unwrap();
+    let s = app.global::<Session>();
+    let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = requests.clone();
+    s.on_network(move |action, value| seen.borrow_mut().push((action, value.to_string())));
+    let notes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let noted = notes.clone();
+    s.on_act(move |action, text| noted.borrow_mut().push((action, text.to_string())));
+
+    // It opens over whatever the person was doing, and never pairs both ways by itself.
+    s.invoke_show(PanelId::PairDevice);
+    s.set_both_ways(true);
+    pairing::opened(&app, &link);
+    assert_eq!(s.get_panel(), PanelId::ConnectDevice);
+    assert!(s.get_opened() && !s.get_both_ways());
+    assert_eq!(s.get_opened_name(), "Office Mac");
+    assert_eq!(s.get_code(), link);
+    assert!(requests.borrow().is_empty(), "it paired without asking");
+    s.invoke_dismiss();
+    assert!(!s.get_opened() && s.get_code().is_empty());
+
+    // It waits for a request that is still running.
+    s.set_network_busy(true);
+    pairing::opened(&app, &link);
+    assert!(!s.get_opened() && s.get_opened_code() == link);
+    s.set_network_busy(false);
+    s.invoke_open_code();
+    assert!(s.get_opened() && s.get_opened_code().is_empty());
+    s.invoke_dismiss();
+
+    for bad in [
+        "bododownload://pair",
+        "https://bododownload.com/pair#BODO1~192.168.1.2:47631~token~",
+        "https://example.com/pair#BODO1~192.168.1.2:47631~token~certificate~Mac",
+        &link.replace("/pair#", "/about#"),
+        &format!("{link}{}", "a".repeat(8192)),
+    ] {
+        notes.borrow_mut().clear();
+        pairing::opened(&app, bad);
+        assert!(!s.get_opened(), "{bad} opened the prompt");
+        assert_eq!(notes.borrow()[0].0, crate::ActionId::Notify);
+    }
+}
+
 #[test]
 fn sending_a_partial_download_only_locks_that_download() {
     i_slint_backend_testing::init_no_event_loop();

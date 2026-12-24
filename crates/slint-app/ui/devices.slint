@@ -23,6 +23,12 @@ component Toggle inherits Checkable {
     }
 }
 
+component BothWays inherits Toggle {
+    title: "Pair both ways"; on: Session.both-ways;
+    note: "Let the other device start downloads here and see your free space.";
+    change => { Session.both-ways = !Session.both-ways; }
+}
+
 export component Devices inherits SheetContent {
     padding-top: Space.sm;
     if Session.peers.length > 0: Label {
@@ -91,6 +97,21 @@ export component RemovePeer inherits Rectangle {
     }
 }
 
+// Asks before a code opened from the camera or a link pairs this device.
+export component ConnectDevice inherits VerticalLayout {
+    alignment: start;
+    Label { wrap: word-wrap; font-size: TypeScale.control;
+        text: "You’ll be able to start downloads on " + (Session.opened-name == "" ? "that device" : Session.opened-name) +
+            " from here. Keep both devices on the same network."; }
+    BothWays {}
+    DialogActions {
+        caption: Session.network-busy ? "Connecting…" : "Connect"; enabled: !Session.network-busy;
+        canceled => { Session.dismiss(); }
+        accepted => { Session.network(NetworkAction.pair,Session.code); }
+    }
+    Rectangle { height: Space.hair; }
+}
+
 export component PairDevice inherits VerticalLayout {
     alignment: start;
     private property <length> scan-height: Session.mobile-storage ? 88px : 0px;
@@ -110,15 +131,13 @@ export component PairDevice inherits VerticalLayout {
     }
     Rectangle { height: Space.field; }
     Label { min-height: Session.show-code ? 62px : 66px; wrap: word-wrap; vertical-alignment: top;
-        text: Session.show-code ? "On the other device, open Settings › Devices › Pair a device. Scan or paste this code." :
+        text: Session.show-code ? "Scan this with your other phone’s camera. On a computer, copy the code and paste it under Pair a device." :
             "On the other device, open Settings › Devices › Pair a device › Show my code. Use the same network.";
         font-size: TypeScale.control; color: Flow.t.secondary;
     }
     if !Session.show-code: Rectangle {
         height: submit.y + submit.height;
-        both := Toggle { y: 0; title: "Pair both ways"; on: Session.both-ways;
-            note: "Let the other device start downloads here and see your free space.";
-            change => { Session.both-ways = !Session.both-ways; } }
+        both := BothWays { y: 0; }
         if Session.mobile-storage: Rectangle {
             y: both.height; height: root.scan-height;
             Action { y: 0; width: parent.width; height: Size.large; border-radius: self.height / 2;

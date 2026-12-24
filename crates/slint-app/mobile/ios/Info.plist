@@ -13,6 +13,11 @@
     <key>NSCameraUsageDescription</key><string>Scan a pairing code from your other device.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Pair with your devices and send downloads on your local network.</string>
     <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>com.bododownload.client.pair</string>
+        <key>CFBundleURLSchemes</key><array><string>bododownload</string></array>
+    </dict></array>
     <key>UIFileSharingEnabled</key><true/>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>UIApplicationSceneManifest</key>

@@ -5,7 +5,7 @@ use crate::{ActionId, NetworkAction, PanelId, Session, Setting};
 use std::path::PathBuf;
 
 use super::{
-    pairing::qr,
+    pairing::{link, name, qr},
     submission::{sent, Draft},
     view::View,
     Network, Result,
@@ -110,7 +110,12 @@ impl Request {
             Self::Receiving(enabled) => net.set_receiving(*enabled).await?,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             Self::Folder(path) => net.set_folder(path.clone()).await?,
-            Self::Pair { code, both } => net.pair(code, *both).await?,
+            Self::Pair { code, both } => {
+                let paired_back = net.pair(code, *both).await?;
+                return Ok((*both && !paired_back).then(|| {
+                    "Paired one way. The other device couldn’t connect back. Allow local network access there, then pair again.".into()
+                }));
+            }
             Self::Invite => return net.invite().await.map(Some),
             Self::Remove(peer) => net.remove_device(peer).await?,
             Self::Hide(id) => net.hide(id).await?,
@@ -127,7 +132,7 @@ impl Request {
             (Self::Invite, Ok(Some(code)))
                 if s.get_opened() && s.get_panel() == PanelId::PairDevice && s.get_show_code() =>
             {
-                match qr(&code) {
+                match qr(&link(&code, &name())) {
                     Ok(image) => {
                         s.set_qr(image);
                         s.set_invite(code.into());
@@ -136,11 +141,14 @@ impl Request {
                     Err(error) => s.invoke_act(ActionId::Notify, error.to_string().into()),
                 }
             }
-            (Self::Pair { .. }, Ok(_)) => {
-                if s.get_opened() && s.get_panel() == PanelId::PairDevice {
+            (Self::Pair { .. }, Ok(problem)) => {
+                if s.get_opened()
+                    && matches!(s.get_panel(), PanelId::PairDevice | PanelId::ConnectDevice)
+                {
                     s.invoke_dismiss();
                 }
-                s.invoke_act(ActionId::Notify, "Device paired".into());
+                let note = problem.unwrap_or_else(|| "Device paired".into());
+                s.invoke_act(ActionId::Notify, note.into());
             }
             (Self::Handoff { download, .. }, Ok(_)) => {
                 if s.get_opened()

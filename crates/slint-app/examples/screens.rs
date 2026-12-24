@@ -162,6 +162,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if screen.contains("pair") {
         s.invoke_show(PanelId::PairDevice);
     }
+    if screen.contains("connect") {
+        s.set_opened_name("Office Mac".into());
+        s.invoke_show(PanelId::ConnectDevice);
+    }
     if screen.contains("select") {
         let mut rows = page.rows.clone();
         rows[0].selected = true;

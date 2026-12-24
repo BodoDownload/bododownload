@@ -23,6 +23,7 @@ public final class DownloadActivity extends NativeActivity {
     }
     private static final int SCAN = 104;
     private String shared;
+    private String opened;
     static volatile boolean attached;
     // Only used on the main thread. The next activity can open before the last one is destroyed.
     static DownloadActivity current;
@@ -33,7 +34,10 @@ public final class DownloadActivity extends NativeActivity {
     @Override protected void onCreate(Bundle state) {
         loadNativeLibrary();
         // A restored activity gets its first intent again, with the old link.
-        if (state == null) readShare(getIntent());
+        if (state == null) {
+            readShare(getIntent());
+            readLink(getIntent());
+        }
         super.onCreate(state);
         // NativeActivity resets the manifest's soft input mode. Let Slint
         // explicitly request input, including when returning via the launcher.
@@ -59,13 +63,23 @@ public final class DownloadActivity extends NativeActivity {
         if (Build.VERSION.SDK_INT >= 30) {
             new KeyboardInsets(findViewById(android.R.id.content));
         }
-        deliverShare();
+        deliverIntent();
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         readShare(intent);
-        deliverShare();
+        readLink(intent);
+        deliverIntent();
+    }
+
+    // The camera or the website opened the QR code's link. The app checks it and asks first.
+    private void readLink(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) ||
+            (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        String link = intent.getDataString();
+        intent.setData(null);
+        if (link != null && link.length() <= 8192) opened = link;
     }
 
     private void readShare(Intent intent) {
@@ -79,10 +93,15 @@ public final class DownloadActivity extends NativeActivity {
         } catch (android.os.BadParcelableException ignored) { }
     }
 
-    private void deliverShare() {
-        if (attached && shared != null) {
+    private void deliverIntent() {
+        if (!attached) return;
+        if (shared != null) {
             event("share", shared);
             shared = null;
+        }
+        if (opened != null) {
+            event("opened", opened);
+            opened = null;
         }
     }
 

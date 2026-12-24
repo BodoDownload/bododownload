@@ -37,6 +37,20 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/plain"/>
             </intent-filter>
+            <!-- The pairing QR code. The website must list this app before Android opens it directly. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="bododownload.com" android:pathPrefix="/pair" />
+            </intent-filter>
+            <!-- The website's button, for a phone that opened the link in a browser. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="bododownload" android:host="pair" />
+            </intent-filter>
         </activity>
         <activity android:name=".ScanActivity" android:exported="false" android:screenOrientation="portrait"/>
         <provider android:name="com.bododownload.client.slint.PrivateDownloadProvider"

@@ -114,7 +114,7 @@ fn offers_done(app: &App, engine: &Engine, inbox: &Inbox) {
                 .iter()
                 .any(|d| d.state == DownloadState::Queued))
     {
-        let _ = app.show();
+        let _ = crate::lifecycle::open(app);
         app.window().set_minimized(true);
     } else if !cfg!(any(target_os = "macos", windows)) && inbox.idle(true) {
         let _ = slint::quit_event_loop();

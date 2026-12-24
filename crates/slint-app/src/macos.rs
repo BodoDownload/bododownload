@@ -47,7 +47,7 @@ pub fn quit_refused() {
 }
 
 pub fn show(app: &App) {
-    let _ = app.show();
+    let _ = crate::lifecycle::open(app);
     app.window().set_minimized(false);
     unsafe {
         bodo_app_front();

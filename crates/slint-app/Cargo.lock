@@ -813,6 +813,7 @@ dependencies = [
  "gio",
  "i-slint-backend-testing",
  "i-slint-core",
+ "i-slint-renderer-femtovg",
  "image",
  "jni 0.21.1",
  "libc",

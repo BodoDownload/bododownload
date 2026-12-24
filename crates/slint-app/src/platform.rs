@@ -160,7 +160,7 @@ pub fn pick_folder(
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub fn present<T: slint::ComponentHandle>(app: &T) {
     use slint::winit_030::WinitWindowAccessor;
-    let _ = app.show();
+    let _ = crate::lifecycle::open(app);
     app.window().set_minimized(false);
     app.window()
         .with_winit_window(|window| window.focus_window());

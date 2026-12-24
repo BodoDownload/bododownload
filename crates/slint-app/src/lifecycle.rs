@@ -4,6 +4,25 @@ use bododownload_engine::{DownloadState, Engine};
 use slint::{CloseRequestResponse, ComponentHandle, Model};
 use std::time::Duration;
 
+/// Measure every text again. Slint 1.19 forgets its measurements when a window loses its surface:
+/// Android does that in the background, Wayland when a window hides. Whatever took its size from
+/// a text then keeps that size when the text changes. Every measurement also reads the scale
+/// factor, so changing it reaches them all. Remove this once Slint includes
+/// https://github.com/slint-ui/slint/pull/15414.
+pub(crate) fn remeasure(window: &slint::Window) {
+    use slint::platform::WindowEvent::ScaleFactorChanged;
+    let scale_factor = window.scale_factor();
+    for scale_factor in [scale_factor.next_up(), scale_factor] {
+        let _ = window.dispatch_event_with_result(ScaleFactorChanged { scale_factor });
+    }
+}
+
+/// Show a window that may have been hidden.
+pub(crate) fn open<T: ComponentHandle>(app: &T) -> Result<(), slint::PlatformError> {
+    remeasure(app.window());
+    app.show()
+}
+
 /// Bring a hidden or minimized window to the front.
 pub(crate) fn show(app: &App) {
     #[cfg(target_os = "macos")]
@@ -11,7 +30,7 @@ pub(crate) fn show(app: &App) {
     #[cfg(any(windows, target_os = "linux"))]
     crate::platform::present(app);
     #[cfg(any(target_os = "android", target_os = "ios"))]
-    let _ = app.show();
+    let _ = open(app);
 }
 
 pub(crate) fn connect(app: &App, engine: &Engine, native: bool) {
@@ -209,4 +228,75 @@ async fn checkpoint(engine: &Engine) -> bool {
             }
             _ => false,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use i_slint_backend_testing::ElementHandle;
+    use i_slint_renderer_femtovg::{FemtoVGOpenGLRenderer, FemtoVGRendererExt};
+    use slint::platform::{Platform, Renderer, WindowAdapter, WindowEvent};
+    use slint::{LogicalSize, PhysicalSize, PlatformError, Window};
+    use std::{cell::Cell, rc::Rc};
+
+    /// A window with the renderer of Android and the desktops. Measuring text needs no graphics.
+    struct Hidden(Window, FemtoVGOpenGLRenderer);
+    impl WindowAdapter for Hidden {
+        fn window(&self) -> &Window {
+            &self.0
+        }
+        fn size(&self) -> PhysicalSize {
+            PhysicalSize::new(390, 844)
+        }
+        fn renderer(&self) -> &dyn Renderer {
+            &self.1
+        }
+    }
+    struct Fixture(Rc<Hidden>, Rc<Cell<Duration>>);
+    impl Platform for Fixture {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+            Ok(self.0.clone())
+        }
+        fn duration_since_start(&self) -> Duration {
+            self.1.get()
+        }
+    }
+
+    #[test]
+    fn a_message_fits_after_the_window_lost_its_surface() {
+        let window = Rc::new_cyclic(|window: &std::rc::Weak<Hidden>| {
+            Hidden(
+                Window::new(window.clone()),
+                FemtoVGRendererExt::new_suspended(),
+            )
+        });
+        let clock = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(Fixture(window.clone(), clock.clone()))).unwrap();
+        let app = App::new().unwrap();
+        app.window().dispatch_event(WindowEvent::Resized {
+            size: LogicalSize::new(390., 844.),
+        });
+        let session = app.global::<Session>();
+        let message = "Paste an HTTP or HTTPS link.";
+        let shown = |text: &str| {
+            session.invoke_announce(text.into(), false);
+            for _ in 0..4 {
+                clock.set(clock.get() + Duration::from_millis(500));
+                slint::platform::update_timers_and_animations();
+            }
+            ElementHandle::find_by_accessible_label(&app, text)
+                .map(|label| label.size().width)
+                .fold(f32::INFINITY, f32::min)
+        };
+        let expected = shown(message);
+        assert!((150.0..390.).contains(&expected), "{expected}");
+        let short = shown("OK");
+        assert!(short < expected);
+
+        // The renderer does this when the surface goes away.
+        window.renderer().text_layout_cache().unwrap().clear_all();
+        remeasure(app.window());
+        assert_eq!(shown(message), expected);
+        assert_eq!(app.window().scale_factor(), 1.);
+    }
 }

@@ -103,4 +103,5 @@ slint-build = "=1.19.1"
 [dev-dependencies]
 i-slint-backend-testing = { version = "=1.19.1", features = ["renderer-software"] }
 i-slint-core = { version = "=1.19.1", default-features = false }
+i-slint-renderer-femtovg = { version = "=1.19.1", default-features = false, features = ["opengl"] }
 png = "0.18"

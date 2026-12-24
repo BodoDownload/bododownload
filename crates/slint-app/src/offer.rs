@@ -165,7 +165,7 @@ pub fn present(main: &App, card: &App, inbox: &Inbox) {
         #[cfg(target_os = "macos")]
         crate::macos::show(card);
         #[cfg(not(target_os = "macos"))]
-        if card.show().is_ok() {
+        if crate::lifecycle::open(card).is_ok() {
             crate::platform::present(card);
         } else {
             inbox.decline_all(false);
@@ -267,7 +267,7 @@ fn accept(main: &App, card: &App, engine: Engine, inbox: Arc<Inbox>, allow_copy:
                     let taken = outcome == Some(Delivery::Accepted);
                     s.set_offer_id("".into());
                     if taken && !main.window().is_visible() {
-                        let _ = main.show();
+                        let _ = crate::lifecycle::open(&main);
                         main.window().set_minimized(true);
                     }
                     app.invoke_act(crate::ActionId::Refresh, "".into());

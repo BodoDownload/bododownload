@@ -288,7 +288,7 @@ impl Controller {
             self.pausing = request;
             s.invoke_show(PanelId::ConfirmPause);
             if !app.window().is_visible() {
-                app.show()?;
+                crate::lifecycle::open(app)?;
             }
             app.window().set_minimized(false);
         } else if request.bulk {

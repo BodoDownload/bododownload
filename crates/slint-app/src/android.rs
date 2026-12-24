@@ -7,6 +7,7 @@ use jni::{
     objects::{GlobalRef, JClass, JObject, JString},
     JNIEnv, JavaVM,
 };
+use slint::android::android_activity::{MainEvent, PollEvent};
 use slint::ComponentHandle;
 use std::{
     cell::{Cell, RefCell},
@@ -473,6 +474,18 @@ pub fn disconnect() {
             process.background.detach();
         }
     }
+}
+
+/// Android takes the surface of a window in the background and gives it a new one to return.
+pub fn window_event(event: &PollEvent<'_>) {
+    if !matches!(event, PollEvent::Main(MainEvent::InitWindow { .. })) {
+        return;
+    }
+    WINDOW.with(|cell| {
+        if let Some(app) = cell.borrow().as_ref().and_then(|w| w.upgrade()) {
+            crate::lifecycle::remeasure(app.window());
+        }
+    });
 }
 
 // Android waits for the main thread, and a pause saves the queue.

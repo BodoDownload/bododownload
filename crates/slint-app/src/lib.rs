@@ -324,7 +324,8 @@ pub fn run_with_startup(startup: impl FnOnce()) -> Result<(), Box<dyn std::error
 #[no_mangle]
 fn android_main(app: slint::android::AndroidApp) {
     platform::ANDROID.with(|slot| *slot.borrow_mut() = Some(app.clone()));
-    slint::android::init(app).expect("Android window unavailable");
+    slint::android::init_with_event_listener(app, android::window_event)
+        .expect("Android window unavailable");
     if let Err(error) = run() {
         eprintln!("BodoDownload could not start: {error}");
     }

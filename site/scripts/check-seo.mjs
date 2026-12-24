@@ -28,7 +28,7 @@ const internalLinks = new Set();
 for (const file of pages) {
   const html = readFileSync(file, 'utf8');
   const page = relative(dist, file).split(sep).join('/');
-  const is404 = page === '404.html';
+  const unlisted = page === '404.html' || page === 'pair/index.html';
   const fail = (what) => problems.push(`${page}: ${what}`);
 
   const h1s = html.match(/<h1[\s>]/g)?.length ?? 0;
@@ -44,18 +44,18 @@ for (const file of pages) {
   if (title.length < 15 || title.length > 60) fail(`title is ${title.length} characters: "${title}"`);
 
   const description = html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? '';
-  if (!is404 && (description.length < 70 || description.length > 160)) fail(`description is ${description.length} characters`);
+  if (!unlisted && (description.length < 70 || description.length > 160)) fail(`description is ${description.length} characters`);
 
   const canonical = html.match(/<link rel="canonical" href="([^"]*)"/)?.[1];
-  if (is404) {
-    if (canonical) fail('the 404 page has a canonical link');
-    if (!html.includes('noindex')) fail('the 404 page is indexable');
+  if (unlisted) {
+    if (canonical) fail('an unlisted page has a canonical link');
+    if (!html.includes('noindex')) fail('an unlisted page is indexable');
   } else {
     if (!canonical?.startsWith(`${origin}/`) || !canonical.endsWith('/')) fail(`canonical "${canonical}" is not an absolute URL with a trailing slash`);
     else if (!listed.includes(canonical)) fail(`canonical ${canonical} is missing from the sitemap`);
   }
 
-  if (!is404) {
+  if (!unlisted) {
     const expected = origin + '/' + page.replace(/index\.html$/, '');
     if (canonical !== expected) fail(`expected canonical ${expected}, got ${canonical}`);
     if (!html.includes(`property="og:url" content="${expected}"`)) fail('link preview URL differs from the canonical');
@@ -111,6 +111,15 @@ if (!/Strict-Transport-Security: max-age=\d{8,}/.test(headers.get('/*') ?? '')) 
 for (const path of ['/*.csv', 'https://bododownload.pages.dev/*', 'https://bododownload-6l8.pages.dev/*']) {
   if (!headers.get(path)?.includes('X-Robots-Tag: noindex')) problems.push(`_headers lets search engines index ${path}`);
 }
+
+// The content security policy blocks inline scripts, so the pairing page needs its own file.
+const pair = readFileSync(join(dist, 'pair/index.html'), 'utf8');
+if (/<script(?![^>]*(?:\bsrc=|application\/ld\+json))/.test(pair)) problems.push('pair/index.html: an inline script the content security policy blocks');
+// Phones open the pairing link in the app only while these files match its signing.
+const known = (name) => JSON.parse(readFileSync(join(dist, '.well-known', name), 'utf8'));
+if (known('assetlinks.json')[0].target.package_name !== 'com.bododownload.client') problems.push('assetlinks.json names another app');
+if (!known('apple-app-site-association').applinks.details[0].appIDs.includes('J4S8Q93R7C.com.bododownload.client')) problems.push('apple-app-site-association names another app');
+if (!headers.get('/.well-known/apple-app-site-association')?.includes('Content-Type: application/json')) problems.push('_headers does not serve apple-app-site-association as JSON');
 
 if (problems.length) {
   console.error(problems.map((p) => `✗ ${p}`).join('\n'));

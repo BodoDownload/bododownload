@@ -6,7 +6,9 @@ export default defineConfig({
   site: SITE.url,
   trailingSlash: 'always',
   build: { format: 'directory', inlineStylesheets: 'always' },
-  integrations: [sitemap({ filter: (page) => !page.includes('/404') })],
+  // The content security policy only runs scripts from their own files.
+  vite: { build: { assetsInlineLimit: 0 } },
+  integrations: [sitemap({ filter: (page) => !page.includes('/404') && !page.endsWith('/pair/') })],
   fonts: [{
     provider: fontProviders.local(),
     name: 'Geist',

@@ -1,0 +1,32 @@
+---
+import Base from '../../layouts/Base.astro';
+import Octopus from '../../components/Octopus.astro';
+---
+<Base title="Connect a device | BodoDownload" description="Open BodoDownload to connect this device to the one showing the QR code. Both devices need the app and the same network." noindex>
+  <article class="doc pair">
+    <Octopus variant="art" size={160} class="px" />
+    <h1>Connect your device</h1>
+    <div id="open" hidden>
+      <p>BodoDownload asks before it connects. Both devices need to be on the same network.</p>
+      <p><a class="btn" id="open-app" href="/#download">Open BodoDownload</a></p>
+    </div>
+    <p id="scan">
+      On your other device, open BodoDownload and go to <strong>Settings › Devices › Pair a device › Show my code</strong>.
+      Then scan the code with this device’s camera.
+    </p>
+    <p>Don’t have the app on this device yet? <a href="/#download">Download BodoDownload</a>, then scan the code again.</p>
+    <p class="note">Each code works once and expires after two minutes. It stays on this device and is never sent to this website.</p>
+  </article>
+</Base>
+
+<script>
+  import '../../scripts/pair';
+</script>
+
+<style>
+  .pair { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .pair :global(svg) { width: 160px; height: auto; }
+  .pair p { max-width: 46ch; }
+  .pair .btn { margin-top: 12px; color: var(--bg); text-decoration: none; }
+  .note { color: var(--mute); font-size: 15px; }
+</style>

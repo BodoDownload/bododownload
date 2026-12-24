@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.bododownload.client",
+      "sha256_cert_fingerprints": [
+        "82:A1:D3:FE:95:82:77:07:19:E7:66:CA:F8:DC:F9:1D:8D:02:FB:C5:96:EA:FD:9B:56:C5:7B:DF:94:3E:B2:B0",
+        "92:97:CA:2C:7F:AF:5C:A3:6A:A3:A2:6B:1B:C6:F4:95:03:BD:A2:16:60:B7:E8:88:44:14:A6:65:81:20:C6:98"
+      ]
+    }
+  }
+]

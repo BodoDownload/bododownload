@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["J4S8Q93R7C.com.bododownload.client"],
+        "components": [{ "/": "/pair*", "comment": "The pairing QR code" }]
+      }
+    ]
+  }
+}

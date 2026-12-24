@@ -9,6 +9,9 @@
   Cache-Control: public, max-age=31536000, immutable
 /*.csv
   X-Robots-Tag: noindex
+# Apple reads this file, which has no extension, only as JSON.
+/.well-known/apple-app-site-association
+  Content-Type: application/json
 https://bododownload.pages.dev/*
   X-Robots-Tag: noindex
 https://bododownload-6l8.pages.dev/*

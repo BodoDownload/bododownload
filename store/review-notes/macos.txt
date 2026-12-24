@@ -11,6 +11,7 @@ New in this version:
 - Checksums: open the options next to the link field and enter a SHA-256 value. The app checks the finished file against it.
 - Download hours: Settings > Download hours limits downloads to chosen hours, Wi-Fi or while plugged in.
 - Continue on another device: pause a download, open Details and choose Continue on… to move it to a paired device.
+- Pairing by camera: the pairing QR code is now a link. A phone's camera can scan it to open BodoDownload there, which asks before connecting.
 - Settings > Privacy policy opens our privacy policy.
 
 External services: the app connects to the links the user adds and to paired devices on the same local network. It also asks the App Store (itunes.apple.com) whether a newer version exists. If so, it reads a signed file on GitHub that says whether the update is required, and its button opens the app's App Store page. The app never downloads or installs an update itself. It has no accounts, analytics, ads or tracking.

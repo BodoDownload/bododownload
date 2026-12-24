@@ -12,10 +12,11 @@ New in this version:
 - Download hours: Settings > Download hours limits downloads to chosen hours, Wi-Fi or while charging.
 - Receiving: Settings > Devices > Send and receive lets a paired device start a download here while the app is open. It is off by default. Paired devices then also see this device's free space, as the screen says.
 - Continue on another device: pause a download, open Details and choose Continue on… to move it to a paired device.
+- Pairing by camera: scan another device's BodoDownload code with the Camera app. It opens https://bododownload.com/pair, whose button opens the app. The app names the other device and connects only after you tap Connect.
 - Settings > Privacy policy opens our privacy policy.
 
 External services: the app connects to the links the user adds and to paired devices on the same local network. It also asks the App Store (itunes.apple.com) whether a newer version exists. If so, it reads a signed file on GitHub that says whether the update is required, and its button opens the app's App Store page. The app never downloads or installs an update itself. It has no accounts, analytics, ads or tracking.
 
-Pairing is optional, and everything above except receiving and continuing on another device works without it. It needs BodoDownload on another phone, tablet or computer (https://bododownload.com/#download) on the same local network. The camera is used only to scan the pairing QR code, and you can paste the code instead. Local network access is used only to pair with those devices, exchange download links and progress, and move downloads the user chooses to send.
+Pairing is optional, and everything above except receiving and continuing on another device works without it. It needs BodoDownload on another phone, tablet or computer (https://bododownload.com/#download) on the same local network. In the app, the camera is used only to scan the pairing QR code, and you can paste the code instead. Local network access is used only to pair with those devices, exchange download links and progress, and move downloads the user chooses to send.
 
 The app works the same in every country and region. It is not in a regulated industry and needs no special documentation.

@@ -63,6 +63,8 @@ jobs:
     timeout-minutes: 4
     outputs:
       resume: ${{ steps.apple.outputs.resume }}
+      apple: ${{ steps.apple.outputs.apple }}
+      microsoft: ${{ steps.microsoft.outputs.microsoft }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -72,7 +74,8 @@ jobs:
           node-version: '26.12.1'
           package-manager-cache: false
       # A scheduled run may also finish the App Store draft that an interrupted run left for the
-      # latest public release. Status checks and every other run hold on any draft.
+      # latest public release. Status checks and every other run hold on any draft. A scheduled run
+      # also passes while a store is still reviewing, but only `ready` stores let `plan` start.
       - name: Check iOS and macOS
         id: apple
         env:
@@ -80,8 +83,9 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
-        run: node scripts/store-review.mjs apple ${{ github.event_name == 'schedule' && '--resume-draft' || '' }}
+        run: node scripts/store-review.mjs apple ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
       - name: Check Partner Center
+        id: microsoft
         if: ${{ !cancelled() }}
         env:
           MICROSOFT_STORE_TENANT_ID: ${{ vars.MICROSOFT_STORE_TENANT_ID }}
@@ -89,7 +93,7 @@ jobs:
           MICROSOFT_STORE_PRODUCT_ID: ${{ vars.MICROSOFT_STORE_PRODUCT_ID }}
           MICROSOFT_STORE_SELLER_ID: ${{ vars.MICROSOFT_STORE_SELLER_ID }}
           MICROSOFT_STORE_CLIENT_SECRET: ${{ secrets.MICROSOFT_STORE_CLIENT_SECRET }}
-        run: node scripts/store-review.mjs microsoft
+        run: node scripts/store-review.mjs microsoft ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
 
   google_reviews:
     name: Review ${{ matrix.store }}
@@ -109,6 +113,10 @@ jobs:
       queue: max
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
+    # Each store sets only its own output, so neither replaces the other's.
+    outputs:
+      chrome: ${{ steps.review.outputs.chrome }}
+      play: ${{ steps.review.outputs.play }}
     permissions:
       contents: read
       id-token: write
@@ -131,17 +139,20 @@ jobs:
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/${{ matrix.scope }}
       - name: Check review lifecycle
+        id: review
         env:
           PLAY_ACCESS_TOKEN: ${{ matrix.store == 'play' && steps.auth.outputs.access_token || '' }}
           CHROME_ACCESS_TOKEN: ${{ matrix.store == 'chrome' && steps.auth.outputs.access_token || '' }}
-        run: node scripts/store-review.mjs "${{ matrix.store }}"
+        run: node scripts/store-review.mjs "${{ matrix.store }}" ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
 
   plan:
     needs: [request, platform_reviews, google_reviews]
     if: >-
       !cancelled() && needs.request.result == 'success' && inputs.only != 'status' &&
       (needs.request.outputs.force == 'true' ||
-       (needs.platform_reviews.result == 'success' && needs.google_reviews.result == 'success'))
+       (needs.platform_reviews.result == 'success' && needs.google_reviews.result == 'success' &&
+        needs.platform_reviews.outputs.apple == 'ready' && needs.platform_reviews.outputs.microsoft == 'ready' &&
+        needs.google_reviews.outputs.chrome == 'ready' && needs.google_reviews.outputs.play == 'ready'))
     runs-on: ${{ vars.CI_RUNNERS == 'github' && 'ubuntu-24.04-arm' || 'montana-mac' }}
     timeout-minutes: 5
     outputs:

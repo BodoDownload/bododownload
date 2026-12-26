@@ -87,10 +87,13 @@ async function interrupted(api, release, { data, included }, reviews) {
   return items.length === 0 || (items.length === 1 && items[0].relationships?.appStoreVersion?.data?.id === draft.id);
 }
 
+const reviewing = ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'ACCEPTED', 'PENDING_APPLE_RELEASE', 'PROCESSING_FOR_DISTRIBUTION'];
+
 // Inspect both platform records, including any new version alongside the live one.
 // An upload marked VALID only passed processing. It says nothing about App Review.
-// With the latest public release, also name the platform whose interrupted draft can be resumed.
-// That platform is still not clear.
+// `waiting` means Apple alone has the next move. A rejection, a draft or a version that waits for
+// the developer is never waiting. With the latest public release, also name the platform whose
+// interrupted draft can be resumed. Neither platform is clear.
 export async function appleReviews(api, release) {
   await verifyListing(api);
   return Promise.all(Object.entries(platforms).map(async ([name, platform]) => {
@@ -110,9 +113,14 @@ export async function appleReviews(api, release) {
     });
     check(Array.isArray(reviews) && reviews.every(r => r.attributes.platform === platform),
       'Unexpected Apple submission response');
+    const next = states.filter(s => s !== 'READY_FOR_DISTRIBUTION');
+    const open = reviews.map(r => r.attributes.state);
     const result = {
-      store: platform, clear: states.length === 1 && states[0] === 'READY_FOR_DISTRIBUTION' && !reviews.length,
-      state: [...states, ...reviews.map(r => r.attributes.state)].join(', ') || 'no current version',
+      store: platform,
+      waiting: states.length > 0 && states.length - next.length <= 1 && next.length <= 1 && next.length + open.length > 0
+        && next.every(s => reviewing.includes(s)) && open.every(s => ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'COMPLETING'].includes(s)),
+      clear: states.length === 1 && states[0] === 'READY_FOR_DISTRIBUTION' && !reviews.length,
+      state: [...states, ...open].join(', ') || 'no current version',
     };
     if (!result.clear && release && await interrupted(api, release, versions, reviews)) result.resume = name;
     return result;

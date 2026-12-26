@@ -115,7 +115,7 @@ export async function microsoftReview(env, request = fetch) {
     return { store, clear: true, state: 'no ongoing submission' };
   } catch (error) {
     if (!(error instanceof ActiveSubmission)) throw error;
-    return { store, clear: false, state: 'submission in progress' };
+    return { store, clear: false, waiting: true, state: 'submission in progress' };
   }
 }
 

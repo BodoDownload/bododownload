@@ -58,7 +58,9 @@ export async function chromeReview(token) {
   const status = await chromeClient(token)('fetchStatus');
   const pending = status.submittedItemRevisionStatus;
   const live = status.publishedItemRevisionStatus;
-  if (pending != null) return { store: 'Chrome', clear: false, state: pending.state ?? 'unknown submission' };
+  if (pending != null) {
+    return { store: 'Chrome', clear: false, waiting: pending.state === 'PENDING_REVIEW', state: pending.state ?? 'unknown submission' };
+  }
   if (status.lastAsyncUploadState && status.lastAsyncUploadState !== 'SUCCEEDED') {
     return { store: 'Chrome', clear: false, state: status.lastAsyncUploadState };
   }

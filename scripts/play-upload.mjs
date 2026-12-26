@@ -105,9 +105,10 @@ export async function playReviews(play) {
       const current = await listReleases(play, track);
       if (!current.length && !releases.length) continue;
       const states = current.map(r => r.releaseLifecycleState.replace(/^RELEASE_LIFECYCLE_STATE_/, ''));
-      const clear = current.length > 0 && current.every(r => r.releaseLifecycleState === 'RELEASE_LIFECYCLE_STATE_PUBLISHED') &&
-        releases.every(r => r.status === 'completed');
-      results.push({ store: 'Play ' + track, clear, state: states.join(', ') || 'missing release status' });
+      const complete = states.length > 0 && releases.every(r => r.status === 'completed');
+      const clear = complete && states.every(s => s === 'PUBLISHED');
+      const waiting = complete && !clear && states.every(s => ['PUBLISHED', 'IN_REVIEW'].includes(s));
+      results.push({ store: 'Play ' + track, clear, waiting, state: states.join(', ') || 'missing release status' });
     }
     if (!results.length) throw new Error('Play returned no release history');
     return results;

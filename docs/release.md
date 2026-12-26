@@ -79,8 +79,12 @@ draft, export answer or managed publication in the store console. The checks nev
 a submission. They cover app releases. Unrelated listing or policy changes can still require
 manual attention.
 
-Every six hours Stores checks again. If main is ahead of the latest public tag and no interrupted App
-Store draft is waiting, only the
+Every six hours Stores checks again. This scheduled run passes while a store is still reviewing and
+lists that store as `Waiting`, so a long review sends no failure emails. It submits nothing until every
+store is clear. A rejection, a draft, an approval that waits for you or a failed check still fails it.
+Release's own check and manual runs fail for any review.
+
+If main is ahead of the latest public tag and no interrupted App Store draft is waiting, only the
 current commit's original push run with a failed review step can be replayed. A replaced
 commit, failed build, failed signing job, cancellation or manual run is ineligible. A retry
 repeats the checks and builds. [GitHub limits reruns to 30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
